@@ -373,18 +373,32 @@ class AgentPlatforms {
   }
 
   /**
-   * The host a workload issuer's agents run on, whether or not its
-   * registration is suspended: a hold there is still a hold.
+   * The host a workload issuer's agents run on, from the registration whose
+   * status is one of `states`. A registration is `active` or `suspended` and
+   * nothing else; one removed is deleted, so it places nobody whatever is
+   * asked. ACTING asks the default, active only: a suspended registration's
+   * agents act on no host through it. STANDING asks for both: a suspended
+   * registration's agents are still its host's, supervised by its host's
+   * supervisors and listed among its agents (`agent_question.ts`'s
+   * `hostsOf()`, `mgmt-api/agent_hosts_api.ts`, the portal's supervision).
+   * A hold there stops what was issued: suspending a registration keeps its
+   * host under its issuer and tenant first (`keptHost()`), as a move does,
+   * and what an agent was issued on is kept under the agent
+   * (`agent_bound_hosts.ts`).
    *
    * @param issuer - the issuer
    * @param tenant - the tenant's value, or ''
+   * @param states - the registration statuses that place, or null for any
    * @returns the host, or '' where none is registered
    */
-  hostFor(issuer: unknown, tenant: unknown): string {
+  hostFor(issuer: unknown, tenant: unknown,
+      states: string[] | null = ['active']): string {
     const { log } = this.deps;
     log.debug("Entering AgentPlatforms.hostFor().");
     const found = this.list().filter(function (one: Platform): boolean {
-      return one.profile === 'wag' && one.issuer === String(issuer || '') &&
+      return one.profile === 'wag' &&
+        (!states || states.indexOf(String(one.status)) >= 0) &&
+        one.issuer === String(issuer || '') &&
         String(one.tenantValue || '') === String(tenant || '');
     })[0];
     log.debug("Leaving AgentPlatforms.hostFor(). " + !!found);
@@ -549,8 +563,14 @@ class AgentPlatforms {
 
   /**
    * Keeps the host a registration names before it names another, or another
-   * issuer or tenant, or goes, so a hold there still stops what its agents
-   * were issued there (`agent_bound_hosts.ts`).
+   * issuer or tenant, or goes, or stops being active, so a hold there still
+   * stops what its agents were issued there (`agent_bound_hosts.ts`). The
+   * suspension is still recorded though standing (`hostFor()` asked for
+   * both statuses) keeps a suspended registration's host: the holds of the
+   * agent that asks are read at the hosts it acts on, which are active
+   * only, and at what it was issued on (`agent_question.ts`, `hosts()`), so
+   * without the record a hold at that host would not stop an agent of a
+   * suspended registration acting through another credential.
    *
    * @param held - the registration as it is
    * @param next - what it becomes, or null when it is removed
@@ -559,7 +579,8 @@ class AgentPlatforms {
   private keptHost(held: Platform, next: Platform | null): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentPlatforms.keptHost().");
-    const same = !!next && next.host === held.host &&
+    const same = !!next && next.status === 'active' &&
+      next.host === held.host &&
       next.issuer === held.issuer &&
       String(next.tenantValue || '') === String(held.tenantValue || '');
     let ok = true;

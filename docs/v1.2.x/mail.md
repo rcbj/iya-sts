@@ -435,6 +435,16 @@ is told when any of these of theirs is added or removed:
 - a certificate, including a smart card's
 - a certificate sign-in binding (`stsCertificateBinding`, `stsPivCardUuid`)
 - an S/MIME certificate or an OpenPGP key
+- a self-issued ID key
+  ([SIOPv2](oid4vp.md#self-issued-id-tokens-siopv2)), or a HOBA key registered
+  for SCIM
+- a credential in their wallet, while the realm signs people in with a wallet
+  (`oid4vp.signIn`). The copies of one issuance are one line.
+- a link to a federation partner or a connected provider that signs them in
+  (`federationLink`), made or removed by an administrator, over SCIM or LDAP,
+  or at sign-in. The line names the relationship. Connecting an account on the
+  portal keeps its own message, and a link the provider withdraws is not
+  mailed.
 - the person's username, when the entry is renamed (an LDAP modify DN, or a
   `uid` replaced or removed). The line names the old and the new name, and
   the message goes to the address the entry holds after the rename.
@@ -446,7 +456,8 @@ The message names the kind and its label, never anything secret. It says
 when the change was made and whether the person did it (on the portal or at
 sign-in) or an administrator did. It also says what to do if it was not them.
 It is sent whichever way the change was made: the portal, the sign-in screen,
-`/admin-api` and the console, SCIM, or an LDAP write.
+`/admin-api` and the console, SCIM, or an LDAP write. What a new account is
+created with is not mailed.
 
 **One act is one message.** When an administrator removes every second factor
 of a person, or a hardware token is reported lost, the person is sent one
@@ -465,8 +476,9 @@ told with when, roughly where, with what and how, and a link to the person's
 recent sign-ins. A new country or a Tor exit is told at any risk level. A new
 device, another anonymising network, refused passwords just before, or an
 unusual risk is told when the sign-in reaches `mail.signInAlertLevel`. As many
-refused passwords as the sign-in limit allows are told whether or not anybody
-signs in. Each kind is told at most once in `mail.signInAlertWindowS`. See
+refused passwords as the sign-in limit allows, a Kerberos sign-in's included,
+are told whether or not anybody signs in. Each kind is told at most once in
+`mail.signInAlertWindowS`. See
 [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in).
 
 **A refused second factor** is a security notice too, under the same switch.

@@ -935,6 +935,10 @@
     "en": "d0041a29161906a3",
     "text": "Se eliminó una aplicación del registro"
   },
+  "audit.actions.application.token-ends-over-bound.label": {
+    "en": "8b8982025db20e2b",
+    "text": "Una escritura de un administrador superó el límite de constancias de tokens terminados"
+  },
   "audit.actions.oidfed.registered.label": {
     "en": "477befa37c2832e8",
     "text": "Se registró una parte que confía a través de una OpenID Federation"

@@ -95,7 +95,7 @@ more than one family needs it, not because it felt general.
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. **ONE REFERENCE NAMES ONE AGENT ON EVERY NODE**: where processes share a store, `bindAlone()` claims the reference, hears the others' writes and judges the whole act again, so `issue()` and `rotate()` answer a promise there; `STS-AGENT-0850` and `0851` are its 503s. `tests/agent_register_races.js`. |
 | `agent_registration.ts` | **AN AGENT THAT REGISTERS ITSELF (#3309)**: RFC 7591 and one extension member, whose specification is `docs/v1.3.x/agent-registration.md` — a change to what is read here is a change to that page. It makes a client and a PENDING agent, or neither, under one claim per realm. The agent's owner and sponsor are the person `agents.registrationSponsor` names, never the ones the request names; an empty setting is the extension off. Whose agents may is the policy's act `register`. `tests/agent_registration.js`. |
-| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. Its `rules` (#3517) only take scopes away, and one that cannot be read makes the registration match nothing. `tests/agent_platforms.js`. |
+| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. Its `rules` (#3517) only take scopes away, and one that cannot be read makes the registration match nothing. `hostFor(issuer, tenant, states)` answers the host of the registration whose status is in `states` (null any). **Acting and standing ask differently**: acting (`agent_question.ts`'s `placeOf()` and `hosts()`) asks the default, active only, so a suspended registration's agents act on no host through it; the holds above an agent (`clientHosts()`) ask any status; standing (`hostsOf()`, `placesOf()`, `mgmt-api/agent_hosts_api.ts`'s agent list, `portal/portal_agent_supervision.ts`) asks active and suspended, so they stay their host's, supervised by its supervisors and listed among its agents. A registration is only ever active or suspended; one removed is deleted and places nobody. Suspending one still keeps its host in `agent_bound_hosts.ts` first, because the asking agent's holds are read at the hosts it acts on and what it was issued on, so a hold there still stops what it issued. `tests/agent_platforms.js`, `tests/agent_proof.js`. |
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
 | `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
@@ -108,6 +108,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_held_calls.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
+| `agent_proof.ts` | **WHICH AGENT ON A HOST IS ASKING, BY A CREDENTIAL OF ITS OWN (#3597, first round).** rcbj's model: Agent → Agent Host → Application, the host's application the OAuth client, so the agents on one host share a client and each proves itself apart from it. **One rule says which agents are on a host, for every path**: a binding to one of the client ids of the host's application (`bindingsTo()`); a proof is taken only from an agent with an ACTIVE such binding, and the count with no proof is every such binding short of revoked. A platform registration places no agent here, since its agents are not issued through the host's client. `svidAgent(svid, realm)` verifies a JWT-SVID with `spiffe_ca.ts`'s `validateJwtSvid()`, addressed to the realm's CONFIGURED token endpoint (the pinned public base and its prefix) or issuer (`oauth2.issuer`, or that base), never to anything a request's `Host` says, and STS-AGENT-1045 where neither is pinned; it finds the ONE agent whose ACTIVE `spiffe` credential it names (the index nominates, `Agents.workload()` checks, the entry read once has to hold the same credential), and answers `{ agent, host, hosts, via, credential, spiffeId, expiresAt }`, `expiresAt` the SVID's `exp` in seconds. `agentOf(proof, client, realm)` adds the binding to the client's host (`hostForClient()`, STS-AGENT-1038); with no proof a host with exactly one agent lets its client stand for it (`via: 'alone'`), and two are refused (1039) even when one is suspended. `realm` is `{ id?, skewS? }`: an id other than the ambient realm's is 1046, and `skewS` (KAIF's, #3625) is accepted and not applied, `validateJwtSvid()` holding every JWT-SVID to no leeway. `actor-token`, `mtls` and `dpop` are 1042, TRANSITIONAL. Codes 1035–1046; what cannot be read is 1044. A library: it requires the registers lazily and nothing requires it back. Nothing calls it yet but `tests/agent_proof.js`. |
 | `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271), AND EACH HOST'S (#3523).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **A host that names `supervisors` replaces the realm's for its agents** (`supervisesHost()`, `supervisesAgent()`: any of the agent's hosts; no host is the realm's; unreadable hosts are nobody's), and `listFor({ agent, host })` is who a notice goes to. Groups are read at every question. `agent_hosts.ts` indexes `supervisor:<key>` and `supervised`, so who supervises which host is never a walk. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
@@ -5719,6 +5720,44 @@ with `Cannot find module` naming a file the operator never mentioned.
    not registered now is inactive too, which is how a client withdrawn before
    the store existed ends at first use.
 
+   **A NAME GIVEN UP BY ANY WRITE ENDS LIKE A DELETION, AND A NAME TAKEN IS
+   REGISTERED AGAIN.** The names are compared at the directory, not at the
+   doors: `ldap_server.js`'s `writeApplication()`, where every `save()` ends
+   (the console, `/admin-api`, RFC 7592's update, the metadata and OpenID
+   Federation refreshes, the outbound SCIM client, an LDIF import), holds the
+   entry as stored and what it is about to store, and the LDAP add, modify,
+   modifyDN and delete handlers make the same comparison
+   (`applications.nameChangeOf()`, from the entry's identifier the registry's
+   way — `appIdentifier`, else the cn RDN — its client_ids and its three
+   audience names). A name dropped is ended BEFORE the commit
+   (`endGivenUpNames()`; where it cannot be written the write is refused,
+   `STS-REG-0391`); after the commit the dropped client names are walked
+   (`revokeEndedTokens()`) and an added name gets `registeredAt`
+   (`settleNameChange()`); a write then not stored records the dropped names
+   registered again (`keepNameChange()`), which leaves what was issued before
+   ended. A rename out of `ou=applications` is a deletion of every name, a
+   rename into it an add. A sighting this service files registers nothing it
+   adds. **A name is given up as it is looked up, and ended folded**: the
+   identifier is found by its DN whatever the case presented, so a token
+   carries whichever spelling its client authenticated with, while a client_id
+   listed in `oauthClientId` is matched exactly, so a list that changes only
+   its case gives it up (`answersToName()`). Either way the end is written,
+   asked and walked under the lower-cased name (`endKeyOf()`; the register
+   files a mixed-case `client_id` under `cl:` as well as `c:`), and a row an
+   earlier version kept under the spelled name is still read. Two clients
+   whose names differ only in case so share one end, and one giving its name
+   up ends the other's tokens: that fails closed, and is accepted. An audience
+   name is compared exactly, as its check does. **The bound,
+   `applications.tokenEndsMax`, is checked as the rows are written**: a write
+   a remote party drives (an RFC 7591 or 7592 registration, an OpenID
+   Federation refresh, an anonymous LDAP write) that would add a row to a full
+   realm is refused (`STS-REG-0392`) and changes nothing; an administrator's
+   (the console, `/admin-api`, an LDIF import, an LDAP write by a DN holding
+   Admin Write), a deletion, or a rename out of `ou=applications` never is,
+   the first with an audit row (`STS-REG-0393`), so an outsider who fills the
+   record cannot lock the administrators out.
+   `tests/token_exchange_own_assertion_ended.js` E11 holds each door.
+
    **WHAT ANOTHER CLIENT WAS ISSUED FROM A CLIENT'S TOKEN ENDS WITH IT (#3426,
    rcbj 2026-12-28).** B's exchange of A's token, a Native SSO exchange of A's
    ID Token, A's ID Token as an UMA claim token or a GNAP user assertion, a
@@ -8418,10 +8457,40 @@ first two and `keystore.js`'s blocks the rest. What a maintainer needs:
   reader); and a row read from the store at start. `caKeyResidency()` and
   `pkiKeyHolding()` (`sealed`, `unsealed`) report it.
 
-**What is NOT converted**: the workbench's authored objects, a pinned
-signer's key and the SSH certificate authorities in the same `pki.js` row
-(not tiers of the hierarchy), and the PEM text the channels carry for their
-one message — still strings, named in `key-management.md`.
+* **And every other private key of the row is held the same way
+  (2026-12-29)**: `sshUserCa`, `sshUserCaPqc` (a raw seed as base64,
+  `privateSeedB64`, sealed as its bytes), a recorded certificate that carries
+  its key (`certs`, a pinned signer's) and the Workbench's `objects`.
+  `mapTiers()` is the ONE list of where a row keeps a private key: the seal,
+  the store's write, a channel's message, the wipe and `pkiKeyHolding()` all
+  walk it, so **a new member that holds a key goes there, and a new key
+  member's name in `PKI_TIER_KEYS`**. The stored row is unchanged, so an
+  existing store and a node on an earlier build read it. What a caller owes is
+  what it owed for a tier: ask `tierKeyPresent()` (`pki.issuerHoldsKey()` from
+  outside `pki.js`), sign with `leaseTierKey()` or `pki.issueSigned()`, and
+  copy a held record with `withTierKeys()` — a spread drops the key
+  (`retirePinnedSigners()`, `certify()`'s `pinnedFrom`).
+  **A row is attached before it is held**, so `pkiPlain()` and
+  `pkiJsonBytes()` are handed a renewed member that CARRIES a sealed key and
+  is not held yet; they write those out too (`tierCarriesSealed()`).
+  `tests/pki_row_key_memory.js`.
+  **Sealed in its place is not enough: nothing else may point at the text.**
+  The getters are made in `defineSealedKey()`, which is handed the record and
+  not the plain tier, because closures of one call share every variable any of
+  them uses; and a queued or failed write holds the held row, not the
+  caller's. `tests/pki_key_text_memory.js` reads the heap.
+  **Writing a row out is not a use of its keys** (`caKeyPemBytes()` opens no
+  idle window), and a row that arrives again keeps the sealed records whose
+  keyed digest it matches (`sealedKeysOf()`).
+  **An authority that arrives without its key keeps the one held here**
+  (`pki_merge.keepTierKeys()`, at the adoption and before a merge, only over
+  the same public key), and the row is written again; one nobody has the key
+  of is `STS-KEYS-0303`.
+
+**What is still text**: a key the Workbench hands out on purpose ("use key",
+an export, the form that made it), a pinned XML key's PEM where a library
+takes nothing else (`helpers.js`), a key set's PEMs in a channel's one
+message, and a merge with another node's row — named in `key-management.md`.
 
 **What is still resident, and is said on every surface**: the KEK (unless
 it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's
@@ -16644,7 +16713,9 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   the `credential-changed` notice, `mail.credentialChangeNotices` (on). Two
   funnels feed `MailUses.credentialChanged()`, and between them every door:
   - `AccountSignals.credentialChanged()` (a passkey, an authenticator app,
-    an app password, an HOTP or YubiKey OTP token, a certificate), mapped by
+    an app password, an HOTP or YubiKey OTP token, a certificate, a
+    self-issued key, a HOBA key, and — while `oid4vp.signIn` is on, which is
+    what makes it a way in — a wallet credential), mapped by
     `credentialChangeOf()` from the CAEP type; and
     `recoveryInformationChanged()` with a `changeType` (a set generated or
     removed; a code SPENT names none and is not mailed).
@@ -16660,6 +16731,15 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
     portal and `set-pseudonyms` call), unlabelled. A `uid` only ADDED (a
     sign-in folding a name onto an entry) is not told.
     `tests/account_name_change_mail.js`.
+    **And `federationLink`**, kind `federation-link`, labelled with the
+    relationship's name and never the subject. `writeFederationLink()`'s
+    `{ notice: false }` is a writer that tells the person itself (the
+    portal's connect, `account-connected`), a link made with the account, or
+    a provider's own withdrawal, which no person here did. A link a sign-in
+    makes on an existing entry is told as the person's own
+    (`noticeActor`). `tests/federation_link_mail.js`.
+  - The second write of a SCIM create (`completesCreate`) is part of the
+    create, and tells nothing.
 
   A change with no `changeType`, or initiated by `system` or `policy`, is
   not mailed: no person did it. **One act, one mail**: `MailUses.batch()`
@@ -17311,11 +17391,11 @@ SCIM client across cells*):
 | `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`; **one whose answer rests on what this cell stored is registered with `{ reads: true }`**, because the listener is one process's and the row was often another's: it runs once `upToDate()` has read the change log, two seconds at most, and is answered 503, `STS-CELL-0229`, without it; `tests/cell_reads_first.js`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
 | `grpc_trailers.ts` | A gRPC answer's trailers, handed on by the two relays (a request worker's in `request_pool.js`, a cell's in `cell_channel.ts`): `grpc-status` and `grpc-message` alone (#3257, `authzen/CLAUDE.md`, *EXTERNAL AUTHORIZATION*). |
 | `cell_locator.ts` | Twelve base64url characters appended to an artifact — 72 bits of an HMAC of the minting cell under the service key — and read back by trying each cell's tag (D10). No separator, so no validation pattern changes; nothing readable names a cell. |
-| `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. `claimName()` is the creation's first step. |
+| `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. Somebody held here for another cell is homed where their projection says when the index cannot be read (`homeHeldFor()`), so an index outage never makes them this cell's own. `claimName()` is the creation's first step. |
 | `cell_people.ts` | **THE PEOPLE BEHIND AN AGENT, HOMED ELSEWHERE (#3259).** The agents' checks read people synchronously, out of `getEntry()`, `entryByUuid()` and `existingUserEntry()`; so a door calls `prepare()` first, which asks each home ONE `person-standing` question for everybody the request needs, and those three readers answer from it for the rest of the request (an `AsyncLocalStorage` context `app.js` opens; nothing outlives it, so a revocation at home holds at the next check). The home answers enabled or not and the groups that COUNT, after `releaseDecision()` (purpose `agent-standing`) per person. **No answer is never "nobody"**: the read throws `PersonUnanswered`, `guard()` turns the door's refusal into a 503 (`STS-CELL-0219`, `-0220`), and what only stops an agent reads nobody. `about()` wraps an operation of the management and account APIs, which runs again when it missed somebody; a token endpoint does not, because it spends things, **so a new door that reads an agent's people calls `prepare()` before it does**. LDAP and scheduler jobs do not ask, and read such a person as before. `without()` is for a question about RESIDENCY, which a person told of must not answer. `tests/agent_home_cell.js`, `tests/protocol/sts_cells_agents.js`. |
 | `cell_approvals.ts` | **WHAT WAITS IN ANOTHER CELL FOR A PERSON HOMED HERE (#3259).** An approval request is a row of the cell the agent asked in and is spent there by one claim, so it is never copied: the person's home asks (`agent-approvals-waiting`, every peer at once, one limit, only when the person opens the list) and sends the answer (`agent-approval-answer`). **The holding cell decides everything**: that the asker is the person's home (the routing index), who they are (the UUID; the name sent is only a hint for "nothing here"), its own policy, and the age of the sign-in by its own clock and setting. `releaseDecision()` (purpose `agent-approval`, home = the holder) lets the rows leave; without it only counts do, and the person opens the holder's page through home (`?region=`), unless `serveDecision()` refuses that too. **A silent cell is said, never counted as nothing**, and nor is a process that is behind: the listener of the cells is the front's and the request was written by a worker, so each operation is registered with `{ reads: true }` and first reads what the cell has committed (`cell_channel.upToDate()`, two seconds at most, shared by those that arrive together, once for a list however long), and without that it is unanswered. `cell_people.ts`' question does the same. An answer is dialled with `once` (`cell_channel.ts`): no second node gets it, `guard()` does not run the operation again (`cell_people.acted()`), and a lost reply is "not known" (`STS-CELL-0224`) unless nothing was connected to (`notSent`, `-0225`). It runs under `writeScope.durably()`, so what is acknowledged is stored. A `region` is a keyed tag over realm, person and cell, so another person's names nothing. `tell()` hands a notice to the person's home. Two cells asking for one transaction are one request (#3282): `AgentApprovals.ASK_SCOPE`, `SPEND_SCOPE` and the counter of `agent_standing.ts` are in the global tier (`persistence/tiers.js`), and the first claim's holder is `<cell>`, a bar and a digest of the contents, which is how the other cell tells "elsewhere" (`STS-AGENT-0585`) from a mismatch. `tests/agent_approvals_across_cells.js`, `tests/protocol/sts_cells_agents.js`. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
-| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. **A rename at home**: home sends the projection under the new name, and it takes the old entry's place here (`place()`), so one person never has two. Home is asked by `urn:uuid:` subject wherever the caller has one; an entry copied from another cell with no projection left is refused and not taken for somebody homed here. Every refresh and every exchange about a person asks, Native SSO's included; a browser's session is asked about once `cells.subjectCheckS` has passed. A changed projection is read again each time it is sent (`refreshNow()`), so a late try tells how the person is and not how they were. An entry is taken out only while it is that person's copy. Somebody whose place another's rename takes first is held under their entryUUID until their own arrives, and one sent to the place of somebody homed here is held so instead (`hold()`). |
+| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. **A rename at home**: home sends the projection under the new name, and it takes the old entry's place here (`place()`), so one person never has two. Home is asked by `urn:uuid:` subject wherever the caller has one; an entry copied from another cell with no projection left is refused and not taken for somebody homed here. Every refresh and every exchange about a person asks, Native SSO's included; a browser's session is asked about once `cells.subjectCheckS` has passed. **One home does not answer about is kept and not honoured on that request** (`req.stsAwaitsHome`, `awaitsHome()`, read by `authn.ts`'s `honouredSession()`), as one whose disabled state cannot be read is; every account of the browser's set is asked about, because a protocol's hint chooses after the middleware has run, and a sign-out is handed the session anyway. An RFC 7523 or 7522 assertion's person is served at home where they are homed elsewhere (`oauth2.ts`'s `assertedPerson()`) and otherwise confirmed once it is verified; a GNAP owner is confirmed before a grant goes on, and so is the person of a code, a device code, a CIBA request or an offer when it is redeemed (`grantedPerson()`). **A request another cell relayed here is asked about too**: the browser is pinned to the cell that holds the session, not to the person's home. A changed projection is read again each time it is sent (`refreshNow()`), so a late try tells how the person is and not how they were. An entry is taken out only while it is that person's copy. Somebody whose place another's rename takes first is held under their entryUUID until their own arrives, and one sent to the place of somebody homed here is held so instead (`hold()`). |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
 
 **WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer

@@ -567,7 +567,8 @@ class IntrospectionJwt {
       }
     }
     if (!jwks && client.jwks_uri) {
-      jwks = clientJwks.cachedKeys(String(client.jwks_uri));
+      jwks = clientJwks.cachedKeys(String(client.jwks_uri),
+                                   client.metadata_document === true);
     }
     if (!jwks || !Array.isArray(jwks.keys) || !jwks.keys.length) {
       log.debug("Leaving IntrospectionJwt.recipientKey(). No jwks.");

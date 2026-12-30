@@ -76,8 +76,8 @@
     "text": "Rensning av avslutade applikationstoken"
   },
   "sched.jobs.applications.token-ends-sweep.describe": {
-    "en": "e1eae7b1e72cce07",
-    "text": "Tar bort uppgiften om att en applikations token avslutades (dess registrering återkallad eller dess post borttagen) så snart inget som utfärdades före slutet fortfarande kan vara giltigt: det längsta en token eller en begäran får leva, och en minut."
+    "en": "6c739fe6a4010254",
+    "text": "Tar bort uppgiften om att en applikations token avslutades (dess registrering återkallad, dess post borttagen eller ett namn uppgivet) så snart inget som utfärdades före slutet fortfarande kan vara giltigt: det längsta en token eller en begäran får leva, och en minut."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -470,6 +470,14 @@
   "sched.jobs.oauth2.claim-sources-refresh.describe": {
     "en": "72166ea059d3fc98",
     "text": "Uppdaterar varje persons token hos en Claims Provider som hen länkat innan den går ut, och kastar länkbegäranden som ingen slutförde (#147)."
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.title": {
+    "en": "042a5dd48df65a23",
+    "text": "Klienter från Client ID Metadata Document som inte används"
+  },
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
+    "en": "804792c46d39bc18",
+    "text": "Tar bort varje klient som registrerats från sitt Client ID Metadata Document och vars dokument inte har hämtats på 90 dagar, om inte en agents autentiseringsuppgift anger den, samt logotyper som ingen klient använder och utvecklingsdokument som har upphört."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

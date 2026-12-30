@@ -375,6 +375,10 @@
     "en": "d44fb502826d8b9a",
     "text": "partial: KONSUMERAS, publiceras inte. /admin/applications/new läser en skyddad resurs metadatadokument — inklistrat, uppladdat eller hämtat från en URL — kontrollerar varje medlem i avsnitt 2 och resursmatchningen i avsnitt 3.3, och skapar en applikation från det. Den här tjänsten publicerar ingen egen metadata för skyddade resurser, läser inte en resource_metadata-parameter i WWW-Authenticate (avsnitt 5), och verifierar inte signed_metadata."
   },
+  "stsmetadata.specs.client-id-metadata.coverage": {
+    "en": "178b881345926e10",
+    "text": "full för auktoriseringsservern och avstängt som standard i varje sfär (oauth2.clientIdMetadataDocuments). En klient vars client_id är en https-URL på administratörens lista läses från dokumentet där: vid slutpunkterna för auktorisering, pushad auktorisering, token, enhet och autentisering via bakkanal. De valfria delarna har egna inställningar. Strängare än utkastet: en URL måste vara skriven i sin normalform, och adressen måste vara offentlig om inte oauth2.clientIdMetadataInternalAddresses är på. Som klient publicerar en federationsrelation med en FAPI-profil sitt eget dokument."
+  },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
     "text": "full för de tre operationerna: läsa, uppdatera och ta bort en registrerad klient, var och en skyddad av den registreringsåtkomsttoken som utfärdades med den, på /oauth2/register/{client_id} och under varje namngiven auktoriseringsserver. En uppdatering måste namnge client_id och varje client_secret som den utfärdades (avsnitt 2.2) och returneras med standardvärdena tillämpade; en token för en klient som inte längre finns återkallas och besvaras med 401 invalid_token (avsnitt 3)."
@@ -1300,8 +1304,8 @@
     "text": "Samma dokument för en utfärdare MED EN SÖKVÄG, på det ställe där SSF 1.0 avsnitt 7.2 placerar det: \"/.well-known/ssf-configuration\" infogat mellan värden och utfärdarens sökväg — så att en förtroendesfärs sändare, vars utfärdare är https://host/realm/acme, upptäcks på /.well-known/ssf-configuration/realm/acme. Sfären hittas genom att fråga var och en efter dess utfärdare, så ett ssf.issuer som konfigurerats med en egen sökväg hittas också; en sökväg som ingen utfärdare har svarar 404. Aldrig grindad, liksom den andra formen."
   },
   "stsmetadata.endpoints./ssf.what": {
-    "en": "4ab9b96a8fb6f78b",
-    "text": "INTE en SSF-slutpunkt — en riktig sändare publicerar inget av detta. Vad ramverket är TILL FÖR (SAML och OpenID Connect autentiserar vid ETT ÖGONBLICK, och den förlitande parten håller sedan en session i timmar vad som än händer därefter), slutpunkterna, båda händelsetyperna med varje medlem, alla åtta subjektformat i RFC 9493 med ett exempel på vart och ett, de sex komplexa subjektmedlemmarna, autentiseringsschemana, de strömmar som finns just nu, de tio saker du kan göra för att få den att misslyckas och de fem saker den avsiktligt inte gör. Den att läsa först: SSF ÄR RÖRET OCH INTE VOKABULÄREN — det definierar två egna händelser, båda om röret, och CAEP och RISC är de vokabulärer som talas över det. Lägg till ?format=json."
+    "en": "ad12a374d573d2bb",
+    "text": "INTE en SSF-slutpunkt — en riktig sändare publicerar inget av detta. Vad ramverket är TILL FÖR (SAML och OpenID Connect autentiserar vid ETT ÖGONBLICK, och den förlitande parten håller sedan en session i timmar vad som än händer därefter), slutpunkterna, båda händelsetyperna med varje medlem, alla åtta subjektformat i RFC 9493 med ett exempel på vart och ett, de sex komplexa subjektmedlemmarna, autentiseringsschemana, de strömmar som finns just nu (endast i utvecklingsläge), de tio saker du kan göra för att få den att misslyckas och de fem saker den avsiktligt inte gör. Den att läsa först: SSF ÄR RÖRET OCH INTE VOKABULÄREN — det definierar två egna händelser, båda om röret, och CAEP och RISC är de vokabulärer som talas över det. Lägg till ?format=json."
   },
   "stsmetadata.endpoints./ssf/description.js.what": {
     "en": "5ed7b41865d7a5d5",
@@ -1538,6 +1542,10 @@
   "stsmetadata.endpoints./web/branding/logo.what": {
     "en": "83a680ab27412042",
     "text": "NON-SPEC (#717). PNG-, JPEG- eller WebP-logotypen som laddats upp för den här domänen via /admin-api/branding/logo, serverad från detta ursprung så att inloggningssidornas img-src 'self' tillåter den och ingen tredje part får veta vem som loggar in; nosniff, sandlådad, en ETag av dess sammandrag. 404 där domänen inte har någon."
+  },
+  "stsmetadata.endpoints./web/client-logo/:id.what": {
+    "en": "0f42decdf09dfe5d",
+    "text": "logo_uri i ett Client ID Metadata Document (#3516), kopierad när dokumentet lästes och levererad från detta ursprung, så att en samtyckessida inte frågar någon tredje part efter den (avsnitt 10.9). PNG, JPEG eller WebP; nosniff, i sandlåda. 404 medan oauth2.clientIdMetadataLogos är av, vilket är standard."
   },
   "stsmetadata.endpoints./web/photo/:id.what": {
     "en": "32d1ba774784074d",
@@ -3539,6 +3547,10 @@
     "en": "ec1fd8df6b7f7ded",
     "text": "NON-SPEC i den här tjänstens katalog: AT Protocols OAuth-profil saknar registrering, så adressen till detta offentliga JSON-dokument är klient-id:t, och Blueskys server hämtar det. Det innehåller ingen nyckel, och en relation som inte kan användas svarar 404."
   },
+  "stsmetadata.endpoints./federation/client-metadata/:id.what": {
+    "en": "147cd460a3ce27c8",
+    "text": "Den här tjänsten som klient: dokumentet på en OpenID Connect-relations eget client_id, för en partner som läser en klient där i stället för att registrera den. Levereras bara när relationen autentiserar sig med en nyckel (en FAPI-profil) och dess fedClientId är den här adressen; annars 404."
+  },
   "stsmetadata.endpoints./federation/jwks/:id.what": {
     "en": "ffaafc6508d21968",
     "text": "Relationens AKTUELLA krypteringsnyckel som en JWKS, use: enc, med den alg den godtar — det som partnern registrerar som den här förlitande partens jwks_uri (eller dess jwks) att kryptera ID Token till (OpenID Connect Registration avsnitt 2, Core avsnitt 10.2). En nyckel som en rotation ersatte dekrypterar fortfarande under federation.encryptionKeyGraceS och publiceras aldrig. Cache-Control: no-store. 404 för allt utom en OpenID Connect-relation på tjänsteleverantörssidan."
@@ -3578,6 +3590,10 @@
   "stsmetadata.endpoints./oauth2/jwks.what": {
     "en": "37194dd7b5322953",
     "text": "Signeringsnyckeln som en enda RS256-JWK med dess x5c. Genereras på nytt vid varje start, så den serveras med no-store."
+  },
+  "stsmetadata.endpoints./oauth2/client-documents/:id.what": {
+    "en": "49f667cb5be00030",
+    "text": "Ett dokument som en administratör har publicerat för en klient som ännu saknar egen offentlig adress (avsnitt 10.13). Dess URL är client_id, det upphör efter oauth2.clientIdMetadataServiceDays och bara den här sfären läser det. 404 medan oauth2.clientIdMetadataService är av, vilket är standard."
   },
   "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
     "en": "83254ba27ca9095e",

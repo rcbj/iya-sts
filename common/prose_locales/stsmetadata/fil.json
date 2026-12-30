@@ -375,6 +375,10 @@
     "en": "d44fb502826d8b9a",
     "text": "partial: KINOKONSUMO, hindi inilalathala. Binabasa ng /admin/applications/new ang metadata document ng isang protected resource — idinikit, in-upload o kinuha mula sa URL — sinusuri ang bawat member ng section 2 at ang resource match ng section 3.3, at gumagawa ng application mula rito. Walang inilalathalang sariling protected resource metadata ang serbisyong ito, hindi nito binabasa ang resource_metadata parameter ng WWW-Authenticate (section 5), at hindi nito vine-verify ang signed_metadata."
   },
+  "stsmetadata.specs.client-id-metadata.coverage": {
+    "en": "178b881345926e10",
+    "text": "full para sa authorization server, at naka-off bilang default sa bawat realm (oauth2.clientIdMetadataDocuments). Ang kliyenteng ang client_id ay isang https URL sa listahan ng administrator ay binabasa mula sa dokumento roon: sa mga endpoint ng authorization, pushed authorization, token, device at backchannel authentication. May sariling mga setting ang mga opsyonal na bahagi. Mas mahigpit kaysa sa draft: dapat nakasulat ang URL sa normal nitong anyo, at dapat pampubliko ang address maliban kung naka-on ang oauth2.clientIdMetadataInternalAddresses. Bilang kliyente, inilalathala ng ugnayan sa federation na may FAPI profile ang sarili nitong dokumento."
+  },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
     "text": "full para sa tatlong operation: basahin, i-update at burahin ang isang nakarehistrong client, bawat isa ay binabantayan ng registration access token na inissue kasama nito, sa /oauth2/register/{client_id} at sa ilalim ng bawat pinangalanang authorization server. Dapat pangalanan ng isang update ang client_id at anumang client_secret na inissue dito (section 2.2) at ibinabalik ito na nailapat ang mga default; ang token para sa client na wala na ay binabawi at sinasagot ng 401 invalid_token (section 3)."
@@ -1300,8 +1304,8 @@
     "text": "Ang parehong dokumento para sa isang issuer na MAY PATH, sa lugar kung saan ito inilalagay ng SSF 1.0 section 7.2: \"/.well-known/ssf-configuration\" na isiningit sa pagitan ng host at ng path ng issuer — kaya ang transmitter ng isang trust realm, na ang issuer ay https://host/realm/acme, ay natutuklasan sa /.well-known/ssf-configuration/realm/acme. Nahahanap ang realm sa pamamagitan ng pagtatanong sa bawat isa kung ano ang issuer nito, kaya nahahanap din ang ssf.issuer na naka-configure na may sariling path; ang path na walang issuer ay sumasagot ng 404. Hindi kailanman may gate, gaya ng ibang anyo."
   },
   "stsmetadata.endpoints./ssf.what": {
-    "en": "4ab9b96a8fb6f78b",
-    "text": "HINDI SSF endpoint — walang inilalathalang ganito ang tunay na transmitter. Kung PARA SAAN ang framework (nag-a-authenticate ang SAML at OpenID Connect sa ISANG SANDALI, at pagkatapos ay may hawak na session ang relying party nang ilang oras anuman ang mangyari), ang mga endpoint, ang parehong event type kasama ang bawat member, lahat ng walong RFC 9493 subject format na may halimbawa ng bawat isa, ang anim na complex-subject member, ang mga authentication scheme, ang mga stream na umiiral ngayon, ang sampung bagay na magagawa mo para mabigo ito, at ang limang bagay na sadyang hindi nito ginagawa. Ang dapat basahin muna: ANG SSF AY ANG TUBO AT HINDI ANG BOKABULARYO — tinutukoy nito ang dalawang sariling event, parehong tungkol sa tubo, at ang CAEP at RISC ang mga bokabularyong sinasalita rito. Idagdag ang ?format=json."
+    "en": "ad12a374d573d2bb",
+    "text": "HINDI SSF endpoint — walang inilalathalang ganito ang tunay na transmitter. Kung PARA SAAN ang framework (nag-a-authenticate ang SAML at OpenID Connect sa ISANG SANDALI, at pagkatapos ay may hawak na session ang relying party nang ilang oras anuman ang mangyari), ang mga endpoint, ang parehong event type kasama ang bawat member, lahat ng walong RFC 9493 subject format na may halimbawa ng bawat isa, ang anim na complex-subject member, ang mga authentication scheme, ang mga stream na umiiral ngayon (sa development mode lamang), ang sampung bagay na magagawa mo para mabigo ito, at ang limang bagay na sadyang hindi nito ginagawa. Ang dapat basahin muna: ANG SSF AY ANG TUBO AT HINDI ANG BOKABULARYO — tinutukoy nito ang dalawang sariling event, parehong tungkol sa tubo, at ang CAEP at RISC ang mga bokabularyong sinasalita rito. Idagdag ang ?format=json."
   },
   "stsmetadata.endpoints./ssf/description.js.what": {
     "en": "5ed7b41865d7a5d5",
@@ -1538,6 +1542,10 @@
   "stsmetadata.endpoints./web/branding/logo.what": {
     "en": "83a680ab27412042",
     "text": "NON-SPEC (#717). Ang PNG, JPEG o WebP na logo na in-upload para sa realm na ito sa pamamagitan ng /admin-api/branding/logo, inihahatid mula sa origin na ito upang tanggapin ito ng img-src 'self' ng mga pahina ng pag-sign in at walang ikatlong partido ang makaalam kung sino ang nagsa-sign in; nosniff, naka-sandbox, isang ETag ng digest nito. 404 kung walang logo ang realm."
+  },
+  "stsmetadata.endpoints./web/client-logo/:id.what": {
+    "en": "0f42decdf09dfe5d",
+    "text": "Ang logo_uri ng isang Client ID Metadata Document (#3516), kinopya nang basahin ang dokumento at inihahatid mula sa origin na ito, kaya walang ikatlong partidong hinihingan nito ang pahina ng pahintulot (seksyon 10.9). PNG, JPEG o WebP; nosniff, naka-sandbox. 404 habang naka-off ang oauth2.clientIdMetadataLogos, na siyang default."
   },
   "stsmetadata.endpoints./web/photo/:id.what": {
     "en": "32d1ba774784074d",
@@ -3539,6 +3547,10 @@
     "en": "ec1fd8df6b7f7ded",
     "text": "NON-SPEC sa catalogue ng serbisyong ito: walang registration ang OAuth profile ng AT Protocol, kaya ang address ng pampublikong JSON document na ito ang client id, at kinukuha ito ng server ng Bluesky. Walang key ito, at sumasagot ng 404 ang relationship na hindi magagamit."
   },
+  "stsmetadata.endpoints./federation/client-metadata/:id.what": {
+    "en": "147cd460a3ce27c8",
+    "text": "Ang serbisyong ito bilang kliyente: ang dokumento sa sariling client_id ng isang ugnayang OpenID Connect, para sa partner na doon bumabasa ng kliyente sa halip na irehistro ito. Inihahatid lamang kung nag-a-authenticate ang ugnayan gamit ang susi (isang FAPI profile) at ang fedClientId nito ay ang address na ito; kung hindi, 404."
+  },
   "stsmetadata.endpoints./federation/jwks/:id.what": {
     "en": "ffaafc6508d21968",
     "text": "Ang KASALUKUYANG encryption key ng relationship bilang JWKS, use: enc, kasama ang alg na tinatanggap nito — ang inirerehistro ng partner bilang jwks_uri (o jwks) ng relying party na ito para i-encrypt dito ang ID Token (OpenID Connect Registration section 2, Core section 10.2). Ang key na pinalitan ng rotation ay nagde-decrypt pa rin sa loob ng federation.encryptionKeyGraceS at hindi kailanman inilalathala. Cache-Control: no-store. 404 para sa anumang hindi OpenID Connect na service-provider-side relationship."
@@ -3578,6 +3590,10 @@
   "stsmetadata.endpoints./oauth2/jwks.what": {
     "en": "37194dd7b5322953",
     "text": "Ang signing key bilang iisang RS256 JWK kasama ang x5c nito. Nire-regenerate sa bawat pag-start, kaya inihahain itong no-store."
+  },
+  "stsmetadata.endpoints./oauth2/client-documents/:id.what": {
+    "en": "49f667cb5be00030",
+    "text": "Isang dokumentong inilathala ng administrator para sa kliyenteng wala pang sariling pampublikong address (seksyon 10.13). Ang URL nito ang client_id, nagtatapos ito pagkalipas ng oauth2.clientIdMetadataServiceDays, at ang realm na ito lamang ang bumabasa nito. 404 habang naka-off ang oauth2.clientIdMetadataService, na siyang default."
   },
   "stsmetadata.endpoints./oauth2/identity-assertion-issuer.what": {
     "en": "83254ba27ca9095e",

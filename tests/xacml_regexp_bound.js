@@ -89,6 +89,12 @@ function checkPatternSafety(t) {
               /polynomial/.test(PatternSafety.problem(p)),
               'A: "' + p + '" repeats a quantified dot');
     });
+  // SLOW SHAPES ARE NOT REFUSED BY SHAPE: ordinary patterns share them.
+  ['[a-z]*[a-z]*[a-z]*1', '\\s*(.+)\\s*', '\\s*[^=]+\\s*=.*',
+   '\\w+\\s\\w+\\s\\w+', 'uid=[^,]+,ou=[^,]+,dc=[^,]+,dc=[^,]+',
+   '(?=.*[a-z])(?=.*[0-9])(?=.*[A-Z]).{8,}', '\\i\\c*'].forEach(function (p) {
+    t.equal(PatternSafety.problem(p), '', 'A: "' + p + '" is accepted');
+  });
   t.check(/backreference/.test(PatternSafety.problem('(a)\\1')),
           'A: a backreference is refused');
   t.check(/characters long/.test(PatternSafety.problem('a'.repeat(300))) &&
@@ -99,6 +105,140 @@ function checkPatternSafety(t) {
           federation.subjectPatternProblem('uid=[^,]+,.*') === '',
           'A: federation\'s fedSubjectPattern check reads the shared module');
   log.debug("Leaving checkPatternSafety().");
+}
+
+// F. A MATCH IS STOPPED, whatever its pattern looks like.
+async function checkTime(t) {
+  log.debug("Entering checkTime().");
+  const a = 'a'.repeat(1024);
+  const turn = function () {
+    return new Promise(setImmediate);
+  };
+  const slowOnes = [['a*aa*aa*aa*b', a], ['.*a.*a.*a.*a.*b', a],
+   ['\\w+_\\w+_\\w+_\\w+!', 'a_'.repeat(512)], ['a?'.repeat(30) + 'b', a],
+   ['a{0,16}'.repeat(12) + 'b', a],
+   ['[\u03b1-\u03c9]*'.repeat(4) + 'b', '\u03b1'.repeat(1024)],
+   ['[^x]*[^y]*[^z]*!', a], ['(a|b|ab)'.repeat(40) + 'c', 'ab'.repeat(40)]];
+  for (const one of slowOnes) {
+    for (const source of ['^(?:' + one[0] + ')$', one[0]]) {
+      await turn();
+      const started = Date.now();
+      const got = PatternSafety.matches(new RegExp(source, 'u'), one[1]);
+      const took = Date.now() - started;
+      t.check(got !== true && took < 2000, 'F: "' + source.slice(0, 40) +
+              '" is answered or stopped soon', got + ' in ' + took + ' ms');
+    }
+  }
+  await turn();
+  t.equal(PatternSafety.matches(/^(?:a*aa*aa*aa*b)$/, 'a'.repeat(4096)), null,
+          'F: a stopped match is neither answer');
+  [[/^(?:\s*(.+)\s*)$/, '  x  ', true], [/^(?:[a-z]+)$/i, 'ABC', true],
+   [/^(?:a|b)$/, 'c', false], [/b+/, 'abbb', true],
+   [/^(?:.*x.*y.*z)$/, 'x'.repeat(300) + 'yz', true],
+   [/^(?:.*x.*y.*z)$/, 'x'.repeat(300) + 'y', false]].forEach(function (one) {
+    t.equal(PatternSafety.matches(one[0], one[1]), one[2],
+            'F: ' + one[0] + ' answers as the engine does');
+  });
+  await turn();
+  const counted = Date.now();
+  t.check(PatternSafety.matches(/[a-z]{5000}1/, 'a'.repeat(90000)) === null &&
+          Date.now() - counted < 2000,
+          'F: a counted repetition is work too, and is stopped',
+          (Date.now() - counted) + ' ms');
+  const deep = '('.repeat(3000) + 'a' + ')'.repeat(3000);
+  t.equal(PatternSafety.matches(new RegExp(deep), 'a'), true,
+          'F: a pattern nested three thousand deep is estimated');
+  // A pattern's own length is work too.
+  const long = new RegExp('^(?:a*' + ('(?=' + 'a'.repeat(1000) + ')')
+    .repeat(100) + 'x)$');
+  await turn();
+  const longAt = Date.now();
+  t.check(PatternSafety.matches(long, 'a'.repeat(4096)) !== true &&
+          Date.now() - longAt < 2000, 'F: a very long pattern is timed',
+          (Date.now() - longAt) + ' ms');
+  // Many values in one decision share a bound, and the next has its own.
+  await turn();
+  const many = Date.now();
+  const answers = [];
+  for (let n = 0; n < 50; n += 1) {
+    answers.push(PatternSafety.matches(/^(?:[a-z]*[a-z]*[a-z]*1)$/,
+                                       'a'.repeat(600)));
+  }
+  t.check(answers.every(function (one) {
+    return one !== true;
+  }) && answers[49] === null && Date.now() - many < 3000,
+          'F: fifty slow matches of one turn are stopped together',
+          (Date.now() - many) + ' ms');
+  t.equal(PatternSafety.matches(/^[a-z]+$/, 'abc'), true,
+          'F: ... an ordinary one is still answered');
+  await turn();
+  t.equal(PatternSafety.matches(/^(?:.*x.*y.*z)$/, 'x'.repeat(300) + 'yz'),
+          true, 'F: ... and so is a timed one of the next turn');
+  await turn();
+  // A repetition that can only stop at one character is no choice, and one
+  // that merely looks so still is.
+  t.equal(PatternSafety.estimate('^[^,]*,[^,]*,[^,]*,[^,]*,').power, 1,
+          'F: a repetition up to a character it leaves out adds no choice');
+  ['^[^,]*,?[^,]*,?[^,]*,?[^,]*x', '^[^a]*,[^a]*,[^a]*,[^a]*x',
+   '^[^\\p{L},]*,[^\\p{L},]*,[^\\p{L},]*,x'].forEach(function (source) {
+    t.check(PatternSafety.estimate(source).power >= 3,
+            'F: ... and "' + source + '" is still counted');
+  });
+  // A long list of ordinary values is answered, whatever its pattern's worst.
+  for (const source of ['uid=[^,]+,ou=[^,]+,dc=[^,]+,dc=[^,]+',
+                        '\\s*(.+)\\s*', 'cn=.*admin.*,ou=.*']) {
+    const ordinary = new RegExp('^(?:' + source + ')$');
+    let wrong = 0;
+    for (let n = 0; n < 5000; n += 1) {
+      const value = 'uid=person' + n + ',ou=people,dc=example,dc=com';
+      wrong += PatternSafety.matches(ordinary, value) ===
+        ordinary.test(value) ? 0 : 1;
+    }
+    t.equal(wrong, 0, 'F: five thousand values against "' + source + '"');
+    await turn();
+  }
+  // Many quick matches of a long pattern share the bound too.
+  const lookaheads = new RegExp('^(?:.*' + '(?=[^,]*,)'.repeat(90) + 'x)$');
+  const lookAt = Date.now();
+  for (let n = 0; n < 20000; n += 1) {
+    PatternSafety.matches(lookaheads, 'a'.repeat(90) + ',' + n);
+  }
+  t.check(Date.now() - lookAt < 3000,
+          'F: quick matches of a long pattern are bounded together',
+          (Date.now() - lookAt) + ' ms');
+  await turn();
+  // Ajv, as an access type's and an agent's schemas are compiled.
+  const Ajv = require('ajv/dist/2020');
+  const stopped = [];
+  const ajv = new Ajv({ strict: false, code: { regExp:
+    PatternSafety.ajvRegExp(function (source) {
+      stopped.push(source);
+    }) } });
+  const slow = PatternSafety.refusing(
+    ajv.compile({ type: 'string', pattern: 'a*aa*aa*aa*b' }));
+  const not = PatternSafety.refusing(
+    ajv.compile({ not: { pattern: 'a*aa*aa*aa*b' } }));
+  const quick = ajv.compile({ type: 'object', properties: {
+    x: { type: 'string', pattern: '^[a-z]+$' },
+    y: { type: 'string', pattern: '^[0-9]+$' } } });
+  t.check(slow(a) === false && stopped.length === 1,
+          'F: a schema\'s pattern that is stopped refuses the value');
+  t.check(slow.errors.length === 1 && not(a) === false &&
+          not('aaab') === false &&
+          not('c') === true && not.errors === null,
+          'F: ... under `not` as well');
+  t.check(quick({ x: 'ab', y: '12' }) && !quick({ x: 'ab', y: 'cd' }) &&
+          !quick({ x: '12', y: '12' }),
+          'F: ... and each other pattern of a schema is its own');
+  const lines = [];
+  const once = PatternSafety.onceEach(function (line) {
+    lines.push(line);
+  });
+  once('a*b');
+  once('a*b');
+  once('b*c');
+  t.equal(lines.length, 2, 'F: a stopped pattern is logged once');
+  log.debug("Leaving checkTime().");
 }
 
 function checkEvaluation(t) {
@@ -124,6 +264,10 @@ function checkEvaluation(t) {
   t.check(Date.now() - started < 1000,
           'B: ... at once (an evaluated (a+)+ on 41 characters takes ' +
           'minutes)', (Date.now() - started) + ' ms');
+  t.equal(answer('a*aa*aa*aa*b', 'a'.repeat(4096)), 'processing-error',
+          'B: a match that is stopped is Indeterminate');
+  t.equal(answer('\\s*(.+)\\s*', ' x '), 'true',
+          'B: an ordinary pattern of a slow shape is evaluated');
   t.equal(answer('(a)\\1', 'aa'), 'processing-error',
           'B: a backreference is Indeterminate');
   t.equal(answer('a+', 'a'.repeat(functions.REGEX_INPUT_MAX)), 'true',
@@ -217,9 +361,11 @@ function checkAnchors(t) {
   log.debug("Leaving checkAnchors().");
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   checkPatternSafety(t);
+  await checkTime(t);
+  await new Promise(setImmediate);
   checkEvaluation(t);
   checkWalk(t);
   checkStore(t);

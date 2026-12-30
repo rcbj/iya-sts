@@ -52,6 +52,7 @@ const realms = require('../common/realms');
 const cacheRegistry = require('../common/cache_registry');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
+const ClientIdUrl = require('./client_id_url');
 
 /**
  * The most key sets the per-realm cache holds.
@@ -59,7 +60,12 @@ const HttpStatus = require('../common/http_status');
 const OauthOidcProperties = require('./properties');
 const MAX_CACHED_KEY_SETS = OauthOidcProperties.MAX_CACHED_KEY_SETS;
 
-// realm -> uri -> { jwks, fetchedAt, until }
+// realm -> uri -> { jwks, fetchedAt, until, publicOnly }
+//
+// `publicOnly` SAYS HOW IT WAS FETCHED (#3516): from an address held to be a
+// public one at the connection. A key set a client's own document names is
+// answered from such an entry and no other, or a fetch made for another
+// client, or before the check, would answer in its place.
 const keySets = realms.map();
 
 const keySetCount = cacheRegistry.register({
@@ -99,17 +105,26 @@ const keySetCount = cacheRegistry.register({
   }
 });
 
+// May `held` answer a reader that needs `publicOnly`?
+function answersFor(held, publicOnly) {
+  log.debug("Entering answersFor().");
+  log.debug("Leaving answersFor().");
+  return !!held && (!publicOnly || held.publicOnly === true);
+}
+
 // The key set a still-fresh fetch of `uri` answered, or null.
 /**
  * Returns the key set a still-fresh fetch of a `jwks_uri` answered.
  *
  * @param uri - the `jwks_uri`
+ * @param fromDocument - `ensure()`'s
  * @returns the key set, or null
  */
-function cachedKeys(uri) {
+function cachedKeys(uri, fromDocument) {
   log.debug("Entering cachedKeys().");
   const held = uri ? keySets.get(String(uri)) : null;
-  if (!held || !(Number(held.until) > Date.now())) {
+  if (!answersFor(held, fromDocument === true && ClientIdUrl.publicOnly()) ||
+      !(Number(held.until) > Date.now())) {
     log.debug("Leaving cachedKeys(). None fresh.");
     return null;
   }
@@ -134,13 +149,18 @@ function hasKid(jwks, kid) {
  *
  * @param uri - the `jwks_uri`
  * @param kid - the key id needed, or ''
+ * @param fromDocument - true where a Client ID Metadata Document names the
+ *   URI (#3516): it may then only be at a public address, unless
+ *   `oauth2.clientIdMetadataInternalAddresses` is on
  * @returns a promise of `{ ok, jwks, why }`
  */
-function ensure(uri, kid) {
+function ensure(uri, kid, fromDocument) {
   log.debug("Entering ensure(). " + uri);
   const key = String(uri || '');
   const now = Date.now();
-  const held = key ? keySets.get(key) : null;
+  const publicOnly = fromDocument === true && ClientIdUrl.publicOnly();
+  const found = key ? keySets.get(key) : null;
+  const held = answersFor(found, publicOnly) ? found : null;
   const fresh = held && Number(held.until) > now;
   const refetchMs = Number(config.value('oauth2.clientJwksRefetchS')) * 1000;
   if (fresh && (hasKid(held.jwks, kid) ||
@@ -151,7 +171,8 @@ function ensure(uri, kid) {
   const federationHttp = require('../federation/federation_http');
   log.debug("Leaving ensure(). Fetching.");
   return federationHttp.fetchPublished(key, {
-    accept: 'application/jwk-set+json, application/json'
+    accept: 'application/jwk-set+json, application/json',
+    publicOnly: publicOnly
   }).then(function (answer) {
     log.debug("Entering the jwks_uri fetch's answer.");
     let jwks = null;
@@ -183,6 +204,7 @@ function ensure(uri, kid) {
     }
     const lifetimeMs = Number(config.value('oauth2.clientJwksCacheS')) * 1000;
     keySets.set(key, { jwks: jwks, fetchedAt: Date.now(),
+                       publicOnly: publicOnly,
                        until: Date.now() + Math.max(lifetimeMs, 1000) });
     keySetCount.miss();
     log.debug("Leaving the jwks_uri fetch's answer. " + jwks.keys.length +
@@ -206,6 +228,23 @@ function forget(uri) {
   const held = keySets.delete(String(uri || ''));
   log.debug("Leaving forget(). " + held);
   return held;
+}
+
+/**
+ * Forgets a key set fetched before an instant (#3516): another process saw
+ * the client replace every key at its `jwks_uri` then, and this process may
+ * hold the old ones for as long as `oauth2.clientJwksCacheS`.
+ *
+ * @param uri - the `jwks_uri`
+ * @param at - the instant, ms
+ * @returns whether one was forgotten
+ */
+function forgetOlder(uri, at) {
+  log.debug("Entering forgetOlder().");
+  const held = uri ? keySets.get(String(uri)) : null;
+  const old = !!held && Number(held.fetchedAt) <= Number(at);
+  log.debug("Leaving forgetOlder(). " + old);
+  return old ? forget(uri) : false;
 }
 
 // The registration members that ask for a response ENCRYPTED to the client —
@@ -249,7 +288,8 @@ function ensureFor(clientId, kid) {
     return Promise.resolve(null);
   }
   log.debug("Leaving ensureFor(). Fetching.");
-  return ensure(registered.jwks_uri, kid).then(function (answer) {
+  return ensure(registered.jwks_uri, kid,
+                registered.metadata_document === true).then(function (answer) {
     return answer;
   }, function (e) {
     log.debug("Caught in ensureFor(): " + ((e && e.message) || e));
@@ -298,5 +338,6 @@ module.exports = {
   ensure: ensure,
   ensureFor: ensureFor,
   forget: forget,
+  forgetOlder: forgetOlder,
   kidOf: kidOf
 };

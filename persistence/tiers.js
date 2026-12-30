@@ -369,6 +369,11 @@ const GLOBAL_MINTED = {
   'mail.templates': 'a realm\'s wording of its messages',
   'oauth2.commandIssuer': 'the issuer a realm\'s provider commands use',
   'oauth2.commandMetadata': 'what each client says it supports',
+  // Clients that describe themselves (#3516): public documents, and an
+  // application entry is held in every cell.
+  'oauth2.clientIdDocuments': 'when each client\'s metadata document was read',
+  'oauth2.clientIdLogos': 'the copied logos of those clients',
+  'oauth2.clientIdService': 'the documents a realm publishes for developers',
   'oidfed.registerGeneration': 'the OpenID Federation register generation',
   'signing.history': 'the signer generations every cell publishes',
   // When each credential signer and request-decryption key was first seen

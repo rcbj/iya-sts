@@ -83,6 +83,10 @@ const UPDATE_PATH = BASE + '/update';
 const DELETE_PATH = BASE + '/delete';
 
 const END_PATH = BASE + '/end-session';
+// The registration statuses an outside platform's agents stand on its host
+// in: a suspended registration's agents are still listed there
+// (`AgentPlatforms.hostFor()`).
+const STANDING = ['active', 'suspended'];
 
 /**
  * The `/admin-api/agent-hosts` operations (#3028, section 17).
@@ -388,7 +392,8 @@ class AgentHostsApi {
       const refs = this.deps.loadHosts().namesOf(host)
         .map((one: string) => agents.clientRef(one))
         .concat(platforms.list().filter((one: Json) => one.host === host.id &&
-          platforms.hostFor(one.issuer, one.tenantValue) === host.id)
+          platforms.hostFor(one.issuer, one.tenantValue,
+            STANDING) === host.id)
           .map((one: Json) => agents.platformRef(one.issuer,
             one.tenantValue)));
       const cut = this.cut(query, query.agentsPage,

@@ -150,6 +150,8 @@ interface StandingRow {
   chosenBy: string;
   /** The same, as `personKey()` spelled it when the row was written. */
   giver: string;
+  /** The subject they signed in as, where that was known. */
+  signedInAs?: string;
   /** Whose the days and the runs are. */
   scheduledBy: Chooser;
   approvalId: string;
@@ -740,9 +742,11 @@ class AgentStanding {
    * @param request - the request they approved, as its register holds it
    * @param terms - what `terms()` answered
    * @param person - who approved it, from their own session
+   * @param subject - the subject they signed in as, where it is known
    * @returns the approval, as `view()` shows it
    */
-  grant(request: Json, terms: Terms, person: string): Json {
+  grant(request: Json, terms: Terms, person: string, subject?: string):
+      Json {
     const { log, store, now } = this.deps;
     log.debug("Entering AgentStanding.grant().");
     const at = now();
@@ -758,7 +762,8 @@ class AgentStanding {
       subject: request.subject,
       person: AgentStanding.personKey(request.subject),
       hosts: request.hostId ? [request.hostId] : [],
-      chosenBy: person, giver: AgentStanding.personKey(person),
+      chosenBy: person, giver: subject || AgentStanding.personKey(person),
+      signedInAs: subject || '',
       scheduledBy: terms.scheduledBy,
       approvalId: request.id, given: request.given || '',
       used: [AgentStanding.usedKey(request)], taken: 1, state: 'active',
@@ -844,7 +849,8 @@ class AgentStanding {
    * one. A run that is refused uses up nothing.
    *
    * @param id - the approval `covering()` named
-   * @returns a promise of `{ ok: true, run, chosenBy, given }`, or
+   * @returns a promise of `{ ok: true, run, chosenBy, signedInAs,
+   *   given }`, or
    *   `{ ok: false, reason }`: `over`, or `store`
    */
   async take(id: string): Promise<Json> {
@@ -900,7 +906,8 @@ class AgentStanding {
       copy.taken = Math.max(copy.taken, run);
     });
     log.debug("Leaving AgentStanding.take(). Run " + run + '.');
-    return { ok: true, run: run, chosenBy: row.chosenBy, given: row.given };
+    return { ok: true, run: run, chosenBy: row.chosenBy,
+             signedInAs: row.signedInAs || '', given: row.given };
   }
 
   /**

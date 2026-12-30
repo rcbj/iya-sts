@@ -130,18 +130,40 @@ class AgentApprovers {
 
   /**
    * The person a live chain begins with: the delegator of its first link,
-   * when that is a person (#3585). A sponsor is not the principal.
+   * when that is a person (#3585). A sponsor is not the principal. They are
+   * named by their subject, read off the entry the register names and never
+   * looked up by what they are called.
    *
    * @param relationshipId - the relationship the last agent acts on
-   * @returns their username, or '' when the chain is not live or begins
+   * @returns their subject, or '' when the chain is not live or begins
    *   with no person; it throws where the directory cannot be read
    */
   static principalOf(relationshipId: string): string {
     log.debug("Entering AgentApprovers.principalOf().");
     const chain = AgentApprovers.chain(relationshipId);
     const first = chain.length ? chain[chain.length - 1] : null;
-    const out = first ? AgentApprovers.personOf(first.delegator) : '';
+    const named = first ? require('./agent_delegations').AgentDelegations
+      .party(first.delegator) : null;
+    const out = named && named.kind === 'person'
+      ? AgentApprovers.subjectOf(named.text) : '';
     log.debug("Leaving AgentApprovers.principalOf(). " + !!out);
+    return out;
+  }
+
+  /**
+   * A person by what does not change with their name: the subject of the
+   * entry a name is of now.
+   *
+   * @param person - a username, a DN or a subject
+   * @returns the subject (`urn:uuid:...`), or '' when it names nobody; it
+   *   throws where the directory cannot be read
+   */
+  static subjectOf(person: string): string {
+    log.debug("Entering AgentApprovers.subjectOf().");
+    const found = person ? require('./agents').person(person) : null;
+    const out = found && found.kind === 'person'
+      ? String(found.subject || '').toLowerCase() : '';
+    log.debug("Leaving AgentApprovers.subjectOf(). " + !!out);
     return out;
   }
 
