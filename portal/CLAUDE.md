@@ -2973,6 +2973,18 @@ over. The history a person reads says which changes were theirs and does not
 name the administrator who made another. `DELEGATIONS_MAX` bounds what the
 grant form reads on each request; `/admin-api` has no such bound.
 
+**An application whose client another agent holds is that agent, and no
+place, with one exception: the agent's own gateway** (`reachOf()`, rcbj
+2026-12-30). A gateway is always an application and may also be an agent;
+where the agent's application names it in `oauthAgentGateway`, its
+application is offered as a place (its permissions, its audience) and its
+agent is still listed among those the requests go through. That is what lets
+the agent form use the same three applications as the application form.
+The offer is a convenience, not a boundary: the folded typed form takes any
+audience, and the register and the token endpoint decide. Do not widen it to
+every agent-held client: a place is where the person's permissions are used,
+and an intermediate agent is not one. `tests/agent_delegation_portal.js` 8.
+
 ## `portal_agent_evidence.ts`: the page a mailed link opens (#3028, 2026-12-23)
 
 `/portal/agent-evidence` is where a person answers a workload-evidence link

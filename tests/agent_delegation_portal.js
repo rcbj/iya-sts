@@ -31,6 +31,12 @@
 //     what the realm's rules ask about each time. A grant of one names no
 //     audience and has the right ones, and the page draws no id and no
 //     address outside its folded part.
+//  8. An agent's gateway that is also registered as an agent (#3028): where
+//     the agent's application names it in `oauthAgentGateway`, the form
+//     offers its permissions and a grant has its audience, and it is still
+//     the agent the requests go through. Another application whose client
+//     an agent holds is only that agent, and a gateway the agent's
+//     application does not name is not offered.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -552,6 +558,97 @@ function offering(t, ask, alice, bob) {
   log.debug('Leaving offering().');
 }
 
+// An agent's gateway, registered as an agent too.
+function gatewayed(t, ask, alice, bob) {
+  log.debug('Entering gatewayed().');
+  t.log.info('=== 8. a gateway that is also an agent is a place too ===');
+  const actions = require('../admin-core/admin_actions');
+  const at = function (name) {
+    log.debug('Entering at().');
+    log.debug('Leaving at().');
+    return 'https://adp-' + name + '-' + RUN + '.example/';
+  };
+  const app = function (name, more) {
+    log.debug('Entering app().');
+    const id = 'adp-' + name + '-' + RUN;
+    actions.applicationsAction(Object.assign({ action: 'create',
+      identifier: id, name: name, 'field.oauthClientId': id,
+      'field.oauthAudience': at(name) }, more), ['oauth2']);
+    log.debug('Leaving app().');
+    return id;
+  };
+  const change = function (action, id, attribute, value) {
+    log.debug('Entering change().');
+    const said = actions.applicationsAction({ action: action,
+      application: id, attribute: attribute, value: value });
+    log.debug('Leaving change().');
+    return said;
+  };
+  const holds = function (owner, purpose, ref) {
+    log.debug('Entering holds().');
+    const urn = agentOf(owner, purpose);
+    agents.act('issueCredential', { id: urn.replace('urn:uuid:', ''),
+      kind: 'oauth-client', ref: ref }, ADMIN);
+    log.debug('Leaving holds().');
+    return urn;
+  };
+  // Three applications: the assistant's, the gateway's and a service's
+  // (here, the gateway's own permission stands for the service's). A fourth,
+  // `side`, is another agent's client with a permission of its own.
+  const gateway = app('gw', { 'field.oauthPermissionBaseUri': at('gw'),
+    'field.oauthPermission': 'call|Call a tool' });
+  const side = app('side', { 'field.oauthPermissionBaseUri': at('side'),
+    'field.oauthPermission': 'peek|Look at the books' });
+  const assistant = app('assistant', {});
+  [gateway, side].forEach(function (one) {
+    change('add', assistant, 'appAllowedToDelegateTo', one);
+  });
+  change('add', assistant, 'oauthDelegatedPermission', at('gw') + 'call');
+  change('add', assistant, 'oauthDelegatedPermission', at('side') + 'peek');
+  const gatewayAgent = holds(bob, 'gateway ' + RUN, gateway);
+  const sideAgent = holds(bob, 'side ' + RUN, side);
+  const urn = holds(alice, 'assisted ' + RUN, assistant);
+  const offered = function () {
+    log.debug('Entering offered().');
+    const offer = ask(alice, 'GET', LIST, { agent: urn }).body.offer ||
+      { permissions: [], agents: [] };
+    log.debug('Leaving offered().');
+    return { permissions: offer.permissions.map((one) =>
+      one.description).sort().join(' '),
+    agents: (offer.agents || []).map((one) => one.id).sort().join(' ') };
+  };
+  const both = [gatewayAgent, sideAgent].sort().join(' ');
+  const before = offered();
+  t.check(before.permissions === '' && before.agents === both,
+    '8. a gateway the agent\'s application does not name is only an agent',
+    JSON.stringify(before));
+  change('add', assistant, 'oauthAgentGateway', gateway);
+  const named = offered();
+  t.equal(named.permissions, 'Call a tool',
+    '8. the gateway it names offers its permissions, and the other agent ' +
+    'none');
+  t.equal(named.agents, both,
+    '8. and both are still the agents its requests go through');
+  const made = ask(alice, 'POST', LIST, { agent: urn,
+    scopes: [at('gw') + 'call'], operations: ['read'], expiresInDays: 1,
+    delegates: [gatewayAgent, sideAgent] });
+  const row = made.status === HttpStatus.OK ?
+    delegations.read(made.body.id).relationship : { audiences: [] };
+  t.equal(row.audiences.join(' '), at('gw'),
+    '8. a grant that names no audience has the gateway\'s, and not the ' +
+    'other agent\'s', JSON.stringify(made));
+  change('remove', assistant, 'oauthAgentGateway', gateway);
+  change('add', assistant, 'oauthAgentGateway', 'urn:sts:client:' + gateway);
+  t.equal(offered().permissions, 'Call a tool',
+    '8. a gateway named by its client\'s subject form is the same one');
+  change('remove', assistant, 'oauthAgentGateway',
+         'urn:sts:client:' + gateway);
+  change('add', assistant, 'oauthAgentGateway', side + '-nobody');
+  t.equal(offered().permissions, '',
+    '8. a gateway name that is no application here offers nothing');
+  log.debug('Leaving gatewayed().');
+}
+
 // A list that adds to a text field: what is chosen is written once.
 function adding(t) {
   log.debug('Entering adding().');
@@ -594,6 +691,7 @@ function run(t) {
   refusing(t, ask, alice);
   depth(t, ask, alice);
   offering(t, ask, alice, bob);
+  gatewayed(t, ask, alice, bob);
   log.debug('Leaving run().');
 }
 

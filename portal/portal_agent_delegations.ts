@@ -387,8 +387,41 @@ class PortalAgentDelegations {
   }
 
   /**
+   * Whether an agent's own application names an application as its gateway
+   * (`oauthAgentGateway`), by one of the names the token endpoint matches
+   * it by: a client_id, its `urn:sts:client:` form, or the identifier.
+   *
+   * @param fields - the agent's application's attributes
+   * @param entry - the application named in `appAllowedToDelegateTo`
+   * @returns whether it is the agent's gateway
+   */
+  private static isGatewayOf(fields: Json, entry: Json): boolean {
+    helpers.log.debug("Entering PortalAgentDelegations.isGatewayOf().");
+    const list = (value: unknown): string[] =>
+      ([] as unknown[]).concat(value || []).map((one) => String(one).trim())
+        .filter(Boolean);
+    const clients = list((entry.fields || {}).oauthClientId);
+    const names = clients.concat(clients.map((one) => 'urn:sts:client:' +
+      one), list(entry.identifier));
+    const out = list(fields.oauthAgentGateway).some((one) =>
+      names.indexOf(one) >= 0);
+    helpers.log.debug("Leaving PortalAgentDelegations.isGatewayOf(). " +
+      out);
+    return out;
+  }
+
+  /**
    * The applications an agent's client may act towards, the agents among
    * them, and what that client may ask for.
+   *
+   * An application whose client another agent holds is that agent, acting
+   * for this one in turn, and is no place a token is used. THE ONE
+   * EXCEPTION IS THE AGENT'S GATEWAY (#3028, rcbj 2026-12-30): a gateway is
+   * always an application, and may also be registered as an agent. Where
+   * this agent's application names it in `oauthAgentGateway`, it is both:
+   * the agent it works through, and the place its token for the gateway is
+   * for, with the gateway's permissions. Any other application whose client
+   * an agent holds is still only an agent.
    *
    * @param agent - the agent's urn
    * @returns the applications; the agents whose client one of the others is,
@@ -422,6 +455,9 @@ class PortalAgentDelegations {
         } else if (other.lifecycle === 'active' &&
                    'urn:uuid:' + other.identifier !== agent) {
           between.push(PortalAgentDelegations.named(other));
+          if (PortalAgentDelegations.isGatewayOf(fields, entry)) {
+            targets.push(entry);
+          }
         }
       }
     });
