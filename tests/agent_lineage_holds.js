@@ -594,7 +594,20 @@ function childMain() {
     note(!(await active(eleven.own)), '11. the worker\'s own token is not ' +
       'active');
     await lift(hold11);
-    await doors(eleven, '11. the hold lifted', true);
+    // The client id the worker was issued under is a name its application
+    // gave up, so what was issued under it, and below it, ended with it
+    // (#3426): the gateway's kept token stays refused once the hold is
+    // lifted. The decision about the gateway, which asks about the agent and
+    // its hosts and no token, is a permit again.
+    note(!(await active(eleven.kept)), '11. the hold lifted, the gateway\'s ' +
+      'kept token stays inactive, ended with the client id given up');
+    const onward11 = await exchange(eleven.bridge.client, eleven.kept);
+    note(onward11.status === HttpStatus.BAD_REQUEST &&
+      !onward11.json.access_token, '11. the hold lifted, the bridge\'s ' +
+      'exchange of it is still refused', brief(onward11));
+    const said11 = decide(eleven);
+    note(said11.permit === true, '11. the hold lifted, the AuthZEN ' +
+      'decision about the gateway is a permit', JSON.stringify(said11));
 
     // --- 12. A hold that reaches a host after the delete has asked: the
     // delete answers, the hold is kept, still holds, and can be lifted.
