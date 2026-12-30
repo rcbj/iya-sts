@@ -2,6 +2,7 @@
 title: "One command runs the ContextForge tutorial on your own machine"
 kind: added
 issue: 3656
+pr: 3662
 ---
 `tests/agent-gateways/contextforge-demo.sh up` starts Iya-STS in product mode
 with postgres, ContextForge 1.1.3, Mailpit and a companion with the payroll
