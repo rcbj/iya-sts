@@ -6,6 +6,8 @@ title: "Try the ContextForge tutorial yourself, step by step"
 
 The film [Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo) shows one run, call by call: Alice delegates to her payroll assistant, an AI agent, and the assistant calls the payroll service through [ContextForge](agent-gateways.md#contextforge). Iya-STS issues every token on the way and decides every call. This page takes you through the same story on your own machine.
 
+**ContextForge is registered as an agent, as well as an application.** In each token exchange it sends a token about itself as the actor token, which it gets with client credentials, beside the assistant's token. Iya-STS then names ContextForge's agent in each token it issues for the payroll service, acting for the assistant, on a delegation of ContextForge's own below Alice's. It could also be done without the actor token, with ContextForge registered as an application only, and the calls would still be decided. Registering it as an agent is the semantically accurate way: every party that acted is named in the token and in the audit trail.
+
 **It is a live environment, not a recording.** One command starts Iya-STS, ContextForge, the payroll service and the assistant's model, and does the administrator's setup from the film. Then it waits for you. Everything after that you do yourself, in your browser, as Alice, Dana and the administrator. Every call is decided by Iya-STS as it happens, so other values on the forms give other outcomes, and you can try anything else the realm allows.
 
 * TOC
@@ -62,19 +64,22 @@ When a sign-in asks for a code, enter the one the app shows for that person.
 
 `up` did the administrator's part for you. Sign in to the console as the administrator to see it:
 
-* the payroll service, its audience and its permissions, and ContextForge, an application that exchanges tokens;
+* the payroll service, its audience and its permissions, and ContextForge's application, which exchanges tokens and may also use client credentials;
+* ContextForge's agent, registered under **Directory → Agents**, active, bound to ContextForge's client, on a host of its own;
 * the payroll assistant, registered under **Directory → Agents**, active, with Alice as its owner and sponsor;
 * the group `agent-supervisors`, with Dana in it, named as the realm's agent supervisors;
-* the application Alice signs in to, which is the assistant's one client: the client ID she signs in to is the one the assistant asks for tokens with, and there is no other. It names ContextForge's client in `oauthAgentGateway` and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`);
+* the application Alice signs in to, which is the assistant's one client: the client ID she signs in to is the one the assistant asks for tokens with, and there is no other. It names ContextForge's client in `oauthAgentGateway`, lists ContextForge's client in `appAllowedToDelegateTo`, so that a delegation of Alice's may be handed on to ContextForge's agent, and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`);
 * the payroll Resource Authorization Server, `payroll-as`, which governs both ContextForge and the payroll service. The assistant redeems its identity assertion there, and ContextForge exchanges tokens there.
 
-**ContextForge was set up once, and nothing in it is for one person.** The realm is its single sign-on provider. ContextForge trusts the tokens of `payroll-as` for its API, and gives everybody the provider signs in the provider's default role, `agent-caller`, which lets them read and call tools. Alice is unknown to ContextForge until her first call, and that call makes her account with that role. The payroll service is registered in ContextForge with a token exchange at `payroll-as`. The demonstration runs ContextForge as one worker process, so an identity provider added to it applies at once.
+**ContextForge was set up once, and nothing in it is for one person.** The realm is its single sign-on provider. ContextForge trusts the tokens of `payroll-as` for its API, and gives everybody the provider signs in the provider's default role, `agent-caller`, which lets them read and call tools. Alice is unknown to ContextForge until her first call, and that call makes her account with that role. The payroll service is registered in ContextForge with a token exchange at `payroll-as`, and with its actor token source set to client credentials: before each exchange ContextForge asks `payroll-as` for a token about itself, and sends it as the actor token. The demonstration runs ContextForge as one worker process, so an identity provider added to it applies at once.
 
 ## Step 4: Alice Delegates Reading
 
 *In the film: step 2.*
 
-In Alice's browser, sign in to the portal as Alice, with her password and her code. Open the delegations page for the assistant: the script prints its full address, ending in `/portal/agent-delegations?agent=` and the assistant's id. Unfold **Technical details**, enter the values the script printed for reading (the scopes, audiences, resources, operations, one day until it expires, and two agents in a row), choose **This delegation does not ask you** under Approval, and press **Delegate**.
+In Alice's browser, sign in to the portal as Alice, with her password and her code. Open the delegations page for the assistant: the script prints its full address, ending in `/portal/agent-delegations?agent=` and the assistant's id. Unfold **Technical details**, enter the values the script printed for reading (the scopes, audiences, resources, operations, one day until it expires, two agents in a row, and ContextForge's agent under **Agents it may pass this to**), choose **This delegation does not ask you** under Approval, and press **Delegate**.
+
+ContextForge is an agent too, so it acts on a delegation of its own. That delegation comes from the assistant: each time Alice delegates, the assistant hands ContextForge part of hers, one hop, never wider than hers. The script does that for the assistant before her next question.
 
 ## Step 5: The Assistant Reads
 
@@ -86,7 +91,7 @@ In Alice's browser, open the assistant's page on port 9900, and press **Summariz
 2. Then it follows the [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/). Its application exchanges Alice's ID Token at the realm for an identity assertion, addressed to `payroll-as`, bound to the assistant's key (`cnf.jkt`).
 3. It redeems the assertion at `payroll-as`, with a DPoP proof of that key, for its token to ContextForge.
 4. It calls the reading tool through ContextForge. It is ContextForge's first call for Alice, so her account is made, with the default role.
-5. ContextForge exchanges the token at `payroll-as` for one the payroll service accepts. The payroll service asks Iya-STS's AuthZEN endpoint whether the call may run, and answers: one exception, "Two overtime entries lack a manager's approval."
+5. ContextForge gets a token about itself at `payroll-as` with client credentials, and exchanges the assistant's token there, with its own as the actor token, for one the payroll service accepts. That token's `act` names ContextForge's agent, acting for the assistant, and it was issued on ContextForge's delegation below Alice's. The payroll service asks Iya-STS's AuthZEN endpoint whether the call may run, and answers: one exception, "Two overtime entries lack a manager's approval."
 
 The page lists what the assistant did. If the realm refuses anything, the page says why.
 
@@ -94,17 +99,17 @@ The page lists what the assistant did. If the realm refuses anything, the page s
 
 *In the film: steps 9 and 10.*
 
-On the portal, revoke the delegation, and ask the assistant again. Each question signs Alice in to the assistant's application first, and now the realm refuses that sign-in: the application is the assistant's own, and may act for her only on a delegation from her. Nothing is read.
+On the portal, revoke the delegation, and ask the assistant again. Each question signs Alice in to the assistant's application first, and now the realm refuses that sign-in: the application is the assistant's own, and may act for her only on a delegation from her. Nothing is read. ContextForge's delegation below hers ended with hers.
 
 ## Step 7: A Payment That Waits for Her Approval
 
 *In the film: steps 11 to 16.*
 
-Make a new delegation on the same form, with the values the script printed for reading and paying. Then ask **Pay Acme for invoice 1042.**:
+Make a new delegation on the same form, with the values the script printed for reading and paying, ContextForge's agent again among the agents it may pass this to. The assistant hands ContextForge part of it again. Then ask **Pay Acme for invoice 1042.**:
 
 1. The payment waits. The payroll service asked, and Iya-STS answered that Alice's approval is needed, with an obligation that names the payment. The assistant asks for an identity assertion that carries this one payment in `authorization_details`, and `payroll-as` answers `authorization_pending` until Alice answers.
 2. Alice is told on the portal, and Mailpit has the request. On the approvals page, `/portal/agent-approvals`, she sees what would be paid, to whom and who asks, presses **Approve**, and signs in again with her password and a code.
-3. **Ask again** on the assistant's page goes on, and Acme Ltd is paid 100.00 USD for invoice 1042, once.
+3. **Ask again** on the assistant's page goes on, and Acme Ltd is paid 100.00 USD for invoice 1042, once. Alice's approval was for the assistant, and it counts for ContextForge's agent too, because that agent is directly below the assistant and the assistant's application names ContextForge as its gateway. It counts for this one payment, and for nobody further down.
 4. The same bill again waits again. Deny it, and it is not paid twice.
 
 ## Step 8: Revoke the Payment Delegation
@@ -117,7 +122,7 @@ Revoke the second delegation too. The assistant can now neither read nor pay: ev
 
 *In the film: step 19.*
 
-On the console, the delegation map shows Alice, the assistant and ContextForge, and the audit log has every step: each token, each decision, the revocations and the approval.
+On the console, the delegation map shows Alice's delegation to the assistant, and the assistant's to ContextForge's agent below it, and the audit log has every step: each token, each decision, the revocations and the approval.
 
 ## Step 10: Stop It
 

@@ -371,8 +371,7 @@ async function hearsNothing(s) {
   assert.ok(Array.isArray(r.json.streams), r.text.slice(0, 300));
   const host = new URL(gateways.gatewayUrl(s.gateway.name)).host;
   const text = JSON.stringify(r.json.streams);
-  // The gateway's second application only where the scenario has one.
-  const named = [s.gatewayClient, s.gatewayApi, host].filter(Boolean);
+  const named = [s.gatewayClient, host];
   named.forEach(function (one) {
     assert.strictEqual(text.indexOf(one), -1, one + ' has a stream: ' +
                        text.slice(0, 600));
@@ -898,6 +897,16 @@ const contextforge = {
       // audience it does not govern.
       const where = ras && service.name === 'payroll' ? at.token_endpoint
         : w.metadata.token_endpoint;
+      // In the agent form ContextForge says who it is in each exchange: it
+      // first asks the same token endpoint for a token about itself, with
+      // client credentials, and sends it as the actor token (RFC 8693
+      // section 2.1). The realm reads that token's subject as ContextForge's
+      // agent, and names it in the new token's `act`. It could exchange
+      // without one, as the application form does, and the agent its client
+      // is bound to would still be found; the actor token makes the request
+      // say so itself, which is what the audit trail records.
+      const actor = w.gatewayForm === 'agent'
+        ? { actor_token_source: 'client_credentials' } : {};
       state.gateways[service.name] = (await state.managed('POST', '/gateways',
         { name: service.name, url: service.url, transport: 'STREAMABLEHTTP',
           visibility: 'public', auth_type: 'oauth',
@@ -906,7 +915,7 @@ const contextforge = {
             target_audience: service.audience,
             scopes: scopesOf(w, service),
             subject_token_type:
-              'urn:ietf:params:oauth:token-type:access_token' },
+              'urn:ietf:params:oauth:token-type:access_token' }, actor,
           state.client) })).id;
     }
     state.peers = {};

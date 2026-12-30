@@ -29,8 +29,11 @@ This works with both
 [tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
 in one place: agentgateway asks for the decision itself, and with ContextForge
 the tool asks. Both exchange the assistant's token for the tool's. With both,
-Alice delegates to the assistant alone, and the
-gateway is an application, not an agent.
+Alice delegates to the assistant alone. agentgateway is an application of the
+realm. ContextForge is registered as an agent as well: it sends a token about
+itself as the actor token, and acts on a delegation the assistant hands it
+below Alice's
+([a gateway also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)).
 
 Each arrow that crosses between parties is an open specification:
 

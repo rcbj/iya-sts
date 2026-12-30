@@ -11,14 +11,20 @@
 // container of the service's image, in the service's network namespace.
 //
 // It builds the world of the ContextForge films in a realm of its own, in
-// PRODUCT MODE, with ContextForge registered as an APPLICATION: the
-// assistant's sign-in application asks the realm for an identity assertion
-// with Alice's ID Token, redeems it at the payroll Resource Authorization
-// Server for a token for ContextForge, bound to the assistant's key, and
-// calls ContextForge with it. ContextForge trusts that server's tokens and
-// exchanges each at that server for a token for the payroll service. A
-// payment the realm wants Alice to approve is asked for there, with its
-// transaction, and spent there once she has.
+// PRODUCT MODE, with ContextForge REGISTERED AS AN AGENT as well as an
+// application (the world's agent form, rcbj 2026-12-30): its agent is bound
+// to its client, on a host of its own, and each exchange it makes carries a
+// token about itself as the actor token, which it gets with client
+// credentials. The assistant's sign-in application asks the realm for an
+// identity assertion with Alice's ID Token, redeems it at the payroll
+// Resource Authorization Server for a token for ContextForge, bound to the
+// assistant's key, and calls ContextForge with it. ContextForge trusts that
+// server's tokens and exchanges each at that server for a token for the
+// payroll service, on a delegation of its own that the assistant hands it
+// below Alice's (`handOn()`). A payment the realm wants Alice to approve is
+// asked for there, with its transaction, and spent there once she has; her
+// approval counts for ContextForge's agent too, directly below the
+// assistant (#3585).
 //
 // CONTEXTFORGE IS SET UP ONCE, with no step for any person: the realm is its
 // single sign-on provider with a default role (`provider_metadata.
@@ -473,14 +479,18 @@ function grantTerms(w, own, names, operations, approval) {
     .concat('openid'), audiences: audiences.concat(own),
   resources: audiences.concat(own),
   operations: [worlds.SEEING].concat(operations),
-  expiresInDays: 1, depth: 2 }, approval ? { approval: approval } : {});
+  expiresInDays: 1, depth: 2,
+  // The agent form: she lets the assistant hand this on to ContextForge's
+  // agent, and to nobody else.
+  delegates: [w.agents.gateway.id] },
+  approval ? { approval: approval } : {});
 }
 
 // The form's own labels (common/locales/portalAgents/en.json).
 const LABELS = { scopes: 'Scopes', audiences: 'Audiences',
   resources: 'Resources', operations: 'Operations',
   expiresInDays: 'Days until it expires', depth: 'Agents in a row',
-  approval: 'Approval' };
+  delegates: 'Agents it may pass this to', approval: 'Approval' };
 
 function termsText(terms) {
   log.debug('Entering termsText().');
@@ -547,9 +557,14 @@ function instructions(w, set, apps) {
     '  named the group ' + SUPERVISORS + ' with Dana in it as the realm\'s',
     '  agent supervisors, set up the application Alice signs in to, the',
     '  payroll Resource Authorization Server (' + SERVER + '), and',
-    '  ContextForge: the realm is its sign-in provider, whose default role',
-    '  every person gets at their first call, and it reaches the payroll',
-    '  service with a token exchanged at ' + SERVER + '.',
+    '  ContextForge: registered as an agent too ("' +
+      w.agents.gateway.displayName + '", id',
+    '  ' + w.agents.gateway.id + '), bound to its client and on a',
+    '  host of its own. The realm is its sign-in provider, whose default',
+    '  role every person gets at their first call, and it reaches the',
+    '  payroll service with a token exchanged at ' + SERVER + ', sending a',
+    '  token about itself as the actor token (actor token source: client',
+    '  credentials).',
     '',
     'THE STORY',
     ' 1. Alice delegates reading. Signed in as Alice, open',
@@ -558,13 +573,17 @@ function instructions(w, set, apps) {
     '    unfold "Technical details", enter these and press Delegate',
     '    (Approval: "This delegation does not ask you"):',
     termsText(read),
+    '    The assistant then hands ContextForge\'s agent a delegation of its',
+    '    own, below hers: this program does that for it, before her first',
+    '    question.',
     ' 2. In Alice\'s browser, open ' + PAGE + ' and press',
     '      "' + TASK + '"',
     '    The assistant signs her in to its application (the first time the',
     '    realm asks her whether it may know who she is), asks for an',
     '    identity assertion, redeems it at ' + SERVER + ', and calls the',
-    '    payroll tool through ContextForge. It is ContextForge\'s first',
-    '    call for her: she gets its default role then.',
+    '    payroll tool through ContextForge, which exchanges the token with',
+    '    its own as the actor token. It is ContextForge\'s first call for',
+    '    her: she gets its default role then.',
     ' 3. Revoke the delegation on its portal page, and ask again: the',
     '    realm refuses, and nothing is read.',
     ' 4. Alice delegates reading and paying, on the same form, with:',
@@ -647,8 +666,59 @@ async function assistantPage(w, set) {
     return names.length ? names : ['payroll.read'];
   }
 
+  /**
+   * What the assistant does each time Alice delegates to it: it hands
+   * ContextForge's agent a delegation below hers, with her terms as stored,
+   * one hop, so that ContextForge's exchanges are decided on a delegation of
+   * its own (the agent form). The films' script does the same right after
+   * she presses Delegate; here it is done before her next question, once for
+   * each of her live delegations that has none below it for ContextForge.
+   * Her revoking hers ends it with hers.
+   */
+  async function handOn() {
+    log.debug('Entering handOn().');
+    const agent = w.agents.assistant;
+    const gateway = w.agents.gateway;
+    const mine = await admins(w.base, '/agent-delegations?' +
+      new URLSearchParams({ agent: agent.id,
+        person: w.people.alice.username }));
+    const named = function (list) {
+      return [].concat(list || []).some(function (one) {
+        return one === gateway.urn || one === gateway.id;
+      });
+    };
+    let made = 0;
+    for (const one of mine.relationships || []) {
+      if (String(one.state) !== 'active') {
+        continue;
+      }
+      const read = await admins(w.base, '/agent-delegations?relationship=' +
+                                encodeURIComponent(one.id));
+      const row = read.relationship || {};
+      if (row.delegate !== agent.urn || !named(row.delegates)) {
+        // She did not let the assistant pass this one on to ContextForge,
+        // so ContextForge cannot act on it, and the realm will say so.
+        continue;
+      }
+      if ((read.onward || []).some(function (below) {
+        return String(below.state) === 'active' && named([below.delegate]);
+      })) {
+        continue;
+      }
+      await kit.delegate(w.base, agent.urn, gateway.urn,
+        w.people.alice.dn, { parent: row.id, depth: 1,
+          scopes: row.scopes, heldScopes: row.scopes,
+          audiences: row.audiences, resources: row.resources,
+          operations: row.operations, approval: row.approval,
+          expiresAt: row.expiresAt });
+      made += 1;
+    }
+    log.debug('Leaving handOn(). ' + made);
+  }
+
   async function ask(message) {
     log.debug('Entering ask().');
+    await handOn();
     w.grants.assistant = { scopes: await delegated() };
     // Her first question is ContextForge's first call for her: it makes her
     // there, with its default role, and fills its catalog from her own
@@ -948,8 +1018,10 @@ async function main() {
   // The realm asks Alice for her consent, as product mode ships it.
   delete gateway.overrides['oauth2.consentRequired'];
   const root = chain.serviceBase();
+  // The agent form: ContextForge is an application and an agent, and sends
+  // an actor token in each exchange (rcbj, 2026-12-30).
   const spec = Object.assign({ title: 'The ContextForge tutorial',
-    strict: true }, WORLD);
+    strict: true }, WORLD, { gatewayForm: 'agent' });
   const w = await worlds.make(root, spec, gateway, {});
   assert.strictEqual(w.mode, 'product', 'the service is not in product mode');
   // The assistant's application asks with the ID Token.
