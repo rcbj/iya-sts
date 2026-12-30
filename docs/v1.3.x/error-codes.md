@@ -8039,6 +8039,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0391` | A write of an application entry was refused: it gives up a name the entry answered to (its identifier, a client_id, its SAML entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the end of what was issued under that name could not be recorded. Nothing was changed. | the door's own refusal; LDAP unavailable (52) |
 | `STS-REG-0392` | A write of an application entry was refused: it gives up a name no record of ended tokens holds yet, and the realm already holds applications.tokenEndsMax of them. A deletion is still taken. Nothing was changed. | the door's own refusal; LDAP adminLimitExceeded (11) |
 | `STS-REG-0393` | An administrator's write of an application entry gave up a name while the realm held applications.tokenEndsMax records of ended tokens. It was taken, and the record written over the bound, which bounds only the writes a remote party drives. Raise the setting if this recurs. | none — audited; the write is taken |
+| `STS-REG-0394` | A write of an application's true-or-false attribute was refused: the value is neither, or an LDAP add would have given it a second one. Such a value used to be stored and read as not set. Write TRUE or FALSE, replacing the value held, or clear the attribute (#3619). | LDAP constraintViolation (19); HTTP 400 (the management API) |
 
 ## STS-DBG
 

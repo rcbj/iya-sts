@@ -1349,6 +1349,10 @@ boolean | string), long, editable, sensitive, overrides, what, families,
 everyFamily, declaration, group }`. The type is the SCHEMA's — `multi` is a
 list — and `BOOLEAN_ATTRIBUTES` names the single-valued ones that hold TRUE or
 FALSE; `LONG_TEXT_ATTRIBUTES` the ones drawn as a textarea (a JSON document).
+**A flag's value has one grammar, `flagProblem()` (#3619)**, asked by a create,
+by `updateApplication()` and by the LDAP add and modify: TRUE or FALSE in any
+case, or, for an attribute read with a `bool` setting's parser, the words a
+setting takes. A value a reader honours is never refused.
 A name in either table that is not a single-valued editable attribute is
 logged at load (`STS-ADMIN-0833`) and drawn as an ordinary field. Families come
 from the PROTOCOLS table (declaration attributes), a schema row's own
