@@ -130,6 +130,7 @@ var config = {
     fapi: "off",                                   // FAPI profile; restart to apply
     fapiRequireMtls: false,                        // FAPI Advanced: require mutual TLS
     accessTokenSigningAlg: "ES384",                // Access token signing algorithm
+    idTokenSigningAlg: "ES384",                    // Default ID Token signing algorithm
     accessTokenFormat: "jwt",                      // Access token format
     jarmResponseLifetimeS: 600,                    // JARM response lifetime (s)
     consentRequired: true,                         // Ask for consent

@@ -311,7 +311,10 @@ async function test() {
   const reg = await hop(null, "POST", base + "/oauth2/register", { json: {
     redirect_uris: [RP_REDIRECT], token_endpoint_auth_method:
       "client_secret_post", grant_types: ["authorization_code"],
-    response_types: ["code"], client_name: "RP " + TAG } });
+    response_types: ["code"], client_name: "RP " + TAG,
+    // RS256 by name: this job pins an RSA key, and an ID Token whose client
+    // registers nothing is ES384 since iya-sts #3598.
+    id_token_signed_response_alg: "RS256" } });
   assert.strictEqual(reg.status, HttpStatus.CREATED, reg.text.slice(0, 300));
   const client = reg.json;
   const browser = jar();

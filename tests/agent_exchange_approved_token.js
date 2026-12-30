@@ -496,8 +496,13 @@ function unreadClasses(t, w) {
   const operations = require('../common/agent_operations');
   const relationship = require('../common/agent_delegations')
     .liveById(w.relationship).relationship;
+  // The one resolver (#3584), and the realm's layer it is asked for.
   const real = operations.ofRealm;
+  const resolver = operations.forChain;
   operations.ofRealm = function () {
+    throw new Error('the classes cannot be read');
+  };
+  operations.forChain = function () {
     throw new Error('the classes cannot be read');
   };
   let kept = '';
@@ -507,6 +512,7 @@ function unreadClasses(t, w) {
       [PAY]);
   } finally {
     operations.ofRealm = real;
+    operations.forChain = resolver;
   }
   t.check(kept === 'pay',
     'A. with the classes unread, only the approved operation\'s scope is ' +

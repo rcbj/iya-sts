@@ -54,6 +54,22 @@ class WebShell {
   static readonly NAV_GROUP = 'sts-console-nav';
 
   /**
+   * How the footer's sentence about a restart ends: with what this process
+   * keeps of what it issues, and of the keys it signs with. Issued records
+   * without the keys are several processes sharing them under a key of this
+   * run alone, and nothing of that is read back after a restart.
+   *
+   * @param kept - the shell's `persistence`
+   * @returns the message's id
+   */
+  static keptAfter(kept: Json): string {
+    const keys = kept.keepsSigningKeys === true;
+    return !keys ? 'console.shell.persisted.after'
+      : kept.keepsIssued === true ? 'console.shell.persisted.afterIssued'
+        : 'console.shell.persisted.afterKeys';
+  }
+
+  /**
    * Draws a page's body inside the console's frame: the sidebar, the head
    * row, the trail, the banners, the body and the foot.
    *
@@ -99,13 +115,7 @@ class WebShell {
     WebShell.withDerivedTips(page.inner) +
     '<div class="meta">' +
     // The one sentence drawn at the foot of EVERY page in this console, which
-    // is why it is the sentence most worth keeping true. It said "everything
-    // here is held in memory" for the whole life of this service and that
-    // stopped being true on 2026-08-27 for exactly three things. It is less
-    // true again since 2026-09-06: in product mode on postgres what this
-    // service MINTS persists too, and product mode keeps its signing keys
-    // (persistence/CLAUDE.md, common/CLAUDE.md) — which the sentence below
-    // does not yet say.
+    // is why it is the sentence most worth keeping true: `keptAfter()`.
     //
     // Each sentence is split around its link (#539): a message carries no
     // `<a href>`, so the words either side are messages and the link is
@@ -114,7 +124,7 @@ class WebShell {
       ? t.html('console.shell.persisted.before') + '<a ' +
         'href="/admin/persistence">persistence.mode=' +
         kit.esc(shell.persistence.mode) + '</a>' +
-        t.html('console.shell.persisted.after')
+        t.html(WebShell.keptAfter(shell.persistence))
       : t.html('console.shell.memory.before') +
         '<a href="/admin/persistence">' +
         t.html('console.shell.memory.link') + '</a>' +

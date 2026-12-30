@@ -190,6 +190,8 @@ class AgentsApi {
         return require('../common/agents');
       },
       operations: function (): Json {
+        // The realm's layer (#3584): this lists what the realm names, and a
+        // host's own classes are on the host (`/admin-api/agent-hosts`).
         return require('../common/agent_operations').ofRealm();
       }
     };

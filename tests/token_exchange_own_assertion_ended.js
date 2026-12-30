@@ -38,7 +38,10 @@
 //       with the same entityID and ACS is refused when that entry presents
 //       it, and one issued to the new entry is exchanged;
 //   E9. deleting an entry whose entityID is ANOTHER live entry's client_id
-//       leaves that entry's access token active and its client served.
+//       leaves that entry's access token active and its client served;
+//   E10. read as the subject of an identity assertion
+//       (`IdentityAssertionIssue.samlClaims()`), E8's assertions are
+//       answered the same.
 //
 // The names this file invents: the people `tos-pat` and `tos-dave`, the
 // applications `tos-app`, `tos-client`, `tos-back`, `tos-wd`, `tos-rp`,
@@ -481,6 +484,24 @@ function childMain() {
                          T.saml2);
       note(r.status === HttpStatus.OK && subOf(r) === patSub,
            'E8c. and one issued to that entry since is exchanged', show(r));
+
+      // --- E10. the same, as the subject of an identity assertion --------
+      const opened = function (token) {
+        return require(ROOT + '/oauth-oidc/identity_assertion_issue')
+          .samlClaims({ subjectToken: token, samlIssuer: ISSUER,
+            sessionOf: function () {
+              return { username: 'tos-pat', authTime: 1, acr: '', amr: [] };
+            } }, 'tos-sp2');
+      };
+      const oldOpened = opened(oldS);
+      note(oldOpened.ok === false && oldOpened.ended === true &&
+           oldOpened.code === 'STS-OAUTH-1060',
+           'E10a. as the subject of an identity assertion it is refused ' +
+           'to that entry too (1060)', JSON.stringify(oldOpened));
+      const newOpened = opened(own2('tos-pat', S_ENTITY, S_ACS));
+      note(newOpened.ok === true && newOpened.claims.sub === patSub,
+           'E10b. and one issued to that entry since is taken',
+           JSON.stringify(newOpened));
 
       // --- E9. a namesake client_id is not ended -------------------------
       r = await request(port, 'POST', '/oauth2/introspect', Object.assign({

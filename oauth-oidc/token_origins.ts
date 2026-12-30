@@ -47,6 +47,9 @@
 // `oauth2.sealOriginClients` on it is `sts_oc` instead: the list as a compact
 // JWE under the realm's refresh-token encryption keys
 // (`refresh_token_crypto.ts`'s `sealValue()`), which only this service opens.
+// So it is, whatever the setting says, on an identity assertion for a server
+// outside the realm where an application asks for it (#3587,
+// `oauthSealOriginClients`; `identity_assertion_issue.ts`'s `seals()`).
 // EITHER FORM IS READ WHATEVER THE SETTING SAYS, so turning it on or off
 // strands nothing already issued; a `sts_oc` that will not open — another
 // realm's keys, keys rotated past their grace, or altered bytes — FAILS
@@ -161,8 +164,9 @@ class TokenOrigins {
    *
    * @param payload - the claims about to be signed
    * @param origins - `[{ client_id, at }]`
+   * @param sealed - true to seal it whatever the setting says (#3587)
    */
-  static stamp(payload: Json, origins: Json): void {
+  static stamp(payload: Json, origins: Json, sealed?: boolean): void {
     helpers.log.debug("Entering TokenOrigins.stamp().");
     const list = TokenOrigins.plain(origins);
     // The one writer of either form: whatever was there before is not
@@ -172,7 +176,8 @@ class TokenOrigins {
       delete payload.sts_origin_clients;
     }
     if (payload && list) {
-      if (config.value('oauth2.sealOriginClients') === true) {
+      if (sealed === true ||
+          config.value('oauth2.sealOriginClients') === true) {
         // Thrown on, as a refresh token that cannot be sealed is: a list
         // that cannot be sealed is not sent in the clear instead.
         payload.sts_oc = require('./refresh_token_crypto')

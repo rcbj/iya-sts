@@ -5070,6 +5070,13 @@ const CODES = [
       'What was to be written is kept, and is tried again after the key ' +
       'row, so nothing is stored that a restart could not open (#3344).',
     spec: 'HTTP 503 where a response waited for the write' },
+  { code: 'STS-KEYS-0302',
+    summary: 'oauth2.idTokenSigningAlg names an algorithm the realm may not ' +
+      'sign with (keys.signingAlgorithms, keys.pqcOnly or a switch), so an ' +
+      'ID Token whose client registered no algorithm was signed RS256, ' +
+      'OpenID Connect\'s own default, instead. Logged once per realm ' +
+      '(#3598).',
+    spec: 'none — the setting should name an algorithm the realm signs with' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -28804,6 +28811,20 @@ const CODES = [
       'ran on could not be recorded first (#3028).',
     spec: 'HTTP 400 on /admin-api/agent-platforms; LDAP ' +
       'unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1010',
+    summary: 'An agent host was created or changed with operation classes ' +
+      'of its own that are not a list of operation=class, each class ' +
+      'read, reversible or consequential, at most 64 (#3584).',
+    spec: 'HTTP 400 on /admin-api/agent-hosts' },
+  { code: 'STS-AGENT-1011',
+    summary: 'The operation classes an agent host stores could not be ' +
+      'read, so nothing was decided about an agent of a chain that runs ' +
+      'on it (#3584). The host has to be given classes that are ones.',
+    spec: 'refused at the door that asked, as an unreadable register' },
+  { code: 'STS-AGENT-1012',
+    summary: 'An operator of an agent host tried to change its operation ' +
+      'classes, which a Security Administrator changes (#3584).',
+    spec: 'HTTP 403 on /admin-api/agent-hosts' },
   { code: 'STS-AGENT-1020',
     summary: 'A person\'s approval of an agent\'s transaction did not ' +
       'carry over to the gateway registered as an agent directly below it, ' +
@@ -37604,7 +37625,8 @@ const CODES = [
     spec: 'invalid_client_metadata (HTTP 400)' },
   { code: 'STS-REG-0121',
     summary: 'A console or /admin-api write put a value other than TRUE or ' +
-      'FALSE on oauthRequirePushedAuthorizationRequests or (#178) ' +
+      'FALSE on oauthRequirePushedAuthorizationRequests, on ' +
+      'oauthSealOriginClients (#3587) or (#178) ' +
       'oauthHttpSignedRequests.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-REG-0130',
