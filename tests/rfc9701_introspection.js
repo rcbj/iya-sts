@@ -716,12 +716,21 @@ function childMain() {
     const chain = { sub: 'r97-esb', act: { sub: 'r97-gw',
                                            act: { sub: 'r97-web' } } };
     const mayAct = { sub: 'r97-gw' };
-    const delegated = helpers.signJwt({
-      iss: part(apiToken, 1).iss, sub: 'urn:uuid:r97-delegated',
-      username: 'r97-alice', client_id: 'r97-client', typ: 'Bearer',
-      aud: 'r97-api', scope: 'r97-api', iat: now, nbf: now, exp: now + 600,
-      jti: 'r97-act-' + crypto.randomBytes(6).toString('hex'),
-      act: chain, may_act: mayAct }, {}, { header: { typ: 'at+jwt' } });
+    const delegatedFor = function (sub) {
+      return helpers.signJwt({
+        iss: part(apiToken, 1).iss, sub: sub,
+        username: 'r97-alice', client_id: 'r97-client', typ: 'Bearer',
+        aud: 'r97-api', scope: 'r97-api', iat: now, nbf: now, exp: now + 600,
+        jti: 'r97-act-' + crypto.randomBytes(6).toString('hex'),
+        act: chain, may_act: mayAct }, {}, { header: { typ: 'at+jwt' } });
+    };
+    const delegated = delegatedFor(helpers.subjectForName('r97-alice'));
+    r = await request(port, 'POST', '/oauth2/introspect', { form: {
+      token: delegatedFor('urn:uuid:00000000-0000-4000-8000-000000000097')
+    } });
+    note(r.status === HttpStatus.OK && r.json.active === false,
+         '4m0. a token about a subject nobody has is not active, whatever ' +
+         'name it carries', r.text);
     r = await request(port, 'POST', '/oauth2/introspect',
                       { form: { token: delegated } });
     note(r.status === HttpStatus.OK && r.json.active === true &&

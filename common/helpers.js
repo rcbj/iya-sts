@@ -659,6 +659,23 @@ function nameForSubject(sub) {
   }
 }
 
+/**
+ * `nameForSubject()` for a caller that must tell nobody from a directory that
+ * could not be read.
+ *
+ * @param sub - the subject
+ * @returns the person's name, or `''` where the subject is nobody's; throws
+ *   where the directory could not be read
+ */
+function nameForSubjectOrThrow(sub) {
+  log.debug("Entering nameForSubjectOrThrow().");
+  const text = String(sub == null ? '' : sub).trim();
+  const name = /^urn:uuid:/i.test(text) && subjectResolver
+    ? String(subjectResolver.nameFor(text) || '') : nameForSubject(text);
+  log.debug("Leaving nameForSubjectOrThrow().");
+  return name;
+}
+
 // ---------------------------------------------------------------------------
 // A REQUEST WHOSE DIRECTORY BUDGET IS SPENT IS NOT LOGGED ONCE PER SUBJECT
 // (2026-10-21). `ldap.workerDirectoryBudgetMs` bounds how long one request
@@ -12393,6 +12410,7 @@ module.exports = {
   principalNameOf: principalNameOf,
   signInNameOf: signInNameOf,
   nameForSubject: nameForSubject,
+  nameForSubjectOrThrow: nameForSubjectOrThrow,
   subjectIsGone: subjectIsGone,
   warmPeopleAsync: warmPeopleAsync,
   namesForSubjects: namesForSubjects,
