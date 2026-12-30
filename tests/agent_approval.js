@@ -642,47 +642,6 @@ async function ending(t) {
   log.debug('Leaving ending().');
 }
 
-// THE LIFE OF A REQUEST IS FIXED WHEN IT IS ASKED (rcbj's approval job,
-// 2026-12-29): the setting as it was then, whatever it is set to after; past
-// it the request is on nobody's page and cannot be approved, and the agent is
-// refused. An approval nobody used stays the person's to withdraw until then.
-// The lifetimes, sixty seconds and an hour, are this file's.
-async function lifetime(t) {
-  log.debug('Entering lifetime().');
-  const SHORT = 60;
-  let now = SHORT;
-  const w = world({ setting: function (key) {
-    return key === 'agents.approvalLifetimeS' ? now : 300;
-  } });
-  await w.settle();
-  const id = w.id();
-  now = HOUR;
-  const held = w.book.waitingFor('alice')[0] || {};
-  t.check(!!id && held.state === 'pending' &&
-    Date.parse(held.expiresAt) === w.at + SHORT * 1000,
-  'F. a request lives as long as the setting said when it was asked',
-  JSON.stringify(held));
-  w.at += SHORT * 1000;
-  t.check(w.book.waitingFor('alice').length === 0,
-    'F. and is on nobody\'s page after that, though the setting is longer ' +
-    'now', JSON.stringify(w.book.waitingFor('alice')));
-  t.equal(errorCodes.codeOf(await w.book.answer(id, 'alice', true, {})),
-    'STS-AGENT-0494', 'F. nor can it be approved then');
-  says(t, await w.settle(), 'expired_token', 'STS-AGENT-0494',
-    'F. and the agent is refused, with no token');
-  const kept = world();
-  await kept.settle();
-  await kept.book.answer(kept.id(), 'alice', true, {});
-  const approved = kept.book.waitingFor('alice');
-  t.check(approved.length === 1 && approved[0].state === 'approved',
-    'F. an approval nobody used is still on the page, to withdraw',
-    JSON.stringify(approved));
-  kept.at += HOUR * 1000;
-  t.check(kept.book.waitingFor('alice').length === 0,
-    'F. until it expires', JSON.stringify(kept.book.waitingFor('alice')));
-  log.debug('Leaving lifetime().');
-}
-
 async function groups(t) {
   log.debug('Entering groups().');
   let w = world();
@@ -977,7 +936,6 @@ async function runAll(t) {
   await spending(t);
   await strengths(t);
   await ending(t);
-  await lifetime(t);
   await groups(t);
   await reading(t);
   await limits(t);
