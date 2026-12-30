@@ -288,8 +288,8 @@
     "text": "Natapos na ang mga session na nagsimula bago ang sandaling ito (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Itinatakda ng Tapusin ang bawat session sa pahina ng Sessions. Natapos na ang sign-on session na nagsimula bago ang sandaling ito, sa millisecond mula 1970. Ang 0 ay wala."
+    "en": "38470416be07d650",
+    "text": "Itinatakda ng Tapusin ang bawat session sa pahina ng Sessions. Natapos na ang sign-on session na nagsimula bago ang sandaling ito, sa millisecond mula 1970. Ang 0 ay wala. Ang halaga ng default na realm ay may bisa sa bawat realm."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",

@@ -288,8 +288,8 @@
     "text": "Les sessions démarrées avant cet instant sont terminées (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Défini par « Mettre fin à toutes les sessions » sur la page Sessions. Une session démarrée avant cet instant, en millisecondes depuis 1970, est terminée. 0 signifie qu’aucune ne l’est."
+    "en": "38470416be07d650",
+    "text": "Défini par « Mettre fin à toutes les sessions » sur la page Sessions. Une session démarrée avant cet instant, en millisecondes depuis 1970, est terminée. 0 signifie qu’aucune ne l’est. La valeur du domaine par défaut s’applique dans tous les domaines."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",

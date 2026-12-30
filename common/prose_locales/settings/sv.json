@@ -288,8 +288,8 @@
     "text": "Sessioner som startade före denna tidpunkt har avslutats (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Sätts av Avsluta alla sessioner på sidan Sessioner. En inloggningssession som startade före denna tidpunkt, i millisekunder sedan 1970, har avslutats. 0 betyder ingen."
+    "en": "38470416be07d650",
+    "text": "Sätts av Avsluta alla sessioner på sidan Sessioner. En inloggningssession som startade före denna tidpunkt, i millisekunder sedan 1970, har avslutats. 0 betyder ingen. Standardsfärens värde gäller i alla sfärer."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",

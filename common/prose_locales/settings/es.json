@@ -288,8 +288,8 @@
     "text": "Las sesiones iniciadas antes de este instante han finalizado (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Lo define «Finalizar todas las sesiones» en la página Sesiones. Una sesión iniciada antes de este instante, en milisegundos desde 1970, ha finalizado. 0 significa que ninguna."
+    "en": "38470416be07d650",
+    "text": "Lo define «Finalizar todas las sesiones» en la página Sesiones. Una sesión iniciada antes de este instante, en milisegundos desde 1970, ha finalizado. 0 significa que ninguna. El valor del dominio predeterminado se aplica en todos los dominios."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
