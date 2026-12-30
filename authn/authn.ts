@@ -427,6 +427,10 @@ const EMAIL_LINK_OPEN_PATH = '/authn/email-link/open';
  */
 const SESSION_COOKIE = 'sts_session';
 
+// How long before a moved session whose risk could not be read is
+// assessed again.
+const DRIFT_RETRY_MS = 30000;
+
 // ---------------------------------------------------------------------------
 // THE SESSION CLOCKS ARE SETTINGS SINCE 2026-09-12, AND THESE ARE THEIR
 // DEFAULTS.
@@ -7021,7 +7025,9 @@ class Authn {
               c.address ? prefixOf(String(c.address)) : ''].join('|');
     };
     const is = keyOf(now);
-    if (is === keyOf(last.context) || is === session.riskDriftKey) {
+    if (is === keyOf(last.context) || (is === session.riskDriftKey &&
+        !(session.riskDriftRetryAt &&
+          Date.now() >= Number(session.riskDriftRetryAt)))) {
       return;
     }
     log.debug("Entering Authn.noticeRiskDrift(). " + session.id);
@@ -7048,6 +7054,7 @@ class Authn {
       moved.push('network');
     }
     session.riskDriftKey = is;
+    delete session.riskDriftRetryAt;
     sessions.set(session.id, session);
     if (!moved.length) {
       // Only the device's version moved: remembered, so it is not
@@ -7070,7 +7077,15 @@ class Authn {
         String(session.user.username || '')),
       userAgent: String(headers['user-agent'] || '') })
       .then(function (assessment: any): void {
-        if (assessment) {
+        // Unread, the session keeps the risk it had, and is assessed again
+        // on a later request, at most once in DRIFT_RETRY_MS.
+        if (assessment && assessment.unread === true) {
+          const live = sessions.get(session.id);
+          if (live && live.riskDriftKey === is) {
+            live.riskDriftRetryAt = Date.now() + DRIFT_RETRY_MS;
+            sessions.set(session.id, live);
+          }
+        } else if (assessment) {
           self.adoptSessionRisk(session.id, engine.riskOf(assessment));
         }
       }, function (e: any): void {
@@ -7305,15 +7320,16 @@ class Authn {
   //
   // Answers the assessment, or null: a keyed API caller or an
   // unauthenticated session is not a person signing in, a name with no
-  // entry has no subject to assess, and a failure in the engine is never a
-  // failed sign-in (STS-RISK-0013). Null means "no facts", and the policy
-  // decides on roles.
+  // entry has no subject to assess. Null means "no facts", and the policy
+  // decides on roles. A failure in the engine (STS-RISK-0013) answers
+  // `{ unread: true }`, which the gate refuses on in product.
   // ---------------------------------------------------------------------------
   /**
    * Scores a sign-in's risk before `startSession()`, for the issuance policy to
    * decide on.
    *
-   * Never a refusal itself: a failure in the engine answers null.
+   * Never a refusal itself: a failure in the engine answers
+   * `{ unread: true }`, which the issuance gate judges.
    *
    * @param req - the request
    * @param username - who is signing in
@@ -7362,7 +7378,8 @@ class Authn {
       deviceAwaited: d.deviceAwaited === true,
       userAgent: String(headers['user-agent'] || '') });
     log.debug("Leaving Authn.assessSignIn(). " +
-              (assessment ? assessment.level : 'Not assessed.'));
+              (assessment ? assessment.level || 'Unread.'
+                          : 'Not assessed.'));
     return assessment;
   }
 
@@ -8452,8 +8469,11 @@ class Authn {
                                     this.registeredDeviceFor(extra, username),
                                     username);
     }
-    const risk = extra.risk && riskEngine ? riskEngine.riskOf(extra.risk)
-                                          : null;
+    const riskRead = extra.risk && riskEngine
+      ? riskEngine.riskOf(extra.risk) : null;
+    // What a session keeps: a risk that could not be read is a fact for the
+    // gate below, and never the session's.
+    const risk = riskRead && riskRead.unread === true ? null : riskRead;
     let riskDecision = String(extra.riskDecision || 'permit');
     // THE AUTHENTICATION AS AN EVENT (#457), what the session is about to
     // record — enough of one for `common/authn_mechanisms.ts` to say which
@@ -8540,7 +8560,7 @@ class Authn {
         // device rules.
         : { device: this.registeredDeviceFor(extra, username) },
       extra.risk !== undefined && riskEngine
-        ? { risk: riskEngine.factsOf(risk, amr, acr,
+        ? { risk: riskEngine.factsOf(riskRead, amr, acr,
                                      extra.credential &&
                                      extra.credential.kind
                                        ? [String(extra.credential.kind)]

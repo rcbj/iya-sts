@@ -565,6 +565,8 @@ function scimHoba(t) {
       body: new URLSearchParams(body).toString(), method: 'POST' });
   }
   const originalSessionOf = authn.sessionOf;
+  // Two days ago, until the test says the owner signed in just now.
+  let signedInAt = Math.floor(Date.now() / 1000) - 2 * 24 * 3600;
   try {
     authn.sessionOf = function () {
       log.debug("Entering sessionOf().");
@@ -583,8 +585,15 @@ function scimHoba(t) {
       authn.sessionOf = function () {
         log.debug("Entering sessionOf().");
         log.debug("Leaving sessionOf().");
-        return { user: { username: victim }, authenticated: true };
+        return { user: { username: victim }, authenticated: true,
+                 authTime: signedInAt };
       };
+      const old = register({ pub: pem, username: victim,
+                             kid: 'hard-old-' + Date.now() });
+      t.equal(old.status, 403,
+              'the owner, whose sign-in is old, signs in again first',
+              JSON.stringify(old));
+      signedInAt = Math.floor(Date.now() / 1000);
       const own = register({ pub: pem, username: victim,
                              kid: 'hard-own-' + Date.now() });
       t.equal(own.status, 201, 'the owner, signed in, may register their own ' +

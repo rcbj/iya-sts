@@ -181,6 +181,7 @@ const audit = require('./../common/audit');
 // change to the register carries its code on an audit row and not on its
 // result.
 const errorCodes = require('./../common/error_codes');
+const PatternSafety = require('./../common/pattern_safety');
 const cacheRegistry = require('./../common/cache_registry');
 // ---------------------------------------------------------------------------
 // THE APPLICATIONS REGISTRY, AND WHY THIS MODULE MAY REQUIRE IT (rule 3o, read
@@ -596,6 +597,9 @@ function subjectPolicyOf(record) {
 // ---------------------------------------------------------------------------
 const PATTERN_MAX = 256;
 const PATTERN_INPUT_MAX = 1024;
+const patternStopped = PatternSafety.onceEach(function (line) {
+  log.warn(errorCodes.tag('STS-CORE-0196') + 'federation: ' + line);
+});
 
 // Whether a group that holds a quantifier or an alternation (at any depth) is
 // itself followed by a quantifier. A scan rather than a regex over the
@@ -729,7 +733,12 @@ function subjectPatternMatches(text, value) {
     log.debug("Leaving subjectPatternMatches(). The value is too long.");
     return false;
   }
-  const matched = new RegExp('^(?:' + pattern + ')$', 'i').test(subject);
+  const answer = PatternSafety.matches(
+    new RegExp('^(?:' + pattern + ')$', 'i'), subject);
+  if (answer === null) {
+    patternStopped(pattern);
+  }
+  const matched = answer === true;
   log.debug("Leaving subjectPatternMatches(). " + matched);
   return matched;
 }

@@ -735,7 +735,18 @@ const REAUTHENTICATED_ACTIONS = ['set-password', 'reset-password',
   'issue-password-reset', 'clear-totp', 'clear-key', 'clear-backup-codes',
   'clear-email-factor', 'disable-mfa', 'disable-primary-keys', 'set-mail',
   'create-app-password', 'revoke-app-password', 'export-ldif',
-  'import-ldif', 'delete'];
+  'import-ldif', 'delete',
+  // Each is a way to sign in as the person, or says which one is theirs.
+  'issue-tls-client-certificate', 'issue-signing-certificate',
+  'federation-link', 'federation-unlink', 'enrol-self-issued-subject',
+  'set-pseudonyms', 'begin-passkey-enrolment', 'finish-passkey-enrolment',
+  'begin-passkey-upgrade', 'finish-passkey-upgrade', 'issue-activation',
+  'add-certificate', 'stop-requiring-mfa', 'rotate-password', 'enable',
+  // Who may act for the person, or answers for a service account.
+  'set-may-act', 'set-not-delegated', 'set-delegation-semantics',
+  'answer-ciba-request', 'set-service-account',
+  'add-service-account-owner', 'remove-service-account-owner',
+  'set-service-account-destination'];
 
 class AdminApi {
   /**

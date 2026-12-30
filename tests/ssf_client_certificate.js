@@ -217,6 +217,43 @@ function notThisCredential(t) {
           foreign.errorCode !== 'STS-SSF-0147',
           '3c. a chain to an installed anchor names nobody here, and is ' +
           'neither taken nor refused', JSON.stringify(foreign));
+  // A page on another site, in a browser: a write is not the receiver's.
+  const page = function (method, headers) {
+    log.debug("Entering page().");
+    log.debug("Leaving page().");
+    return gate.authenticate(Object.assign(request(application(MANAGE),
+      { headers: Object.assign({ host: 'sts.scc.test' }, headers) }),
+      { method: method, protocol: 'https', get: function (name) {
+        return this.headers[String(name).toLowerCase()];
+      } }), 'write').scheme;
+  };
+  t.check(page('POST', { 'sec-fetch-site': 'cross-site' }) !== 'clientcert' &&
+          page('POST', { origin: 'https://other.test' }) !== 'clientcert',
+          '3d. nor is one on a write another site\'s page made');
+  t.check(page('POST', {}) === 'clientcert' &&
+          page('POST', { origin: 'https://sts.scc.test' }) === 'clientcert' &&
+          page('GET', { origin: 'https://other.test' }) === 'clientcert',
+          '3e. a program\'s write, this service\'s page\'s and a read are ' +
+          'judged on it as ever');
+  const withBasic = function (method, headers) {
+    log.debug("Entering withBasic().");
+    log.debug("Leaving withBasic().");
+    return gate.authenticate(Object.assign(request(null,
+      { headers: Object.assign({ host: 'sts.scc.test', authorization:
+        'Basic ' + Buffer.from('somebody:x').toString('base64') }, headers) }),
+      { method: method, protocol: 'https', get: function (name) {
+        return this.headers[String(name).toLowerCase()];
+      } }), 'write');
+  };
+  const elsewhere = withBasic('POST', { origin: 'https://other.test' });
+  t.check(!elsewhere.ok && elsewhere.errorCode === 'STS-SSF-0179' &&
+          elsewhere.status === 401,
+          '3f. nor is a Basic credential on such a write',
+          JSON.stringify(elsewhere));
+  t.check(withBasic('POST', {}).ok &&
+          withBasic('POST', { origin: 'https://sts.scc.test' }).ok &&
+          withBasic('GET', { origin: 'https://other.test' }).ok,
+          '3g. and a program\'s, this service\'s page\'s and a read are');
   log.debug("Leaving notThisCredential().");
 }
 

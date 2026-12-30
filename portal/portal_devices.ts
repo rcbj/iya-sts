@@ -590,6 +590,12 @@ class PortalDevices {
         } },
       { method: 'POST', path: ctx.BASE + '/devices',
         operationId: 'actOnDevices', access: 'person',
+        // Registering one is asked; removing one is never waited for.
+        recentAuthFor: function (body): boolean {
+          return ['challenge', 'prove', 'link-begin',
+                  'link-finish'].indexOf(
+                    String((body || {}).action || '')) >= 0;
+        },
         body: FORM,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -597,6 +603,7 @@ class PortalDevices {
         } },
       { method: 'POST', path: ctx.BASE + '/devices/challenge',
         operationId: 'deviceChallenge', access: 'person',
+        recentAuth: true,
         body: JSON_CHALLENGE,
         handler: function (req, res,
                            caller: AccountCaller): unknown {
@@ -604,6 +611,7 @@ class PortalDevices {
         } },
       { method: 'POST', path: ctx.BASE + '/devices/proof',
         operationId: 'deviceProof', access: 'person',
+        recentAuth: true,
         body: JSON_PROOF,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {

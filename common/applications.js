@@ -7006,8 +7006,14 @@ function authorizationDetailsSchemaCompiler() {
   if (!authorizationDetailsAjv) {
     // `any`: both are CommonJS modules whose declared types are ES defaults.
     const Ajv2020 = /** @type {any} */ (require('ajv/dist/2020'));
+    const PatternSafety = require('./pattern_safety');
     authorizationDetailsAjv = new Ajv2020({ strict: false, allErrors: false,
-                                            coerceTypes: false });
+                                            coerceTypes: false,
+      code: { regExp: PatternSafety.ajvRegExp(PatternSafety.onceEach(
+        function (line) {
+          log.warn(errorCodes.tag('STS-CORE-0196') + 'an access type: ' +
+                   line);
+        })) } });
     /** @type {any} */ (require('ajv-formats'))(authorizationDetailsAjv);
   }
   log.debug("Leaving authorizationDetailsSchemaCompiler().");
@@ -7154,8 +7160,8 @@ function authorizationDetailsTypeOf(value) {
       return out;
     }
     try {
-      out.validate = authorizationDetailsSchemaCompiler()
-        .compile(definition.schema);
+      out.validate = require('./pattern_safety').refusing(
+        authorizationDetailsSchemaCompiler().compile(definition.schema));
     } catch (e) {
       log.debug("Caught in authorizationDetailsTypeOf(): " +
                 ((e && e.message) || e));
@@ -7390,8 +7396,8 @@ function accessTypeCatalogueProblem(definition, out) {
       return shape;
     }
     try {
-      out.validateLimits = authorizationDetailsSchemaCompiler()
-        .compile(definition.limits);
+      out.validateLimits = require('./pattern_safety').refusing(
+        authorizationDetailsSchemaCompiler().compile(definition.limits));
     } catch (e) {
       log.debug("Caught in accessTypeCatalogueProblem(): " +
                 ((e && e.message) || e));

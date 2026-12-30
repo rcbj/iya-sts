@@ -70,6 +70,8 @@ const { log } = require('../common/helpers');
 const ownMembers = require('../common/own_members');
 const model = require('./xacml_model');
 const datatypes = require('./xacml_datatypes');
+const errorCodes = require('../common/error_codes');
+const PatternSafety = require('../common/pattern_safety');
 
 const TYPE = model.TYPE;
 /**
@@ -1076,6 +1078,10 @@ function xmlSchemaRegExp(pattern) {
   return new RegExp('^(?:' + translated + ')$');
 }
 
+const patternStopped = PatternSafety.onceEach(function (line) {
+  log.warn(errorCodes.tag('STS-CORE-0196') + 'xacml: ' + line);
+});
+
 function regexpMatch(name, subjectType, subjectText) {
   log.debug("Entering regexpMatch().");
   define((subjectType === TYPE.STRING ? F1 : F2) + name, {
@@ -1084,9 +1090,19 @@ function regexpMatch(name, subjectType, subjectText) {
            { kind: 'primitive', type: subjectType }],
     apply: function (values) {
       log.debug("Entering apply().");
-      const expression = xmlSchemaRegExp(String(values[0]));
+      const pattern = String(values[0]);
+      const subject = String(subjectText(values[1]));
+      const matched = PatternSafety.matches(xmlSchemaRegExp(pattern), subject);
+      if (matched === null) {
+        patternStopped(pattern);
+        log.debug("Leaving apply(). Stopped.");
+        throw model.processingError('The regular expression "' +
+          pattern.slice(0, 200) + '" was stopped on a value of ' +
+          subject.length + ' characters: it took too long, or others in ' +
+          'the same decision had.');
+      }
       log.debug("Leaving apply().");
-      return boolBag(expression.test(subjectText(values[1])));
+      return boolBag(matched);
     }
   });
   log.debug("Leaving regexpMatch().");

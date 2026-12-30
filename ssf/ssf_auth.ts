@@ -892,6 +892,45 @@ class SsfAuth {
             presented.method + ')' };
   }
 
+  /**
+   * Says whether a write was made by another site's page in a browser, which
+   * a credential the browser attaches by itself does not authenticate. A
+   * receiver, being a program, sends no such header.
+   *
+   * @param req - the request
+   * @param what - the credential, for the audit row
+   * @param written - true for a credential a page can also set itself, in
+   *   `Authorization`: a page on an origin CORS allows may
+   * @returns true when the credential must not be taken
+   */
+  private fromAnotherSite(req: AuthRequest, what: string,
+                          written?: boolean): boolean {
+    const { helpers: { log }, loadAudit } = this.deps;
+    log.debug("Entering SsfAuth.fromAnotherSite().");
+    const cors = require('../common/cors');
+    if (['GET', 'HEAD'].indexOf(String(req.method || '').toUpperCase()) >= 0 ||
+        !cors.crossSiteBrowserRequest(req) ||
+        (written && cors.decide(req).allowed)) {
+      log.debug("Leaving SsfAuth.fromAnotherSite(). No.");
+      return false;
+    }
+    try {
+      loadAudit().failure('STS-SSF-0179', {
+        protocol: 'SSF', channel: 'http',
+        target: req.originalUrl || req.url,
+        summary: what + ' was not accepted as a Shared Signals receiver ' +
+                 'credential: a page on another site made the request',
+        outcome: 'refused'
+      });
+    } catch (e) {
+      // No audit log in this process: the refusal stands without its row.
+      log.debug("Caught in SsfAuth.fromAnotherSite(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving SsfAuth.fromAnotherSite(). Yes.");
+    return true;
+  }
+
   // -------------------------------------------------------------------------
   // THE BASIC ATTEMPT.
   //
@@ -927,6 +966,14 @@ class SsfAuth {
         '(ssf.read) or the write scope (ssf.manage), which includes read; ' +
         'the ' +
         'WWW-Authenticate header says what to send.',
+        { 'WWW-Authenticate': this.challenges() });
+    }
+    // A browser resends one it was once given, whichever page asked.
+    if (this.fromAnotherSite(req, 'a Basic credential', true)) {
+      log.debug("Leaving SsfAuth.attemptBasic(). Another site's request.");
+      return this.refusal('STS-SSF-0179', 401,
+        'A page on another site made this request, and a Basic credential ' +
+        'is not taken from one unless its origin is allowed here.',
         { 'WWW-Authenticate': this.challenges() });
     }
     const header = String((req.headers || {}).authorization || '');
@@ -1113,6 +1160,11 @@ class SsfAuth {
         socket.authorized !== true) {
       log.debug("Leaving SsfAuth.attemptClientCertificate(). No verified " +
                 "certificate on this connection.");
+      return null;
+    }
+    if (this.fromAnotherSite(req, 'a verified client certificate')) {
+      log.debug("Leaving SsfAuth.attemptClientCertificate(). Another site's " +
+                "request.");
       return null;
     }
     const decides = need !== 'none';
