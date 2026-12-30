@@ -2719,12 +2719,24 @@ submodule is used unmodified, so the list is kept here, on the underlying
 net/tls server's own `connection` / `secureConnection` event, which fires for
 every socket ldapjs then sets up.
 
-Three things about it:
+Four things about it:
 
 * **It is a Set of the SOCKETS and nothing else.** The bound DN is read off
   `socket.ldap.bindDN` at the moment somebody asks and never copied — ldapjs
   owns that value and re-binding on one connection changes it. A copy would be a
   second store of one fact, and the one that goes stale exactly when it matters.
+* **Whom it is bound as is the person, not the DN.** The person may be renamed
+  while connected, and somebody else given their name. `stampBound()` puts the
+  `entryUUID` of the entry whose credential was verified on the socket (another
+  cell that verified it says whose), and `boundAsNow()` answers the DN
+  that entry has now: for an operation (`boundDnOf()`) and for every list, a
+  worker's mirror and another node's rows included (`rowAsBoundNow()`). A name
+  another entry holds is nobody's there. One nobody holds is answered as it is,
+  so the sign-out after a deletion finds the connection. A directory that
+  cannot be read refuses the operation as `unavailable` (`withBoundNow()`,
+  which reads it once per operation, in the process that runs it), and a list
+  throws, so a sign-out says it was not done.
+  `tests/ldap_bound_person.js`.
 * **Removal is on `close`**, which node emits however a socket ended, so nothing
   is swept and a client that vanished leaves no row claiming to be signed in.
 * **`destroy()` and not `end()`.** `end()` sends a FIN and waits, and a client
@@ -2918,7 +2930,7 @@ parser at both ends" argument, transposed.
   registered.
 * **The bind's effect on the SOCKET.** The DECISION crosses — the refused
   password, the credential check, both audit rows — and
-  `req.connection.stsBoundAt` and `publishConnectionsSoon()` stay in the front
+  `stampBound()` and `publishConnectionsSoon()` stay in the front
   process, applied by `applyOperationResult()` when the worker says the bind
   succeeded. **This is the mirror of the bug the section above documents,
   pointing the other way**: a worker stamping its own copy of a socket it does

@@ -433,6 +433,7 @@ class Ciba {
     const { log, now } = this.deps;
     log.debug("Entering Ciba.pendingFor(). user=" + username);
     const who = String(username || '').toLowerCase();
+    const sub = helpers.subjectForName(who);
     const out: Json[] = [];
     const self = this;
     requests.forEach(function (record: Json) {
@@ -441,7 +442,7 @@ class Ciba {
         return;
       }
       if (record.state === 'pending' &&
-          String(record.username || '').toLowerCase() === who) {
+          Ciba.isFor(record, who, sub)) {
         out.push(record);
       }
     });
@@ -494,6 +495,8 @@ class Ciba {
       clientId: String(spec.clientId),
       clientName: String(spec.clientName || spec.clientId),
       username: String(spec.username),
+      // Who that is, whatever they are called when they answer.
+      sub: helpers.subjectForName(String(spec.username)),
       scope: String(spec.scope || 'openid'),
       acrValues: (spec.acrValues || []).slice(0),
       bindingMessage: String(spec.bindingMessage || ''),
@@ -576,8 +579,9 @@ class Ciba {
     const { log, now } = this.deps;
     log.debug("Entering Ciba.answer(). approve=" + approve);
     const record = this.get(id);
-    if (!record || String(record.username || '').toLowerCase() !==
-        String(username || '').toLowerCase()) {
+    if (!record || !Ciba.isFor(record, String(username || '').toLowerCase(),
+                               helpers.subjectForName(
+                                 String(username || '')))) {
       log.debug("Leaving Ciba.answer(). Not theirs.");
       return { ok: false, why: 'no such sign-in request is waiting for you.' };
     }
@@ -947,6 +951,16 @@ class Ciba {
     log.debug("Entering Ciba.deliveryCounts().");
     log.debug("Leaving Ciba.deliveryCounts().");
     return this.outbox.counts();
+  }
+
+  // Whether a request is one person's: by the subject it was made for, and by
+  // the name where it was made with none.
+  private static isFor(record: Json, name: string, sub: string): boolean {
+    helpers.log.debug("Entering Ciba.isFor().");
+    const mine = record.sub ? record.sub === sub
+      : String(record.username || '').toLowerCase() === name;
+    helpers.log.debug("Leaving Ciba.isFor(). " + mine);
+    return mine;
   }
 
   // A request as a page or the API shows it: never the notification token.

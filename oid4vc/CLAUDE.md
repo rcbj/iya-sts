@@ -2234,3 +2234,11 @@ the rest was removed by #599 with nothing left to carry it (`common/CLAUDE.md`,
   `cnf`, which everyone the credential is shown to reads.
 * **An encrypted answer belongs to the transaction whose key opened it**; an
   inner `state` naming another is refused (`STS-VC-0096`).
+
+## A wallet is issued nothing its holder's home did not confirm (2026-12-29)
+
+`homeRefuses()` asks `cell_sessions.confirmSubject()` about the access token's
+person at the credential endpoint, before a nonce is spent, and at the
+deferred endpoint, before the transaction is read. Unanswered is a 503
+`temporarily_unavailable`, refused is `credential_request_denied`, both
+`STS-CELL-0056`. `tests/cell_home_unanswered.js`.

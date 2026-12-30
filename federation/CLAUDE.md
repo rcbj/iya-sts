@@ -3177,3 +3177,10 @@ LogoutRequest, a LogoutResponse or a Logout Token verified against, as
 is spent, so a refusal does not use it up. An absent issuer and an unreadable
 `NotOnOrAfter` are refused. `tests/federation_signout.js` 2i-ii, 5g-ii, 5g-iii
 and 5h-ii.
+
+## A sign-in is not decided while the routing index cannot be read (2026-12-29)
+
+`homeOfSubject()` reads the index strictly. "Nobody has that name" is what an
+account would be created on, so an index that cannot answer is a 503
+(`STS-CELL-0056`) and the person starts again. A person resident here is found
+without the index. `tests/cell_home_unanswered.js`.

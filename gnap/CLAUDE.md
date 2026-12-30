@@ -660,6 +660,15 @@ the old reference names nobody — RFC 9635 section 3.4's "SHOULD NOT reuse" hel
 directory edit. `account` (an `acct:` URI, RFC 7565) is a name by definition and still
 changes with one. `tests/stable_subject.js` D9–D10.
 
+**So are a waiting approval and an inbound assertion** (2026-12-29).
+`ownerApproval.sub` is who a request was queued for, and `isFor()` matches it
+before the name. An ID Token names its `sub` (a client's own subject through
+the register, `oauth2.ts`'s `personOfIdToken()`), and a SAML assertion the
+person of the session in its `SessionIndex`, or of its ID where it was issued
+on none (`saml/assertion_subject.ts`); where neither says, and once the
+session is over, the NameID is a hint and `verified` is false. A token whose owner cannot be read is a 503
+(`STS-GNAP-0914`), never `active: false`. `tests/renamed_person_sessions.js`.
+
 **PER CLIENT OR SECTOR SINCE #432 PHASE 7.** It was one HMAC per realm, so every client
 was handed the same value and any two could correlate a person by it. It is now
 `oauth-oidc/pairwise_subjects.ts`'s `gnapOpaqueFor()` — OIDC Core section 8's model, in

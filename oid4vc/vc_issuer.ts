@@ -66,6 +66,7 @@
 // config.js and error_codes.js and nothing else here, so it cannot join a
 // cycle and it registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
+import cellSessions = require('../common/cell_sessions');
 // Required, as it always was, although nothing here signs with it directly
 // any more; the require keeps the load order of this module unchanged.
 // One signer, one verifier and one JWE for the whole service since 2026-08-27.
@@ -1186,6 +1187,28 @@ class VcIssuer {
       });
     helpers.log.debug("Leaving VcIssuer.hasPrivateMember(). " + found);
     return found;
+  }
+
+  // Nothing is issued about somebody homed in another cell until their home
+  // confirms them (#98 D6). True where it was refused, and answered.
+  private async homeRefuses(presented: any, res: any): Promise<boolean> {
+    const { errorCodes, vciError } = this.deps;
+    helpers.log.debug("Entering VcIssuer.homeRefuses().");
+    const claims = (presented && presented.claims) || {};
+    const who = /^urn:uuid:/i.test(String(claims.sub || ''))
+      ? String(claims.sub) : String(claims.username || '');
+    const home = who ? await cellSessions.confirmSubject(realms.currentId(),
+                                                         who, true)
+      : { ok: true, why: '' };
+    if (!home.ok) {
+      errorCodes.mark(res, 'STS-CELL-0056');
+      // error-code: none — marked above: STS-CELL-0056.
+      vciError(res, home.unanswered ? 503
+        : 400, home.unanswered ? 'temporarily_unavailable'
+        : 'credential_request_denied', home.why);
+    }
+    helpers.log.debug("Leaving VcIssuer.homeRefuses(). " + !home.ok);
+    return !home.ok;
   }
 
   // WHOSE A DEFERRED TRANSACTION IS (2026-12-22): the access token's digest,
@@ -3888,6 +3911,10 @@ class VcIssuer {
         return;
       }
       const accessToken = presented.accessToken;
+      if (await this.homeRefuses(presented, res)) {
+        log.debug("Leaving the OID4VCI credential endpoint. Home refused.");
+        return;
+      }
 
       // Section 10: the request may arrive encrypted, as application/jwt.
       // Reading it is the same job on both endpoints, so both call this.
@@ -4307,6 +4334,13 @@ class VcIssuer {
       }
       const body = read.body;
 
+      // Before the transaction is read, which another request may collect
+      // meanwhile.
+      if (await this.homeRefuses(presented, res)) {
+        log.debug("Leaving the OID4VCI deferred credential endpoint. Home " +
+                  "refused.");
+        return;
+      }
       const transactionId = String(body.transaction_id || '');
       const record = deferredTransactions.get(transactionId);
       if (!record || record.expires < Date.now()) {

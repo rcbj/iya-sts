@@ -116,6 +116,8 @@ config.registerLogger(log);
 interface RemoteRow {
   id: string;
   dn: string;
+  // Whom the bind named; absent in a row an older node published.
+  uuid?: string;
   key: string;
   secure: boolean;
   port: number;
@@ -130,6 +132,8 @@ interface RemoteRow {
 interface PublishedRow {
   id: string;
   dn: string;
+  // Whom the bind named; absent in a row an older node published.
+  uuid?: string;
   key: string;
   secure: boolean;
   port: number;
@@ -157,6 +161,7 @@ interface SocketHooks {
   holdsSockets(): boolean;
   localRows(): any[];
   closeLocal(key: string): any[];
+  asBoundNow?(row: PublishedRow): PublishedRow;
 }
 
 // The parts of `cluster/cluster.js` this module reads.
@@ -522,7 +527,8 @@ class LdapClusterConnections {
       rows = (this.hooks.localRows() || []).filter(function (row) {
         return row && row.key;
       }).map(function (row) {
-        return { id: String(row.id), dn: row.dn || '', key: row.key,
+        return { id: String(row.id), dn: row.dn || '',
+                 uuid: String(row.uuid || ''), key: row.key,
                  secure: !!row.secure, port: row.port || 0,
                  boundAt: row.boundAt || 0 };
       });
@@ -663,18 +669,23 @@ class LdapClusterConnections {
     }
     const self = this.ownNode();
     const live = this.liveNodes();
+    const hooks = this.hooks;
     const out: RemoteRow[] = [];
     connectionsByNode.forEach(function (entry: NodeEntry, node: string) {
       if (!entry || node === self || (live && !live.has(node))) {
         return;
       }
-      (entry.rows || []).forEach(function (row) {
+      (entry.rows || []).forEach(function (published) {
+        // By whom it is bound as now: they may have been renamed since.
+        const row = hooks && hooks.asBoundNow
+          ? hooks.asBoundNow(published) : published;
         const forgotten = forgottenAt.get(row.key);
         if (forgotten && (Number(entry.at) || 0) <= forgotten) {
           return;
         }
         out.push({ id: LdapClusterConnections.shortNode(node) + '/' + row.id,
-                   dn: row.dn, key: row.key, secure: !!row.secure,
+                   dn: row.dn, uuid: row.uuid || '', key: row.key,
+                   secure: !!row.secure,
                    port: row.port, boundAt: row.boundAt || 0, node: node,
                    nodeName: entry.name || '', remote: true,
                    publishedAt: entry.at || 0 });
