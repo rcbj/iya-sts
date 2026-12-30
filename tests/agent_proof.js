@@ -62,6 +62,7 @@ const nodeCrypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 const proofs = require('../common/agent_proof');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({ name: 'agent_proof',
   level: process.env.LOG_LEVEL || 'info' });
@@ -310,7 +311,7 @@ async function hostPage(id) {
   const api = require('../mgmt-api/agent_hosts_api');
   const door = new api.AgentHostsApi(api.AgentHostsApi.defaultDeps());
   const out = { status: 0, body: null };
-  const res = { statusCode: 200, headersSent: false,
+  const res = { statusCode: HttpStatus.OK, headersSent: false,
     setHeader: function () {}, getHeader: function () {},
     status: function (code) {
       out.status = code;
@@ -442,12 +443,12 @@ async function platformPlaced(t, w) {
     p.id), '6. and the realm\'s supervisor does not');
   const page = await hostPage(w.a.host);
   const rows = (page.body && page.body.agents) || [];
-  t.check(page.status === 200 && rows.some((row) => row.id === p.id),
+  t.check(page.status === HttpStatus.OK && rows.some((row) => row.id === p.id),
     '6. P is still on the agent list of A\'s host',
     JSON.stringify(page).slice(0, 600));
   world.must(k.agents.act('quarantine', { id: p.id }, ADMIN), 'quarantine');
   const seen = await supervision(sup.name, 'quarantined');
-  t.check(seen.status === 200 && seen.body.rows.some((row) =>
+  t.check(seen.status === HttpStatus.OK && seen.body.rows.some((row) =>
     row.id === p.id), '6. and in the portal\'s supervision of A\'s host',
   JSON.stringify(seen).slice(0, 600));
   t.check(bound.platformHostsOf(issuer, '').indexOf(w.a.host) >= 0,
