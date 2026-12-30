@@ -450,8 +450,13 @@ function stage(scenario, w, report, uncovered) {
     const want = facts.agents.map(function (name) {
       return w.agents[name].urn;
     });
+    // The realm names the client a person signed in to once: where that
+    // client is the innermost agent's own (one client, the agent signing the
+    // person in itself), the agent's entry is that party, and nothing is
+    // nested beneath it (`agent_act_chain.ts`, `sameParty()`).
+    const innermost = w.agents[facts.agents[facts.agents.length - 1]] || {};
     if (facts.person && !facts.subject && facts.signedIn !== false &&
-        w.webClient) {
+        w.webClient && innermost.client !== w.webClient) {
       want.push(w.webClient);
     }
     const bare = function (one) {
