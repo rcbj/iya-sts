@@ -127,7 +127,10 @@ async function theRealmsBranchAndTheRoot(t, stored) {
   // One a realm stored earlier, and one issued from that.
   const row = pki.rawRowFor(STORE);
   const kept = row.objects;
-  const held = pki.objectFor(STORE, stored.object.id);
+  // A held object's key is sealed and not enumerable, so a copy names it.
+  const found = pki.objectFor(STORE, stored.object.id);
+  const held = Object.assign({}, found,
+                             { privateKeyPem: found.privateKeyPem });
   row.objects = kept.concat([
     Object.assign({}, held, { id: 'under-root', issuerId: 'tier:root' }),
     Object.assign({}, held, { id: 'under-that', issuerId: 'under-root' }),

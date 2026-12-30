@@ -3551,6 +3551,35 @@ pages that relax `script-src`. The argument for it is made in `oauth2.ts`, above
 
 ---
 
+## A token of this realm is about its SUBJECT, not the name beside it
+
+`username` in a token is what the person was called when it was issued. They
+may have been renamed since, and somebody else created under that name, so
+nothing is decided or issued on it: `calledNow()` reads the name off a
+`urn:uuid:` subject for an exchange's subject_token and actor_token and for
+introspection, as `refreshedPerson()` always did for a refresh. Nobody there
+now is `invalid_grant` (`STS-OAUTH-1131`), and a directory that cannot be read
+is a 503 (`STS-OAUTH-1130`), never the old name. A client's, an agent's or a
+pairwise subject says nothing of a name, and the token's stands. GNAP keeps
+the owner's subject on the grant for the same reason (`ownerStands()`, and
+`ownerProblem()` in `gnap/gnap_revocation.ts`). `tests/renamed_person_tokens.js`.
+
+**A grant made now and redeemed later is one too**: an authorization code, a
+device code, a CIBA request (its push included) and a credential offer hold
+their person's subject, and `grantedPerson()` is the one place each is redeemed
+through. It confirms them at their home cell and reads what they are called
+now. A new grant that waits for anything stores the `sub` and goes through it.
+A CIBA request is answered by the person whose subject it holds, not by its
+name. Consent is asked for by the name now, too. Introspection answers 503
+where it cannot read whom a token is about. `tests/stored_grant_person.js`.
+With no subject at all, an offer's name goes through `assertedHomeRefusal()`,
+so somebody homed elsewhere is made no second entry.
+
+**UserInfo and `/oauth2/groups` read the name through `namedForClaims()`**:
+503 where it cannot be read, and in development, where a deleted person's
+token is still answered, never with whoever has their name since. A token
+about a deleted person introspects `active: false`.
+
 ## RFC 8693 IS TWO MECHANISMS, AND THE TOKEN ENDPOINT RECORDS THEM AS TWO
 
 Section 1.1 is explicit that impersonation and delegation are different things,
@@ -7094,13 +7123,57 @@ client may get a token FOR, and a target listed there is no gateway. A fault
 while the exchange is judged, with no agent named, refuses it when the
 exchange carries an `act` chain (0110). The projection then decides the
 exchange AS THE
-AGENT'S, on the delegation the token was issued on (it must still be the live
-one between the person and the agent), with the host of the agent's client:
-nothing wider than the person delegated, and every hold, approval and
-lifecycle check the agent's own exchange has. No delegation to the gateway is
-made or read, and the issued `act` is the exchange's own nesting (the gateway
-over the token's chain), not `onRelationship()`'s, which ends at the agent.
-Any other client is still 0110. Cases 10 to 14 of
+AGENT'S, on the delegation the token was issued on, with the host of the
+agent's client: nothing wider than the person delegated, and every hold,
+approval and lifecycle check the agent's own exchange has. No delegation to
+the gateway is made or read. Any other client is still 0110.
+
+**THAT DELEGATION IS THE TOKEN'S OWN, WHEREVER IT CAME FROM** (rcbj,
+2026-12-29, `standInHop()`): read by the token's `relationshipId` with
+`liveById()`, so expiry, suspension and revocation anywhere up the chain
+refuse; the agent must be its delegate; and the chain must begin with the
+token's subject (`AgentRenewal.root()`). So a delegation one agent handed on
+to another is stood in on as one a person made, and the old test, that the
+token's delegation be `live(person, agent)`, refused every handed-on one
+(0072, then 0105). **The agent's own token with nobody present**
+(`situation: agent-for-sponsor`, the agent its subject and no `act`) is stood
+in on when its delegation is the agent's and lets it run so; the agent is
+then the subject and nobody but the gateway acts. A token on no delegation is
+not stood in on, so nothing falls back to a token no delegation limits.
+
+**WHO THE TOKEN IS ABOUT IS ASKED OF BOTH ITS NAMES, AND AN AGENT IS THE
+SUBJECT ON ONE PATH ONLY** (the review of #3659). `TokenParty.of()` reads
+`username` before `sub`, so `standInHop()` also holds a `sub` this realm can
+name (a `urn:uuid:` or `urn:sts:client:`) to the chain's first delegator; a
+pairwise `sub` leaves `username` to say it. The token endpoint names a
+person's `urn:uuid:` subject afresh before this (`calledNow()`), so the check
+is the backstop for a subject it does not ask about, an agent's included. A token whose `sub` is an agent is
+admitted only as the agent's own token with nobody present (no `act`,
+`agent-for-sponsor`); one that also carries an `act` is the chain used as the
+grant (0105). A stand-in with no delegation to stand in on is STS-AGENT-1024.
+**With nobody present the issued `actor` is the sponsor or nobody**
+(`agent_exchange.ts`, `actorFor()`), as on the agent's own token, never the
+gateway, which is only in `act`. **No refresh token is issued beside a
+stand-in**: the refresh grant renews for the agent's own client on its host,
+which the gateway is not (0215), so it exchanges the agent's token again,
+which decides the delegation again. A token issued from the stand-in's that
+does get one keeps `standIns` through the refresh, off the refresh token's
+own record.
+
+**THE ISSUED `act` IS THE GATEWAY, OUTERMOST, OVER `onRelationship()`'s
+chain of that delegation**, read from the register and not from the chain
+the subject token presented, and **THE GATEWAY STAYS IN THE CHAIN OF EVERY
+TOKEN ISSUED FROM ITS TOKEN** (rcbj, 2026-12-29): the token register records
+`standIns`, `{ sub, relationshipId }`, on the stand-in's token
+(`admin_stats.js`, `recordJwt()`; `restsOnOrThrow()` reads it), a token
+issued from it carries the ones on its own lineage on (`standInsFor()`), and
+`onRelationship()` puts each just outside the agent of the relationship it
+stood in on. That is the record of what this realm issued, so the guarantee
+that a presented chain is never copied holds; WS-Trust's SAML delegates and
+JWT `act` read it the same way (`WsTrust.recordedStandIns()`). The gateway is
+an application in those entries: it holds no delegation, adds no depth, and
+nothing that counts agents counts it. The Kerberos token's
+S4U_DELEGATION_INFO still names the exchange's own `act`. Cases 10 to 14 of
 `tests/agent_own_client_exchange.js` hold both halves. A gateway
 registered as an agent below the caller's delegation still works (the world's
 default, `tests/protocol/agent_e2e_world.js`; `gatewayStandsIn` is the

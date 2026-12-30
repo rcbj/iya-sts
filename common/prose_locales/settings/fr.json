@@ -2024,8 +2024,8 @@
     "text": "Clé d'autorité de certification descellée conservée pendant (secondes)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour le certificat, la CRL ou la réponse OCSP qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
+    "en": "b7536ad04063932b",
+    "text": "Les clés privées de l'autorité de certification (la racine, chaque autorité intermédiaire et chaque autorité émettrice) et celles conservées avec elle (celles des autorités SSH d'utilisateurs, des signataires épinglés et de l'atelier de certificats) sont conservées scellées dans la mémoire de chaque processus, sous une clé générée aléatoirement pour ce processus, et descellées pour la signature qui en a besoin. Une clé descellée est conservée ce délai après sa dernière utilisation, de sorte qu'un répondeur traitant de nombreuses requêtes ne la descelle qu'une fois, puis elle est scellée de nouveau (ses octets mis à zéro). Zéro descelle la clé pour chaque signature. Une clé dans un HSM n'est jamais en mémoire."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -6460,8 +6460,8 @@
     "text": "Traces de jetons terminés conservées"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré ou que son entrée est supprimée, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
+    "en": "c6e8543b5311dcfb",
+    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré, que son entrée est supprimée ou qu’une modification abandonne l’un de ses noms, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. La trace du nom d’un client vaut pour toutes ses casses, de sorte que deux clients dont les noms ne diffèrent que par la casse en partagent une. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386), et une écriture qu’un client ou un partenaire déclenche (une mise à jour RFC 7592, une actualisation de fédération OpenID) et qui écrirait une nouvelle trace est refusée et ne change rien (STS-REG-0392) ; la modification d’un administrateur est acceptée au-delà de la limite et auditée (STS-REG-0393). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11144,8 +11144,8 @@
     "text": "Enregistrer les échecs attribuables"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Indique si chaque mot de passe refusé — à l’écran de connexion, lors d’un bind LDAP, par l’octroi password, par WS-Trust, SCIM Basic, EST — est enregistré avec la personne concernée (ou un condensat à clé d’un nom ne correspondant à personne), le réseau d’origine et le code d’erreur. Conservé dans la base de données uniquement là où il peut être scellé, ce que garantit le mode produit."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Indique si chaque mot de passe refusé — à l’écran de connexion, lors d’un bind LDAP, par l’octroi password, par WS-Trust, SCIM Basic, EST, Kerberos — est enregistré avec la personne concernée (ou un condensat à clé d’un nom ne correspondant à personne), le réseau d’origine et le code d’erreur. Conservé dans la base de données uniquement là où il peut être scellé, ce que garantit le mode produit."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14300,8 +14300,8 @@
     "text": "Avis de modification des identifiants"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Prévenir une personne lorsqu’une clé d’accès ou clé de sécurité, une application d’authentification, un mot de passe d’application, un jeton de code à usage unique ou YubiKey OTP, un jeu de codes de récupération, un certificat, une liaison de certificat pour la connexion, un certificat S/MIME ou une clé OpenPGP lui appartenant est ajouté ou supprimé, par qui et quand. Plusieurs modifications faites par un même acte forment un seul message. Désactivé, aucun de ces avis n’est envoyé ; l’avis de changement de mot de passe n’est pas concerné. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Prévenir une personne lorsqu’une clé d’accès ou clé de sécurité, une application d’authentification, un mot de passe d’application, un jeton de code à usage unique ou YubiKey OTP, un jeu de codes de récupération, un certificat, une liaison de certificat pour la connexion, un certificat S/MIME, une clé OpenPGP, une clé d’identifiant auto-émis, une clé HOBA, un lien avec un partenaire qui la connecte ou, là où l’on se connecte avec un portefeuille, un justificatif dans son portefeuille est ajouté ou supprimé, par qui et quand. Plusieurs modifications faites par un même acte forment un seul message. Désactivé, aucun de ces avis n’est envoyé ; l’avis de changement de mot de passe n’est pas concerné. Rien n’est envoyé tant que les avis de sécurité sont désactivés ou qu’aucun transport n’est configuré."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",

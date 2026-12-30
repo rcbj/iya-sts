@@ -947,6 +947,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -2182,7 +2186,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**403**: The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm.
+**403**: The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm. Or a delegation needs a more recent sign-in, which `stepUp` names.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2199,6 +2203,10 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **503**: The delegations could not be read or stored.
 
@@ -2570,7 +2578,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**403**: The token does not carry `account:manage`, the access policy refused the person, or the delegation is not yours to resume.
+**403**: The token does not carry `account:manage`, the access policy refused the person, or the delegation is not yours to resume. Or a resume needs a more recent sign-in, which `stepUp` names.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2587,6 +2595,10 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **404**: No such delegation, or it is somebody else's.
 
@@ -3296,6 +3308,10 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 | `view` | object |  |  |
 | `view.host` | object, or null |  | One agent host as the portal draws it. |
 | `view.host.displayName` | string |  |  |
@@ -3802,7 +3818,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**403**: The token does not carry `account:manage`, or the access policy refused the person.
+**403**: The token does not carry `account:manage`, or the access policy refused the person. Or an acceptance needs a more recent sign-in, which `stepUp` names.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3819,6 +3835,10 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **404**: No open request of yours has that id.
 
@@ -4437,7 +4457,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**403**: The token does not carry `account:manage`, or the access policy refused the person.
+**403**: The token does not carry `account:manage`, or the access policy refused the person. Or an act that lets the agent work again needs a more recent sign-in, which `stepUp` names.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -4454,6 +4474,10 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params` | map |  |  |
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **404**: No such agent, delegation or hold.
 
@@ -7898,6 +7922,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -8495,6 +8523,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -8614,6 +8646,10 @@ Scope: `account:manage`.
 | `expires_at` | string or number, or null |  |  |
 | `ok` | boolean |  |  |
 | `proof_endpoint` | string |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 | `typ` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
@@ -8838,6 +8874,10 @@ Scope: `account:manage`.
 | `key.proof` | string |  |  |
 | `key.thumbprint` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **201**: The device is registered: `{ ok, device, key }`.
 
@@ -13826,6 +13866,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -16566,6 +16610,10 @@ Scope: `account:manage`.
 | `go` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 | `view` | object |  |  |
 | `view.alfa` | string |  |  |
 | `view.alfaEditing` | boolean |  |  |

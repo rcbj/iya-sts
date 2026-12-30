@@ -894,8 +894,14 @@ namespace IyaSts.Api.Common;
 // `recentAuth` and the person's sign-in is older than
 // `account.recentAuthMinutes` (`AccountApi.stepUpAnswer()`). An operation
 // whose own 200 answer cannot hold it is answered with the union of the two
-// (`tests/account_step_up_models.js`).
+// (`tests/account_step_up_models.js`). A PUBLISHED operation that gains the
+// question takes `stepUp` as an optional member instead: a union is a
+// breaking change to its callers (`tests/tools/oasdiff-gate.sh`).
 @hoisted model AccountStepUpAnswer {`ok`: boolean; `stepUp`: WithAcrValuesPromptMaxAge}
+
+// The same question from an operation whose 200 answer has members it always
+// carries (`recentAuthRefused`): a refusal, with `stepUp`.
+@hoisted model AccountStepUpRefusal { `ok`?: boolean; `errors`?: (string)[]; `messages`?: RefusalMessages; `error`?: string; `error_description`?: string; `stepUp`?: WithAcrValuesPromptMaxAge }
 
 @hoisted model WithFamilySubjectsWho {`family`?: string; `subjects`?: integer; `who`?: (string)[]}
 

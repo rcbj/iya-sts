@@ -99,6 +99,20 @@ nobody delegates to the gateway. The token it gets carries the gateway in
 `act`, above the agent (see
 [Agent gateways](agent-gateways.md#what-every-gateway-needs-in-the-realm)).
 
+That delegation may be one another agent handed on to this one: the token
+the gateway gets then names every agent in the chain, below the gateway, and
+a delegation suspended or revoked anywhere above refuses the exchange. It
+may also be the one that lets the agent run with nobody present, for a token
+the agent asked for with its own credential: that token is about the agent,
+and the gateway is the only party in its `act`. A token issued later from
+the gateway's token, an assertion over WS-Trust included, still names the
+gateway where it acted, as this service recorded it.
+
+The gateway is issued no refresh token on such an exchange. To go on, it
+exchanges the agent's token again, and each exchange is decided on the
+delegation again. A token with nobody present names no actor, just like the
+agent's own token: the gateway appears only in `act`.
+
 **The person's token is never passed to a tool.** The agent exchanges it for a
 token addressed to that tool, and a tool refuses a token addressed to another.
 

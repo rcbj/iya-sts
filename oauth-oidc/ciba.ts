@@ -442,6 +442,7 @@ class Ciba {
     const { log, now } = this.deps;
     log.debug("Entering Ciba.pendingFor(). user=" + username);
     const who = String(username || '').toLowerCase();
+    const sub = helpers.subjectForName(who);
     const out: Json[] = [];
     const self = this;
     requests.forEach(function (record: Json) {
@@ -451,7 +452,7 @@ class Ciba {
       }
       // One an agent waits for is answered as the approval it is.
       if (record.state === 'pending' && !record.agentApproval &&
-          String(record.username || '').toLowerCase() === who) {
+          Ciba.isFor(record, who, sub)) {
         out.push(record);
       }
     });
@@ -519,6 +520,8 @@ class Ciba {
       clientId: String(spec.clientId),
       clientName: String(spec.clientName || spec.clientId),
       username: String(spec.username),
+      // Who that is, whatever they are called when they answer.
+      sub: helpers.subjectForName(String(spec.username)),
       scope: String(spec.scope || 'openid'),
       acrValues: (spec.acrValues || []).slice(0),
       bindingMessage: String(spec.bindingMessage || ''),
@@ -738,6 +741,16 @@ class Ciba {
     return { ok: true, record: record };
   }
 
+  // Whether a request is one person's: by the subject it was made for, and by
+  // the name where it was made with none.
+  private static isFor(record: Json, name: string, sub: string): boolean {
+    helpers.log.debug("Entering Ciba.isFor().");
+    const mine = record.sub ? record.sub === sub
+      : String(record.username || '').toLowerCase() === name;
+    helpers.log.debug("Leaving Ciba.isFor(). " + mine);
+    return mine;
+  }
+
   // Whether a person may answer a request now: theirs, and pending. An
   // expired one is marked so on the way.
   private answerable(id: unknown, username: unknown): Json {
@@ -745,8 +758,8 @@ class Ciba {
     log.debug("Entering Ciba.answerable().");
     const record = this.get(id);
     if (!record || record.agentApproval ||
-        String(record.username || '').toLowerCase() !==
-        String(username || '').toLowerCase()) {
+        !Ciba.isFor(record, String(username || '').toLowerCase(),
+                    helpers.subjectForName(String(username || '')))) {
       log.debug("Leaving Ciba.answerable(). Not theirs.");
       return { ok: false, why: 'no such sign-in request is waiting for you.' };
     }

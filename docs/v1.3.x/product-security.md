@@ -320,9 +320,14 @@ and [OCSP stapling](tls.md#ocsp-stapling).
   `account.recentAuthMinutes` (15 minutes). On the portal that covers the second
   factors, recovery codes, passkeys, app passwords, certificates, signing keys,
   self-issued IDs, the email address and a wallet credential offer; the person
-  is sent to sign in again and returned to the page. An administrator changing a
+  is sent to sign in again and returned to the page. It is asked as well before
+  a sign-in name or a device is added, something is shared, or an access request
+  is approved. An administrator changing a
   person's password, second factor, passkey, recovery codes, email address or
-  app passwords, exporting or importing a person, or deleting one, through the
+  app passwords, linking an account at a partner or a self-issued ID to a
+  person, issuing them a certificate, granting or resuming an agent's
+  delegation, registering or updating an agent platform or host, lifting an
+  agent's hold, exporting or importing a person, or deleting one, through the
   console or `/admin-api` must have signed in within
   the same time: the console asks them to sign in again and carries on, and the
   API answers RFC 9470's `insufficient_user_authentication`. **Since #2161 the
@@ -735,8 +740,9 @@ refused. See [Turn it on](malware-scanning.md#turn-it-on).
 In product mode, as in development, the service starts with OpenSSL's secure
 heap (`keys.secureHeapBytes`, 64 MiB) and with core dumps off, holds its
 key-encryption key, data keys and decrypted signing keys as `KeyObject`s, holds
-the certificate authority's keys sealed in memory and unseals one only for the
-certificate, CRL or OCSP answer that needs it (kept unsealed for
+the certificate authority's keys, the SSH user authorities', imported pinned
+signers' and the Certificate Workbench's sealed in memory and unseals one only
+for the signature that needs it (kept unsealed for
 `keys.caKeyIdleS`, 60 seconds), and drops a data key unused for
 `keys.dataKeyIdleS`. The
 secure heap is `locked` only when the container's locked-memory limit

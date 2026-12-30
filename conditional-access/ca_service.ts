@@ -541,10 +541,11 @@ class CaService {
       return { endedSessions: false };
     }
     try {
+      const risk = this.standingOf(name);
       const context = CaFacts.build({
         kind: 'start-session', browser: false, application: '',
         subject: { kind: 'user', name: name, authenticated: true }
-      }, { risk: this.standingOf(name) }, new Date(this.deps.now()));
+      }, { risk: risk }, new Date(this.deps.now()));
       // What a reevaluation does not know is missing, never invented.
       context.session = null;
       context.authentication = null;
@@ -554,8 +555,9 @@ class CaService {
       context.delegation = undefined;
       const decision = this.assess(context, null);
       if (!CaService.endsOnFacts(decision)) {
-        // A person's stored signals that could not be read are no answer.
-        const unread = decision.code === 'STS-CA-0014';
+        // Stored signals or a standing that could not be read are no answer.
+        const unread = decision.code === 'STS-CA-0014' ||
+          !!(risk && risk.unread === true);
         log.debug('Leaving CaService.reevaluate(). No ending.');
         return { endedSessions: false, undecided: unread };
       }

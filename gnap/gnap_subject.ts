@@ -55,6 +55,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 import InstanceSlot = require('../common/instance_slot');
 import stsCrypto = require('../common/crypto');
 import xmldom = require('../common/xml_parser');
@@ -75,6 +76,7 @@ interface GnapSubjectDeps {
   loadClaimAttributes(): any;
   loadOauth2(): any;
   loadSaml2(): any;
+  loadAuthn(): any;
   // `oauth-oidc/pairwise_subjects.ts` (#432 phase 7): the per-client opaque
   // identifier and the `sub` a client is told, by OIDC Core section 8's
   // model. Lazily, as the other two OAuth modules are.
@@ -536,12 +538,15 @@ class GnapSubject {
     let mayAct = null;
     let elsewhere = false;
     let unproved = false;
+    let hinted = false;
+    let unread = false;
     const originSources: any[] = [];
     (user.assertions || []).forEach(function (assertion) {
       const name = self.usernameFromAssertion(assertion, context);
       if (name.ok) {
         named.push(name.username);
-        verified = true;
+        verified = verified || !name.hint;
+        hinted = hinted || !!name.hint;
         if (name.claims) {
           originSources.push({ claims: name.claims, kind: 'id_token' });
         }
@@ -552,9 +557,19 @@ class GnapSubject {
         elsewhere = true;
       } else if (name.unproved) {
         unproved = true;
+      } else if (name.unread) {
+        unread = true;
       }
     });
-    const assertionProblems = (user.assertions || []).length && !verified;
+    const assertionProblems = (user.assertions || []).length && !verified &&
+      !hinted;
+    if (unread) {
+      log.debug("Leaving GnapSubject.resolveUser(). Nobody could be read.");
+      return Object.assign(this.refusal('STS-GNAP-0914', 'whom the user ' +
+        'assertion names could not be read just now; try again shortly.',
+        'request_denied'), {
+        status: HttpStatus.SERVICE_UNAVAILABLE });
+    }
     if (assertionProblems && elsewhere) {
       // SECTION 11.13 (#497): an assertion this realm issued to ANOTHER
       // client, presented by this one, is a captured assertion — exactly
@@ -807,6 +822,7 @@ class GnapSubject {
                     ctx?: any): { ok: boolean; format?: string;
                                   name?: string | null;
                                   sub?: string | null;
+                                  sessionIndex?: string; id?: string;
                                   audiences?: string[]; mayAct?: any;
                                   cnf?: any;
                                   claims?: any } {
@@ -830,6 +846,7 @@ class GnapSubject {
       log.debug("Leaving GnapSubject.verifiedAssertion(). A SAML " +
                 "assertion.");
       return { ok: true, format: format, name: signed.name, sub: null,
+               sessionIndex: signed.sessionIndex, id: signed.id,
                audiences: signed.audiences.slice(), mayAct: null };
     }
     const claims = signed.claims;
@@ -905,9 +922,11 @@ class GnapSubject {
         // Signature only: section 2.4 lets an AS "accept a recently expired
         // assertion in order to help bootstrap a new session", and this AS
         // does, within `gnap.assertionMaxAgeS` of its expiry.
+        // Whatever the realm signed it with: its default is a setting, and a
+        // client registers its own.
         out = { ok: true,
-                claims: helpers.verifyOwnCompactJws(value,
-                  { algorithms: ['RS256'] }).claims };
+                claims: helpers.verifyOwnCompactJws(value, { algorithms:
+                  require('../common/crypto').JWS_ASYMMETRIC_ALGS }).claims };
         // AN ID TOKEN WHOSE CLIENT'S TOKENS ENDED (#3426), by its `azp` or
         // its audiences: it no longer says who signed in. Read as one that
         // did not verify.
@@ -994,7 +1013,11 @@ class GnapSubject {
     const nameId = childOf(childOf(root, 'Subject'), 'NameID');
     const named = nameId ? String(nameId.textContent || '').trim() : '';
     log.debug("Leaving GnapSubject.signedSamlReadOf().");
-    return { ok: true, name: named || null, audiences: audiences };
+    const statement = childOf(root, 'AuthnStatement');
+    return { ok: true, name: named || null, audiences: audiences,
+             id: String(root.getAttribute('ID') || ''),
+             sessionIndex: String((statement &&
+               statement.getAttribute('SessionIndex')) || '') };
   }
 
   // AN ID TOKEN BOUND TO A KEY (OpenID Connect Key Binding, `cnf.jwk`) is
@@ -1011,11 +1034,36 @@ class GnapSubject {
     return unproved;
   }
 
+  // Whose an assertion of this realm's is by its own ID, which says so where
+  // it was issued on no session. One issued on a session that is over is a
+  // hint: whoever signed out is asked again.
+  private whomItsIdNames(id: string, index: string, named: string | null):
+      { name: string | null, hint: boolean, unread?: boolean } {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapSubject.whomItsIdNames().");
+    let sub = '';
+    try {
+      sub = String(helpers.subjectForNameOrThrow(named || '') || '');
+    } catch (e) {
+      log.debug("Caught in GnapSubject.whomItsIdNames(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving GnapSubject.whomItsIdNames(). Unread.");
+      return { name: null, hint: false, unread: true };
+    }
+    const about = require('../saml/assertion_subject').isAbout(id, sub);
+    log.debug("Leaving GnapSubject.whomItsIdNames(). " + about);
+    return { name: about === false ? null : named || null,
+             hint: about !== true || (!!index && index !== id) };
+  }
+
   // Who an inbound assertion names, for the grant it is presented with: the
   // one reader above, then section 11.13's question of whether the
   // presenting client is its audience.
   private usernameFromAssertion(assertion: any,
                                 ctx: any): { ok: boolean; username?: string;
+                                             hint?: boolean;
+                                             unread?: boolean;
                                              mayAct?: any;
                                              audience?: boolean;
                                              unproved?: boolean;
@@ -1040,12 +1088,51 @@ class GnapSubject {
                 "another key.");
       return { ok: false, unproved: true };
     }
-    const name = read.format === 'id_token'
-      ? (read.name || helpers.nameForSubject(read.sub))
-      : read.name;
+    // WHOM IT NAMES IS A SUBJECT, NOT A NAME: they may have been renamed, and
+    // the name given to somebody else. An ID Token says it; a SAML assertion
+    // of this realm's names the session it was issued in, whose person it is.
+    // Where neither can say, the name is a hint, and vouches for nobody.
+    let name = read.name;
+    let hint = false;
+    const session = read.format === 'id_token' || !read.sessionIndex ? null
+      : this.deps.loadAuthn().sessionById(read.sessionIndex);
+    const sub = String((read.format === 'id_token' ? read.sub
+      : session && session.user && session.user.sub) || '');
+    if (/^urn:uuid:/i.test(sub) && helpers.hasSubjectResolver()) {
+      try {
+        name = helpers.nameForSubjectOrThrow(sub) || null;
+      } catch (e) {
+        log.debug("Caught in GnapSubject.usernameFromAssertion(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving GnapSubject.usernameFromAssertion(). Unread.");
+        return { ok: false, unread: true };
+      }
+    } else if (read.format === 'id_token') {
+      // A client's own subject for them: the register says whose it is.
+      const behind = this.deps.loadOauth2().personOfIdToken(read.claims);
+      if (behind.unread) {
+        log.debug("Leaving GnapSubject.usernameFromAssertion(). Unread.");
+        return { ok: false, unread: true };
+      }
+      name = behind.username || (behind.gone ? null
+        : read.name || helpers.nameForSubject(read.sub));
+      hint = !behind.username;
+    } else if (session && session.user && session.user.username) {
+      name = session.user.username;
+    } else {
+      // Or its own ID, where it was issued on none.
+      const whom = this.whomItsIdNames(String(read.id || ''),
+        String(read.sessionIndex || ''), read.name || null);
+      if (whom.unread) {
+        log.debug("Leaving GnapSubject.usernameFromAssertion(). Unread.");
+        return { ok: false, unread: true };
+      }
+      name = whom.name;
+      hint = whom.hint;
+    }
     log.debug("Leaving GnapSubject.usernameFromAssertion(). " + read.format +
               " for " + name);
-    return name ? { ok: true, username: this.normaliseName(name),
+    return name ? { ok: true, username: this.normaliseName(name), hint: hint,
                     mayAct: read.mayAct || null,
                     claims: read.format === 'id_token' ? read.claims
                                                        : undefined } :
@@ -1082,6 +1169,9 @@ class GnapSubject {
       },
       loadSaml2: function () {
         return require('../saml/saml2');
+      },
+      loadAuthn: function () {
+        return require('../authn/authn');
       },
       loadPairwise: function () {
         return require('../oauth-oidc/pairwise_subjects');

@@ -544,7 +544,8 @@ On top of every policy, a link included:
   the entry's own `mail` where it has one.
 * **`fedSubjectPattern`** — a regular expression the entry's DN must match
   whole (anchored for you); at most 256 characters, no backreference, no
-  quantifier on a quantified group.
+  quantifier on a quantified group. A match that takes longer than a quarter
+  of a second is stopped and refuses the person.
 * **A console administrator** — a member of the Admin Read, Admin Write or
   Security Administrator roster, or a holder of `REMOTE_PEPS` — is refused (`STS-FED-0093`) unless the
   relationship sets **`fedMayAssertAdministrators`**. **Warning:** turning it on

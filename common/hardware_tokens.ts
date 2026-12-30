@@ -2849,6 +2849,7 @@ class HardwareTokens {
       'The device of a passkey of ' + username + ' was reported ' + reason +
       ': the passkey was ' + (row.ok ? '' : 'NOT ') + 'removed',
       { reason: reason, via: String(s.via || ''),
+        evidence: String(s.evidence || ''),
         retired: row.ok ? [row] : [], notRetired: row.ok ? [] : [row],
         keyBlocked: blocked,
         recoveryNoted: recoveries, errorCode: row.errorCode || undefined });
@@ -3709,7 +3710,8 @@ class HardwareTokens {
       'Hardware token ' + key + ' was reported ' + reason + ': ' +
       retired.length +
       ' credential(s) retired, ' + notRetired.length + ' not',
-      { key: key, via: ctx.via, reason: reason, retired: retired,
+      { key: key, via: ctx.via, reason: reason,
+        evidence: String(s.evidence || ''), retired: retired,
         notRetired: notRetired,
         recoveryNoted: recoveries, sameSerial: sameSerial.keys,
         sameSerialCheck: sameSerial.check,

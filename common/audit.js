@@ -980,6 +980,12 @@ const ACTIONS = [
 
   { action: 'application.delete', category: 'application',
     label: 'An application was deleted from the registry' },
+  // An administrator's write of an application entry that gave a name up
+  // while the realm held applications.tokenEndsMax records of ended tokens,
+  // taken over the bound (STS-REG-0393, applications.js endGivenUpNames()).
+  { action: 'application.token-ends-over-bound', category: 'application',
+    label: 'An administrator\'s write went over the bound on records of ' +
+      'ended tokens' },
   // OpenID Federation client registration (#134): an application that came
   // to exist because a Trust Anchor vouched for it, and one that tried.
   { action: 'oidfed.registered', category: 'application',

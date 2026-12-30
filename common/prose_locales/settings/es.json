@@ -2024,8 +2024,8 @@
     "text": "Clave de la autoridad de certificación desellada conservada durante (segundos)"
   },
   "keys.caKeyIdleS|description": {
-    "en": "aaf4d3ade032c66e",
-    "text": "Las claves privadas de la autoridad de certificación (la raíz, cada CA intermedia y cada CA emisora) se mantienen selladas en la memoria de cada proceso, bajo una clave generada al azar para ese proceso, y se desellan para el certificado, la CRL o la respuesta OCSP que la necesita. Una clave desellada se conserva este tiempo después de su último uso, de modo que un respondedor que atiende muchas solicitudes la desella una sola vez, y después se vuelve a sellar (sus bytes puestos a cero). Cero desella la clave para cada firma. Una clave en un HSM nunca está en memoria."
+    "en": "b7536ad04063932b",
+    "text": "Las claves privadas de la autoridad de certificación (la raíz, cada CA intermedia y cada CA emisora) y las que se guardan con ella (las de las autoridades SSH de usuarios, los firmantes fijados y el taller de certificados) se mantienen selladas en la memoria de cada proceso, bajo una clave generada al azar para ese proceso, y se desellan para la firma que la necesita. Una clave desellada se conserva este tiempo después de su último uso, de modo que un respondedor que atiende muchas solicitudes la desella una sola vez, y después se vuelve a sellar (sus bytes puestos a cero). Cero desella la clave para cada firma. Una clave en un HSM nunca está en memoria."
   },
   "keys.secureHeapBytes|label": {
     "en": "f3735d2f21ba8443",
@@ -6460,8 +6460,8 @@
     "text": "Constancias de tokens terminados que se conservan"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Cuántas constancias de tokens terminados puede conservar un dominio. Se escribe una constancia cuando se retira el registro de una aplicación o se elimina su entrada, y se conserva hasta que nada de lo emitido antes pueda seguir siendo válido. Mientras se conservan tantas, un registro que un cliente hace por sí mismo (RFC 7591, o mediante una federación OpenID) se rechaza con temporarily_unavailable (STS-REG-0386). Una retirada o una eliminación nunca se rechaza, y no se descarta ninguna constancia para hacer sitio. Con el registro RFC 7591 abierto, un cliente que se registra y se elimina una y otra vez puede llenarlo, y entonces todo registro que un cliente hace por sí mismo, incluido el de una federación OpenID, se rechaza hasta que caduquen constancias; el remedio es aumentar este ajuste."
+    "en": "c6e8543b5311dcfb",
+    "text": "Cuántas constancias de tokens terminados puede conservar un dominio. Se escribe una constancia cuando se retira el registro de una aplicación, se elimina su entrada o una edición abandona uno de sus nombres, y se conserva hasta que nada de lo emitido antes pueda seguir siendo válido. La constancia del nombre de un cliente vale para todas sus mayúsculas y minúsculas, de modo que dos clientes cuyos nombres solo difieren en ellas comparten una. Mientras se conservan tantas, un registro que un cliente hace por sí mismo (RFC 7591, o mediante una federación OpenID) se rechaza con temporarily_unavailable (STS-REG-0386), y una escritura que impulsa un cliente o un socio (una actualización RFC 7592, una actualización de federación OpenID) que escribiría una constancia nueva se rechaza y no cambia nada (STS-REG-0392); la edición de un administrador se acepta por encima del límite y se audita (STS-REG-0393). Una retirada o una eliminación nunca se rechaza, y no se descarta ninguna constancia para hacer sitio. Con el registro RFC 7591 abierto, un cliente que se registra y se elimina una y otra vez puede llenarlo, y entonces todo registro que un cliente hace por sí mismo, incluido el de una federación OpenID, se rechaza hasta que caduquen constancias; el remedio es aumentar este ajuste."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11144,8 +11144,8 @@
     "text": "Registrar fallos atribuibles"
   },
   "risk.recordFailures|description": {
-    "en": "0067237c6aae44ce",
-    "text": "Si cada contraseña rechazada — en la pantalla de inicio de sesión, un bind LDAP, la concesión de contraseña, WS-Trust, SCIM Basic, EST — se registra con la persona a la que se refería (o un resumen con clave de un nombre que no coincidió con nadie), la red de la que vino y el código de error. Se guarda en la base de datos solo donde puede sellarse, lo que garantiza el modo producto."
+    "en": "1f4c4f55f79dad9a",
+    "text": "Si cada contraseña rechazada — en la pantalla de inicio de sesión, un bind LDAP, la concesión de contraseña, WS-Trust, SCIM Basic, EST, Kerberos — se registra con la persona a la que se refería (o un resumen con clave de un nombre que no coincidió con nadie), la red de la que vino y el código de error. Se guarda en la base de datos solo donde puede sellarse, lo que garantiza el modo producto."
   },
   "risk.failureRetentionDays|label": {
     "en": "5aa123a87bacd740",
@@ -14300,8 +14300,8 @@
     "text": "Avisos de cambio de credenciales"
   },
   "mail.credentialChangeNotices|description": {
-    "en": "ad78820ed6c28ff0",
-    "text": "Avisar a una persona cuando se agrega o se elimina una clave de acceso o llave de seguridad, una aplicación de autenticación, una contraseña de aplicación, un token de código de un solo uso o YubiKey OTP, un conjunto de códigos de recuperación, un certificado, un vínculo de certificado para iniciar sesión, un certificado S/MIME o una clave OpenPGP suya, quién lo hizo y cuándo. Varios cambios hechos por un mismo acto son un solo mensaje. Desactivado, no se envía ninguno de estos; el aviso de cambio de contraseña no se ve afectado. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
+    "en": "b020a9f7a8a87c7d",
+    "text": "Avisar a una persona cuando se agrega o se elimina una clave de acceso o llave de seguridad, una aplicación de autenticación, una contraseña de aplicación, un token de código de un solo uso o YubiKey OTP, un conjunto de códigos de recuperación, un certificado, un vínculo de certificado para iniciar sesión, un certificado S/MIME, una clave OpenPGP, una clave de ID autoemitido, una clave HOBA, un vínculo con un socio que inicia su sesión o, donde se inicia sesión con una billetera, una credencial en su billetera, quién lo hizo y cuándo. Varios cambios hechos por un mismo acto son un solo mensaje. Desactivado, no se envía ninguno de estos; el aviso de cambio de contraseña no se ve afectado. No se envía nada mientras los avisos de seguridad estén desactivados o no haya un transporte configurado."
   },
   "mail.notifyAdministrators|label": {
     "en": "cf148262e35b0d11",
