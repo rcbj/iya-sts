@@ -472,7 +472,9 @@ class AgentOperations {
     const applications = require('./applications');
     const out: string[] = [];
     const take = function (id: string): void {
-      const found = id ? applications.forPermission(id) : null;
+      // Exactly first; then with the host folded (`addressKey()`).
+      const found = id ? (applications.forPermission(id) ||
+        applications.forPermissionKey(id)) : null;
       const named = found ? String(found.id || id) : '';
       if (named && out.indexOf(named) < 0) {
         out.push(named);
@@ -533,10 +535,22 @@ class AgentOperations {
         });
       }
     }
+    // Every prefix exactly first, longest first; only then every prefix with
+    // the host folded (`applications.addressKey()`: its case, its default
+    // port and a trailing dot), so the API registered as written wins over
+    // one a folded key also names.
+    const unique = tried.filter((x, i) => !!x && tried.indexOf(x) === i);
     let out: Json | null = null;
-    for (const one of tried.filter((x, i) => !!x && tried.indexOf(x) === i)) {
+    for (const one of unique) {
       out = applications.forAudience(one) ||
         applications.forPermissionBase(one) || null;
+      if (out) {
+        break;
+      }
+    }
+    for (const one of out ? [] : unique) {
+      out = applications.forAudienceKey(one) ||
+        applications.forPermissionBaseKey(one) || null;
       if (out) {
         break;
       }
@@ -550,16 +564,25 @@ class AgentOperations {
    * without user information, in the case the address gave them, where a
    * URL parser writes the host in lower case. An audience and a permission
    * identifier are matched exactly, so an API registered with a host in
-   * capitals is found only under this one. '' for what is not an address.
+   * capitals is found first under this one. '' for what is not an address,
+   * and for one whose written origin is not the parser's but for case.
    *
    * @param value - the value
    * @returns the origin, or ''
    */
   static writtenOrigin(value: string): string {
     helpers.log.debug("Entering AgentOperations.writtenOrigin().");
-    const found = String(value || '').trim()
-      .match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i);
-    const out = found ? found[0].replace(/\/\/[^/@]*@/, '//') : '';
+    const text = String(value || '').trim();
+    const found = text.match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i);
+    const written = found ? found[0].replace(/\/\/[^/@]*@/, '//') : '';
+    // Only where it is the parser's origin but for case. A parser reads a
+    // `\` as a `/`, so `https://y.example\@x.example/z` is y.example to it,
+    // while the text read as user information and a host names x.example.
+    // Whatever else differs (a default port, a trailing dot) is found by the
+    // folded lookups instead.
+    const plain = written ? AgentOperations.plainAddress(text) : '';
+    const out = plain &&
+      new URL(plain).origin === written.toLowerCase() ? written : '';
     helpers.log.debug("Leaving AgentOperations.writtenOrigin().");
     return out;
   }

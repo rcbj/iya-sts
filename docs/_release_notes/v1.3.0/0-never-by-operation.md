@@ -10,8 +10,8 @@ An operation on the realm's `agents.neverOperations`, or on an agent's own
 writes it by its bare name or as the whole identifier of the permission an
 application declares for it (`https://api.example/shred` for `shred`). The
 identifier is compared as an address is: a scheme or host in another case, a
-trailing `/`, a query, a fragment, user information or `//` in the path do
-not change it.
+default port, a trailing dot on the host, a trailing `/`, a query, a
+fragment, user information or `//` in the path do not change it.
 
 An entry written as a permission's whole identifier names that one API's
 permission. It refuses that permission however it is written, its bare name

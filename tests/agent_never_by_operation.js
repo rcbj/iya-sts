@@ -37,7 +37,8 @@
 //      is answered as in 1;
 //   5. barred by that identifier on the agent's own list, the same;
 //   6. where the permissions cannot be read, a question is refused;
-//   7. a token's scope one of whose spellings is barred is not good for it.
+//   7. a token's scope one of whose spellings is barred is not good for it;
+//   8. an address's written origin is used only where a parser reads it.
 //
 // A resource beneath an API (`https://payroll.example/api/records/42`) is
 // asked about at every door that takes one, for three of the spellings: it
@@ -91,6 +92,12 @@ const SPELLINGS = Object.freeze({
   'user information': (api, name) => api.base.replace('https://',
     'https://u@') + name,
   'double slash': (api, name) => api.base + '/' + name,
+  // RFC 3986 section 6.2.3: a default port is the same as none, and a
+  // host's trailing dot names the same host.
+  'default port': (api, name) => api.base.replace(/^(https:\/\/[^/]+)/,
+    '$1:443') + name,
+  'trailing dot': (api, name) => api.base.replace(/^(https:\/\/[^/]+)/,
+    '$1.') + name,
   'escaped slash': (api, name) => api.base.replace(/\/$/, '%2F') + name
 });
 
@@ -131,11 +138,11 @@ function apis(k) {
 
 // An agent on a delegation that lists both permissions of one API in one
 // spelling, at its audience and at its permission base.
-function delegated(k, api, spelling) {
+function delegated(k, api, spelling, variants = []) {
   log.debug('Entering delegated(). ' + spelling);
   const both = ['shred', 'file'].map((name) =>
     SPELLINGS[spelling](api, name));
-  const places = [api.audience, api.base];
+  const places = [api.audience, api.base].concat(variants);
   log.debug('Leaving delegated().');
   return world.ready(k, { scopes: ['openid'].concat(both),
     operations: ['read'].concat(both), audiences: places,
@@ -282,20 +289,61 @@ const BARRED = Object.freeze({ 'token exchange': 'dropped',
 // A resource beneath an API is asked about by the spellings a delegation
 // names its permissions in. A token exchange refuses an address its
 // delegation does not list before the never list is asked, and still does;
-// every other door is asked about it.
+// every other door is asked about it. A door that refuses the address
+// without a never list too (an approval or a GNAP grant at an address the
+// delegation does not list; use and AuthZEN at an audience the token names
+// only in another spelling of its host) answers the never list's refusal
+// or its own, and either refuses; one that allows it must refuse it now.
 const DEEP = Object.freeze(['bare', 'identifier', 'query']);
 const ASKED_BENEATH = Object.freeze(['GNAP grant', 'approval spent',
   'approval asked', 'authorization details', 'use', 'GNAP use', 'refresh',
   'AuthZEN', 'external authorization']);
 
-function beneath(before) {
+function beneath(before, got, listed) {
   log.debug('Entering beneath().');
   const out = Object.assign({}, before);
-  ASKED_BENEATH.forEach(function (door) {
-    out[door] = BARRED[door];
+  // An address the delegation lists is asked at the token exchange too.
+  const doors = ASKED_BENEATH.concat(listed ? ['token exchange'] : []);
+  doors.forEach(function (door) {
+    out[door] = before[door] !== YES[door] && got[door] === before[door]
+      ? before[door] : BARRED[door];
   });
   log.debug('Leaving beneath().');
   return out;
+}
+
+// An API's audience with its host written another way: in capitals, in
+// lower case, with its default port, with a trailing dot. A delegation that
+// names it so, and a resource beneath it, are at that API: the host has no
+// case, and these name the same host.
+function hosts(api) {
+  log.debug('Entering hosts().');
+  const at = (host) => api.audience.replace(/^https:\/\/[^/]+/,
+    'https://' + host);
+  const host = api.audience.replace(/^https:\/\//, '').replace(/\/.*$/, '');
+  const out = [at(host.toUpperCase()), at(host.toLowerCase()),
+    at(host + ':443'), at(host + '.')];
+  log.debug('Leaving hosts().');
+  return out;
+}
+
+// The origin an address wrote is used only where it is the one a URL parser
+// reads but for case: a parser reads a `\` as a `/`.
+function origins(t) {
+  log.debug('Entering origins().');
+  const ops = require('../common/agent_operations');
+  t.check(ops.writtenOrigin('https://Upper.example/api') ===
+    'https://Upper.example', '8. an origin written in capitals is kept');
+  t.check(ops.writtenOrigin('https://u@Upper.example/api') ===
+    'https://Upper.example', '8. without its user information');
+  t.check(ops.writtenOrigin('https://y.example\\@x.example/z') === '',
+    '8. an origin a parser reads as another host is not used',
+    ops.writtenOrigin('https://y.example\\@x.example/z'));
+  const app = ops.applicationAt('https://cee.example\\@Upper.example/api/r');
+  t.check(!!app && app.identifier === ORIGIN.application,
+    '8. that address is at the host the parser reads',
+    app ? app.identifier : 'none');
+  log.debug('Leaving origins().');
 }
 
 // What a register that cannot be read is refused with.
@@ -327,21 +375,32 @@ function barring(k, own) {
 // One API's permissions in one spelling, at its audience and at its
 // permission base, against an entry by name and one by the payroll
 // identifier, on one list.
-async function spelled(t, k, api, spelling, lists, owner = PAYROLL) {
+async function spelled(t, k, api, spelling, lists, owner = PAYROLL,
+    variants = []) {
   log.debug('Entering spelled(). ' + spelling);
-  const w = delegated(k, api, spelling);
+  const w = delegated(k, api, spelling, variants);
   const shred = SPELLINGS[spelling](api, 'shred');
   const file = SPELLINGS[spelling](api, 'file');
   const named = NO_PERMISSION.indexOf(spelling) < 0;
   const places = [api.audience, api.base].concat(DEEP.indexOf(spelling) >= 0
     ? [api.base + 'records/42', api.audience.replace(/\/$/, '') +
-      '/records/42'] : []).filter((one, i, all) => all.indexOf(one) === i);
+      '/records/42'].concat(variants, variants.map((one) =>
+        one + '/records/42')) : [])
+    .filter((one, i, all) => all.indexOf(one) === i);
   for (const place of places) {
     const deep = place !== api.audience && place !== api.base;
     const where = api.application + ', ' + spelling + ' (' + shred +
       ') at ' + place;
     const before = { shred: await answers(k, w, api, shred, place),
                      file: await answers(k, w, api, file, place) };
+    if (deep) {
+      // Doors that allow it without a never list, so the list is what
+      // refuses there.
+      const asked = ASKED_BENEATH.filter((door) =>
+        before.shred[door] === YES[door]);
+      t.check(asked.length >= 3, '1. asked beneath the API: ' + where,
+        asked.join());
+    }
     if (place === api.audience) {
       says(t, before.shred, YES, '1. nothing barred: ' + where);
       says(t, before.file, YES, '1. nothing barred: ' + where + ', file');
@@ -354,8 +413,10 @@ async function spelled(t, k, api, spelling, lists, owner = PAYROLL) {
           ' list: ' + where;
         list.bar(w, entry);
         try {
-          says(t, await answers(k, w, api, shred, place),
-            !bars ? before.shred : (deep ? beneath(before.shred) : BARRED),
+          const got = await answers(k, w, api, shred, place);
+          says(t, got,
+            !bars ? before.shred : (deep ? beneath(before.shred, got,
+              variants.indexOf(place) >= 0) : BARRED),
             what + (bars ? ' is barred' : ' is answered as before'));
           says(t, await answers(k, w, api, file, place), before.file,
             what + ', file is answered as before');
@@ -448,10 +509,12 @@ async function run(t) {
     // one's identifier entry is its own, asked at a resource beneath its
     // audience.
     for (const api of [ORIGIN, UPPER]) {
-      for (const spelling of DEEP) {
-        await spelled(t, k, api, spelling, [realm, own], api);
+      for (const spelling of Object.keys(SPELLINGS)) {
+        await spelled(t, k, api, spelling, DEEP.indexOf(spelling) >= 0
+          ? [realm, own] : [realm], api, hosts(api));
       }
     }
+    origins(t);
     await unreadable(t, k);
     await eitherSpelling(t);
   });
