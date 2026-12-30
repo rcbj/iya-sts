@@ -391,6 +391,25 @@ async function delegates(s, own, scopes, operations, approval,
   // In the agent form of the gateway (`GW_FORM`) the assistant may hand it
   // on to the gateway, which is not the video's.
   const asAgent = w.gatewayForm === 'agent';
+  if (asAgent) {
+    // What the portal's offer for the assistant hands on: the agents its
+    // client delegates to. The gateway has to be among them, or a grant
+    // made with the offer's boxes is one hop deep and the gateway's
+    // delegation below it is refused (STS-AGENT-0074). With one client
+    // (`signsInAs`) the list is the sign-in application's.
+    await s.people.alice.open('/portal/agent-delegations?agent=' +
+      encodeURIComponent(s.agents.assistant.urn));
+    const offered = String(await s.people.alice.script('const one = ' +
+      'document.querySelector("#agent-offer input[type=hidden]' +
+      '[name=delegates]"); return one ? one.value : "";') || '');
+    s.check(n + 'the portal offers Alice the gateway to hand on to, so ' +
+      'her grant leaves it a hop', function () {
+      assert.ok(offered.split(/\s+/).some(function (one) {
+        return one && s.agents.gateway.urn.indexOf(one.replace(
+          /^urn:uuid:/, '')) >= 0;
+      }), 'the offer hands on to: ' + (offered || 'nobody'));
+    });
+  }
   made.id = await s.people.alice.grant(Object.assign({
     agent: s.agents.assistant.urn,
     scopes: permitted.concat('openid'), audiences: audiences.concat(own),

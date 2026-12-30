@@ -315,8 +315,11 @@ async function make(root, spec, gateway, state) {
     const out = Object.assign({}, ACTS, fields, {
       oauthGrantType: Array.from(new Set([].concat(fields.oauthGrantType ||
         [], ACTS.oauthGrantType))),
-      appAllowedToDelegateTo: fields.appAllowedToDelegateTo ||
-        ACTS.appAllowedToDelegateTo,
+      // Both lists: the sign-in's, and the agent's, which is what the
+      // portal offers a person from (the agents it may hand on to).
+      appAllowedToDelegateTo: Array.from(new Set([].concat(
+        fields.appAllowedToDelegateTo || [],
+        ACTS.appAllowedToDelegateTo || []))),
       oauthTokenEndpointAuthMethod: jwk ? ['private_key_jwt']
         : ['client_secret_post', 'private_key_jwt'],
       oauthJwks: JSON.stringify({ keys: keys }) }, jwk ? {}
@@ -871,6 +874,37 @@ async function make(root, spec, gateway, state) {
     await kit.admin(base, '/applications/add', {
       application: w.agents[name].client,
       attribute: 'oauthAgentGateway', value: own });
+    // In the agent form the agent may hand on to the gateway, and its
+    // application says so: the portal offers a person the agents an agent's
+    // client delegates to, so a grant made there is one the gateway can be
+    // below (depth 2). The one client (`signsInAs`) is such an application.
+    if (w.gatewayForm === 'agent') {
+      const entry = (await kit.call('GET', base +
+        '/admin-api/applications?application=' +
+        encodeURIComponent(w.agents[name].client))).json || {};
+      // The answer's shape is the model's; the list is wherever it holds
+      // the attribute.
+      const listed = [];
+      (function walk(o) {
+        if (!o || typeof o !== 'object') {
+          return;
+        }
+        if (Array.isArray(o.appAllowedToDelegateTo) ||
+            typeof o.appAllowedToDelegateTo === 'string') {
+          listed.push(...[].concat(o.appAllowedToDelegateTo));
+        }
+        Object.keys(o).forEach(function (k) {
+          if (k !== 'appAllowedToDelegateTo') {
+            walk(o[k]);
+          }
+        });
+      })(entry);
+      if (listed.indexOf(own) < 0) {
+        await kit.admin(base, '/applications/add', {
+          application: w.agents[name].client,
+          attribute: 'appAllowedToDelegateTo', value: own });
+      }
+    }
   }
   // A gateway registered as an agent is handed a delegation below each
   // agent's, where it exchanges.
