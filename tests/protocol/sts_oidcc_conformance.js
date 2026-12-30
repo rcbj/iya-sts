@@ -367,9 +367,17 @@ async function prepare(plan) {
   // (the suite's content is not known when it makes the URI), which this
   // OP checks by default: OpenID Connect Core 6.2 asks no OP to, so these
   // realms do not (`oauth2.requestUriFragmentCheck`, #187).
+  // AND THEY SIGN AN ID TOKEN RS256 FOR A CLIENT THAT REGISTERED NO
+  // `id_token_signed_response_alg`, as OpenID Connect Core 3.1.3.7 and
+  // Registration section 2 make the default, and as the suite checks. This
+  // service's own default is ES384 since #3598, a deviation from the
+  // specification that rcbj accepted, and `oauth2.idTokenSigningAlg` is how
+  // an operator puts RS256 back; these realms do it that way, per realm,
+  // rather than the job asking the suite to expect something else.
   const settings = [["oauth2.openRegistration", true],
                     ["oauth2.codeReplayIdempotent", false],
-                    ["oauth2.requestUriFragmentCheck", false]]
+                    ["oauth2.requestUriFragmentCheck", false],
+                    ["oauth2.idTokenSigningAlg", "RS256"]]
     .concat(plan.settings || []);
   // What the service fetches from the suite (a registered request_uri, a
   // client's jwks_uri, a sector_identifier_uri) and what it sends there (a
