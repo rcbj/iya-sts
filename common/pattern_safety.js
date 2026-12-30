@@ -1,0 +1,366 @@
+// @ts-check
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: pattern_safety.js
+//
+// ---------------------------------------------------------------------------
+// A REGULAR EXPRESSION SOMEBODY ELSE WROTE, MATCHED FOR A BOUNDED TIME.
+//
+// JavaScript's engine backtracks. The most work a pattern could do on a value
+// of its length is estimated, and where it is more than `WORK_MAX` steps the
+// match runs under `node:vm`'s timeout, which stops the engine while it
+// backtracks. That costs about a millisecond a call, so it is not asked of
+// the ordinary pattern. No shape is refused here: ordinary patterns have the
+// shape of slow ones, and a stored policy must go on being evaluated.
+//
+// Its callers: federation's subject pattern, XACML's six `*-regexp-match`
+// functions, SPIFFE's http_challenge DNS patterns and sigstore identities,
+// and an RFC 9396 access type's JSON Schema `pattern`s. Each keeps its own
+// anchoring and its own dialect.
+//
+// A static utility class: no dependencies but node's own `vm`, no state but a
+// bounded cache of estimates and the time spent in this turn, and no
+// Entering/Leaving pair in any function, since it runs at every regexp-match
+// and a pair per call would drown the log.
+// ---------------------------------------------------------------------------
+
+const vm = require('vm');
+
+// The most steps a match may be estimated to take before it is timed: usually
+// well under a millisecond of the engine's work, and some fifty for the worst
+// pattern of a thousand characters.
+const WORK_MAX = 1000000;
+// Up to this many, times the pattern's length, it is not counted towards
+// TURN_MS either: what one step costs grows with the pattern.
+const WORK_FREE = 100000;
+// How long a timed match may run, and all counted ones together in one turn of
+// the event loop: a decision and a validation are each made in one, and may
+// match as many values as a caller sent. Only the matching counts, so a long
+// list of ordinary values is not stopped; what setting the timer costs, about
+// a fifth of a millisecond a match, has a bound of its own. Requests whose
+// promises settle in one drain of the queue share a turn.
+const MATCH_MS = 250;
+const TURN_MS = 1000;
+const TURN_WALL_MS = 5000;
+// A pattern longer than this is always timed: its own length is work, which
+// the estimate leaves out.
+const UNTIMED_PATTERN_MAX = 1024;
+// What `ajvRegExp()` throws and `refusing()` catches.
+const STOPPED = 'the match took too long and was stopped';
+// The characters `estimate()` reads as the end of a negated class.
+const UNTIL = ',;:/=@#&<>%!~ ';
+// Estimates kept, and the longest pattern one is kept for.
+const ESTIMATES = 1000;
+const ESTIMATE_PATTERN_MAX = 2048;
+
+// pattern source -> its estimate. Bounded at the insert, oldest out first.
+const estimates = new Map();
+
+// The one context timed matches run in, made at the first of them. What it
+// runs is `measured()` below: the timer stops that as well.
+let timed = null;
+
+// This turn's matching time and the time it took with its timers, both
+// forgotten when the turn ends.
+const turn = { spent: 0, wall: 0, open: false };
+
+// The match a timed run makes, and what it took.
+const job = { expression: null, text: '', took: 0 };
+
+function measured() {
+  const started = performance.now();
+  const answer = job.expression.test(job.text);
+  job.took = performance.now() - started;
+  return answer;
+}
+
+/**
+ * Matches a value against a regular expression an administrator, a policy
+ * author or a caller wrote, for a bounded time.
+ *
+ * A static utility class; it holds no state and takes no dependencies.
+ */
+class PatternSafety {
+  /**
+   * Estimates the choices a backtracking match of a pattern has, as `fixed`
+   * times the value's length to the power `power`; `power` is Infinity where
+   * a repeated group itself has choices.
+   *
+   * @param {string} source - a compiled expression's source
+   * @returns {{fixed: number, power: number}} the estimate
+   */
+  static estimate(source) {
+    const known = estimates.get(source);
+    if (known) {
+      return known;
+    }
+    // One frame per open group: what its earlier branches add up to, this
+    // branch's product, and the last atom, which a quantifier may repeat.
+    // Its own stack, since a pattern may nest deeper than the engine's.
+    // `steps` is what a counted repetition adds to each try, `x{5000}`.
+    const one = { fixed: 1, power: 0, steps: 0, linear: false };
+    const times = function (a, b) {
+      return { fixed: a.fixed * b.fixed, power: a.power + b.power,
+               steps: a.steps + b.steps, linear: a.linear || b.linear };
+    };
+    const plus = function (a, b) {
+      return { fixed: a.fixed + b.fixed, power: Math.max(a.power, b.power),
+               steps: a.steps + b.steps, linear: a.linear || b.linear };
+    };
+    // The class just read, where it is one a repetition can run through only
+    // up to a character it leaves out: `[^,]*,` has one length that matches,
+    // so it adds a walk over the value and no choice to what follows. Only an
+    // unescaped class and a plain character are read this way.
+    let negated = '';
+    const endsAt = function (at) {
+      return negated && UNTIL.indexOf(source[at]) >= 0 &&
+        negated.indexOf(source[at]) > 0 &&
+        '*+?{'.indexOf(source[at + 1] || 'x') < 0;
+    };
+    const stack = [];
+    let frame = { sum: null, product: one, atom: one };
+    const flush = function () {
+      frame.product = times(frame.product, frame.atom);
+      frame.atom = one;
+    };
+    let topBranch = false;
+    let i = 0;
+    while (i < source.length) {
+      const c = source[i];
+      const braces = c === '{'
+        ? /^\{(\d+)(,(\d*))?\}/.exec(source.slice(i, i + 40)) : null;
+      const quantifier = c === '*' || c === '+' || c === '?' || !!braces;
+      if (!quantifier) {
+        negated = '';
+      }
+      if (c === '\\') {
+        flush();
+        i += 2;
+      } else if (c === '[') {
+        flush();
+        const from = i;
+        i++;
+        while (i < source.length && source[i] !== ']') {
+          i += source[i] === '\\' ? 2 : 1;
+        }
+        i++;
+        const text = source.slice(from, i);
+        negated = text[1] === '^' && text.indexOf('\\') < 0 ? text : '';
+      } else if (c === '(') {
+        flush();
+        stack.push(frame);
+        frame = { sum: null, product: one, atom: one };
+        const opening = /^\((\?(:|=|!|<=|<!|<[^>]*>))?/
+          .exec(source.slice(i, i + 80));
+        i += opening ? opening[0].length : 1;
+      } else if (c === ')' && stack.length) {
+        flush();
+        const inner = frame.sum ? plus(frame.sum, frame.product)
+                                : frame.product;
+        frame = stack.pop();
+        frame.atom = inner;
+        i++;
+      } else if (c === '|') {
+        flush();
+        frame.sum = frame.sum ? plus(frame.sum, frame.product)
+                              : frame.product;
+        frame.product = one;
+        topBranch = topBranch || !stack.length;
+        i++;
+      } else if (quantifier) {
+        const least = braces ? Number(braces[1]) : (c === '+' ? 1 : 0);
+        const most = braces
+          ? (braces[2] === undefined ? least
+            : (braces[3] ? Number(braces[3]) : Infinity))
+          : (c === '?' ? 1 : Infinity);
+        const inner = frame.atom;
+        const steps = inner.steps * Math.max(1, least) +
+          (least > 1 ? least : 0);
+        i += braces ? braces[0].length : 1;
+        // Lazy: the same choices in another order.
+        if (source[i] === '?') {
+          i++;
+        }
+        if (most > 1 && (inner.fixed > 1 || inner.power > 0 ||
+                         inner.linear)) {
+          frame.atom = { fixed: 1, power: Infinity, steps: steps,
+                         linear: true };
+        } else if (most === Infinity && endsAt(i)) {
+          frame.atom = { fixed: 1, power: 0, steps: steps, linear: true };
+        } else if (most === Infinity) {
+          frame.atom = { fixed: 1, power: 1, steps: steps, linear: false };
+        } else {
+          frame.atom = { fixed: inner.fixed + most - least,
+                         power: inner.power, steps: steps,
+                         linear: inner.linear };
+        }
+        negated = '';
+      } else {
+        flush();
+        i++;
+      }
+    }
+    flush();
+    const whole = frame.sum ? plus(frame.sum, frame.product) : frame.product;
+    // A pattern not held to the start is tried at every one.
+    const out = { fixed: whole.fixed * (1 + whole.steps),
+                  power: whole.power + (whole.linear ? 1 : 0) +
+                    (source[0] === '^' && !topBranch ? 0 : 1) };
+    if (source.length <= ESTIMATE_PATTERN_MAX) {
+      if (estimates.size >= ESTIMATES) {
+        estimates.delete(estimates.keys().next().value);
+      }
+      estimates.set(source, out);
+    }
+    return out;
+  }
+
+  /**
+   * Matches a value against an expression somebody else wrote, for at most
+   * MATCH_MS, and TURN_MS for every such match of one turn. The expression
+   * keeps the caller's anchoring and flags, and has no `g` or `y`.
+   *
+   * @param {RegExp} expression - the compiled expression
+   * @param {string} value - the value
+   * @returns {boolean|null} whether it matches, or null when the match was
+   *   stopped, which no caller may read as either answer
+   */
+  static matches(expression, value) {
+    const text = String(value);
+    const work = PatternSafety.estimate(expression.source);
+    const steps = expression.source.length <= UNTIMED_PATTERN_MAX
+      ? work.fixed * Math.pow(text.length + 1, work.power) : Infinity;
+    if (steps * expression.source.length <= WORK_FREE) {
+      return expression.test(text);
+    }
+    if (turn.spent >= TURN_MS || turn.wall >= TURN_WALL_MS) {
+      return null;
+    }
+    if (!turn.open) {
+      turn.open = true;
+      process.nextTick(function () {
+        turn.open = false;
+        turn.spent = 0;
+        turn.wall = 0;
+      });
+    }
+    const started = performance.now();
+    job.expression = expression;
+    job.text = text;
+    job.took = 0;
+    // An Infinity times nothing (NaN) is not `<=`, so it is timed.
+    const untimed = steps <= WORK_MAX;
+    let done = false;
+    try {
+      let answer;
+      if (untimed) {
+        answer = measured();
+      } else {
+        if (!timed) {
+          timed = { context: vm.createContext({ measured: measured }),
+                    script: new vm.Script('measured()') };
+        }
+        answer = timed.script.runInContext(timed.context, { timeout:
+          Math.ceil(Math.min(MATCH_MS, TURN_MS - turn.spent)) });
+      }
+      done = true;
+      return answer;
+    } catch (e) {
+      if (e && e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+        return null;
+      }
+      throw e;
+    } finally {
+      const wall = performance.now() - started;
+      turn.wall += wall;
+      turn.spent += done ? job.took : wall;
+      job.expression = null;
+      job.text = '';
+    }
+  }
+
+  /**
+   * Makes Ajv's `code.regExp`, so a schema's `pattern` is matched by
+   * `matches()`. A stopped match throws: under `not` a schema would take "does
+   * not match" for conforming. `refusing()` makes that a refusal.
+   *
+   * @param {(source: string) => void} stopped - told of a stopped match
+   * @returns {any} the factory Ajv takes
+   */
+  static ajvRegExp(stopped) {
+    const make = function (pattern, flags) {
+      const expression = new RegExp(pattern, flags);
+      return {
+        test: function (value) {
+          const answer = PatternSafety.matches(expression, value);
+          if (answer === null) {
+            stopped(expression.source);
+            throw new Error(STOPPED);
+          }
+          return answer;
+        },
+        // Ajv keeps one of each pattern under this.
+        toString: function () {
+          return expression.toString();
+        }
+      };
+    };
+    // Read only when Ajv writes a validator out as source, which none is.
+    make.code = 'new RegExp';
+    return make;
+  }
+
+  /**
+   * Wraps a validator Ajv compiled with `ajvRegExp()`, so a value whose match
+   * was stopped does not conform.
+   *
+   * @param {any} validate - the compiled validator
+   * @returns {any} a function of the same shape, with its `errors`
+   */
+  static refusing(validate) {
+    const out = function (value) {
+      try {
+        const conforms = validate(value);
+        out.errors = validate.errors;
+        return conforms;
+      } catch (e) {
+        if (!e || e.message !== STOPPED) {
+          throw e;
+        }
+        out.errors = [{ instancePath: '', keyword: 'pattern', params: {},
+                        message: STOPPED }];
+        return false;
+      }
+    };
+    /** @type {any} */
+    out.errors = null;
+    return out;
+  }
+
+  /**
+   * Makes the line a stopped match logs, at most once for each pattern.
+   *
+   * @param {(line: string) => void} write - writes the line
+   * @returns {(source: string) => void} told of each stopped match
+   */
+  static onceEach(write) {
+    const said = new Set();
+    return function (source) {
+      const key = String(source).slice(0, 200);
+      if (said.has(key) || said.size >= ESTIMATES) {
+        return;
+      }
+      said.add(key);
+      write('matching the regular expression "' + key.slice(0, 80) + '" was ' +
+            'stopped, which is never taken as a match: it ran for ' +
+            MATCH_MS + ' ms, or others in the same decision had used the ' +
+            'time they share. Write the slow one so its repetitions cannot ' +
+            'take the same characters.');
+    };
+  }
+}
+
+module.exports = PatternSafety;

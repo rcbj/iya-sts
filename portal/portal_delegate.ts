@@ -254,7 +254,12 @@ class PortalDelegate {
           return self.search(ctx, req, res, caller, input.query);
         } },
       { method: 'POST', path: ctx.BASE + '/delegate',
-        operationId: 'setDelegate', access: 'person', body: DELEGATE_FORM,
+        operationId: 'setDelegate', access: 'person',
+        // Naming one is asked; clearing one is never waited for.
+        recentAuthFor: function (body): boolean {
+          return String((body || {}).action || '') !== 'clear';
+        },
+        body: DELEGATE_FORM,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
           return self.change(ctx, res, caller, input.body);

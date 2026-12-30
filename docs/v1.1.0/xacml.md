@@ -46,6 +46,14 @@ conformance suite. The one exception is `IIE003`, a policy-reference case,
 which the suite's manifest records and explains. The suite is Apache-2.0
 licensed, unlike this repository.
 
+**A regular expression runs for a bounded time.** A `*-regexp-match` that
+takes longer than a quarter of a second, or that comes after a second of slow
+matching in the same decision, is stopped, and is **Indeterminate**
+(`STS-CORE-0196` in the log). So is one that comes after five seconds of timed
+matching in all. Under `permit-unless-deny` a Deny rule that is
+Indeterminate does not deny, so do not rest such a policy on a slow pattern. A
+remote PEP's matching takes linear time and is never stopped.
+
 ### Asking for a decision
 
 | Path | What it does |

@@ -305,6 +305,18 @@ to another account is refused in every mode. In development the shared Digest
 password defaults to `password!`, the same value as `krb5.userPassword`, so
 there is one fact to remember rather than two.
 
+**The two a browser attaches by itself**, the session cookie and a TLS client
+certificate, authenticate a write (`POST`, `PUT`, `PATCH`, `DELETE`) only when
+it comes from a page of this service or from a program that is not a browser.
+A write another site's page sent is answered as one with no credential
+(`STS-SCIM-0098`). An application that provisions from its own pages sends an
+`Authorization` header with a token, and its origin is listed in
+`appCorsOrigin`. A Basic or Digest credential, which a browser can also resend
+by itself, authenticates a write only from this service's pages, a listed
+origin, or a program. A HOBA key is registered from this service's own
+pages, or by a program, in product (`STS-SCIM-0099`), within
+`account.recentAuthMinutes` of signing in (`STS-SCIM-0100`).
+
 An accepted SCIM credential starts a [session](sessions.md) keyed on the scheme
 and the principal, never on the credential. Basic, Digest and HOBA present a
 credential on every request and are recorded as authentications, so their
