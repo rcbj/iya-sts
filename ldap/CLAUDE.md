@@ -5249,7 +5249,14 @@ source scan quotes verbatim stays in that file.
 
 `pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
 application attribute others read (`STS-REG-0382`), as the console does; a value
-already there can be taken off. `policyNames()` asks which groups a policy names
+already there can be taken off. **`flagRefusal()` is the same pattern for an
+application's true-or-false attributes (#3619, `STS-REG-0394`, 19)**: it asks
+`applications.flagWriteProblem()`, the console's own grammar, of the values a
+write ADDS, so an entry holding a wrong one can still be changed, and a second
+value beside the held one is refused. Both are asked by the add and modify
+handlers and not by `putEntry()`, so no internal writer meets them. An
+application's OTHER checked attributes are still not asked over LDAP.
+`policyNames()` asks which groups a policy names
 of the parsed document, so an escaped or CDATA name is the name the PDP
 compares.
 

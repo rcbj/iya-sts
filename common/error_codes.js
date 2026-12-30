@@ -38318,6 +38318,13 @@ const CODES = [
       'with no query, no fragment, no user information, no comma and no ' +
       'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0394',
+    summary: 'A write of an application\'s true-or-false attribute was ' +
+      'refused: the value is neither, or an LDAP add would have given it a ' +
+      'second one. Such a value used to be stored and read as not set. ' +
+      'Write TRUE or FALSE, replacing the value held, or clear the ' +
+      'attribute (#3619).',
+    spec: 'LDAP constraintViolation (19); HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

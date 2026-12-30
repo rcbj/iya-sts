@@ -1767,6 +1767,121 @@ const BOOLEAN_ATTRIBUTES = [
   'appDynamicRoleSelection'
 ];
 
+// ---------------------------------------------------------------------------
+// ONE GRAMMAR FOR A FLAG'S VALUE, ASKED AT EVERY DOOR (#3619).
+//
+// Until #3619 seven of the flags above were checked by the console and
+// `/admin-api`, four more by `strictOverrideProblem()`, and the rest by
+// nothing; an LDAP add or modify checked none. A misspelt value was stored
+// and read as not set, so `oauthSealOriginClients: yes` left the list it
+// names readable and nothing said so. `flagProblem()` is the one question now.
+//
+// **A VALUE ITS READER HONOURS IS NEVER REFUSED**, and that is why there are
+// two grammars and not one. An attribute overriding a `bool` setting is read
+// with the setting's parser (`settingFor()`), which takes true, yes, on, 1 and
+// their opposites, and `appFederationAutoRedirect` is read by
+// `federation.boolOf()`, which takes the same words. Every other flag is
+// compared with TRUE or FALSE in any case and nothing else — not even a
+// space beside it, which most of its readers do not trim, so a padded TRUE is
+// refused rather than stored and ignored.
+//
+// The list is BOOLEAN_ATTRIBUTES and every attribute overriding a `bool`
+// setting, which is how the field grid decides what a boolean is.
+// `oauthConfidential` is in neither: it is derived, and has a check of its
+// own (`confidentialDisagreement()`).
+//
+// Built on the first question, by lower-cased name: an LDAP write spells an
+// attribute as its client did.
+// ---------------------------------------------------------------------------
+const FLAGS_READ_AS_A_SETTING_IS = ['appFederationAutoRedirect'];
+const SETTING_FLAG_WORDS = /^(1|0|true|false|yes|no|on|off)$/i;
+let flagRowsBuilt = null;
+
+function flagRows() {
+  log.debug("Entering flagRows().");
+  if (!flagRowsBuilt) {
+    const bools = new Set(config.SETTINGS.filter(function (row) {
+      return row.type === 'bool';
+    }).map(function (row) {
+      return row.key;
+    }));
+    const built = new Map();
+    SCHEMA.attributes.forEach(function (row) {
+      const overrides = !!row.overrides && bools.has(row.overrides);
+      if (overrides || BOOLEAN_ATTRIBUTES.indexOf(row.name) >= 0) {
+        built.set(row.name.toLowerCase(), { name: row.name,
+          settingWords: overrides ||
+            FLAGS_READ_AS_A_SETTING_IS.indexOf(row.name) >= 0 });
+      }
+    });
+    flagRowsBuilt = built;
+  }
+  log.debug("Leaving flagRows(). " + flagRowsBuilt.size);
+  return flagRowsBuilt;
+}
+
+/**
+ * Says why a value may not be written to an application's true-or-false
+ * attribute, or answers '' when it may. An attribute that is not one, and an
+ * empty value (a clear), are never refused.
+ *
+ * @param attribute - the attribute's name, in any case
+ * @param value - the value to be written
+ * @returns the refusal sentence, or ''
+ */
+function flagProblem(attribute, value) {
+  log.debug("Entering flagProblem(). attribute=" + attribute);
+  const row = flagRows().get(String(attribute).toLowerCase());
+  const text = String(value === undefined || value === null ? '' : value);
+  if (!row || !text.trim()) {
+    log.debug("Leaving flagProblem(). Not a flag, or a clear.");
+    return '';
+  }
+  if (row.settingWords ? SETTING_FLAG_WORDS.test(text.trim())
+                       : /^(TRUE|FALSE)$/i.test(text)) {
+    log.debug("Leaving flagProblem(). Allowed.");
+    return '';
+  }
+  log.debug("Leaving flagProblem(). Not a boolean.");
+  return row.name + ': "' + text + '" is not TRUE or FALSE.';
+}
+
+/**
+ * Says why the flags of an application's entry may not be written as they
+ * are, or answers '' when they may. Only a value this write ADDS is asked
+ * about, so an entry already holding a wrong one can still be changed.
+ *
+ * @param attributes - the entry as it would be, by attribute name
+ * @param held - the entry before the write, by lower-cased name, or null
+ * @returns the refusal sentence, or ''
+ */
+function flagWriteProblem(attributes, held) {
+  log.debug("Entering flagWriteProblem().");
+  let problem = '';
+  Object.keys(attributes || {}).forEach(function (key) {
+    const row = flagRows().get(key.toLowerCase());
+    if (problem || !row) {
+      return;
+    }
+    const before = valuesOf((held || {})[key.toLowerCase()]).map(String);
+    const values = valuesOf(attributes[key]).map(String);
+    const added = values.filter(function (one) {
+      return before.indexOf(one) < 0;
+    });
+    problem = added.map(function (one) {
+      return flagProblem(row.name, one);
+    }).filter(Boolean)[0] || '';
+    // A SECOND VALUE is what an `add` over a held one leaves. The registry
+    // reads the first, so the value just written would be the one ignored.
+    if (!problem && added.length && values.length > 1) {
+      problem = row.name + ' holds one value, TRUE or FALSE. Replace the ' +
+        'value it holds rather than adding another.';
+    }
+  });
+  log.debug("Leaving flagWriteProblem(). " + (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
 /**
  * The single-valued attributes that hold a document (JSON, PEM, XML) and so
  * get a box of several lines rather than one.
@@ -6138,10 +6253,10 @@ function requestObjectAttributeProblem(attribute, value, fields) {
     log.debug("Leaving heldOf().");
     return held === undefined ? '' : String(held);
   };
-  if (member === 'require_signed_request_object' &&
-      ['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
+  const notAFlag = flagProblem(attribute, value);
+  if (notAFlag) {
     log.debug("Leaving requestObjectAttributeProblem(). Not a boolean.");
-    return attribute + ': "' + text + '" is not TRUE or FALSE.';
+    return notAFlag;
   }
   const values = {
     request_object_signing_alg: heldOf('request_object_signing_alg'),
@@ -7036,12 +7151,10 @@ function pushedAuthorizationAttributeProblem(attribute, value) {
     log.debug("Leaving pushedAuthorizationAttributeProblem(). Not asked.");
     return '';
   }
-  if (['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
-    log.debug("Leaving pushedAuthorizationAttributeProblem(). Not a boolean.");
-    return attribute + ': "' + text + '" is not TRUE or FALSE.';
-  }
-  log.debug("Leaving pushedAuthorizationAttributeProblem(). Nothing refused.");
-  return '';
+  const problem = flagProblem(attribute, value);
+  log.debug("Leaving pushedAuthorizationAttributeProblem(). " +
+            (problem ? 'Not a boolean.' : 'Nothing refused.'));
+  return problem;
 }
 
 // ---------------------------------------------------------------------------
@@ -7106,11 +7219,12 @@ function delegationAttributeProblem(attribute, value) {
     log.debug("Leaving delegationAttributeProblem(). A clear.");
     return '';
   }
-  if ((attribute === 'appNotDelegated' ||
-       attribute === 'krb5TrustedForDelegation') &&
-      ['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
+  const notAFlag = attribute === 'appNotDelegated' ||
+    attribute === 'krb5TrustedForDelegation'
+    ? flagProblem(attribute, value) : '';
+  if (notAFlag) {
     log.debug("Leaving delegationAttributeProblem(). Not a boolean.");
-    return attribute + ': "' + text + '" is not TRUE or FALSE.';
+    return notAFlag;
   }
   if ((attribute === 'appDelegationSemantics' ||
        attribute === 'appDefaultDelegationSemantics') &&
@@ -7369,10 +7483,10 @@ function mtlsAttributeProblem(attribute, value, fields) {
     return null;
   }
   if (attribute === TLS_BOUND_TOKENS_ATTRIBUTE) {
-    if (['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
+    const notAFlag = flagProblem(attribute, value);
+    if (notAFlag) {
       log.debug("Leaving mtlsAttributeProblem(). Not a boolean.");
-      return { code: 'STS-REG-0136',
-               message: attribute + ': "' + text + '" is not TRUE or FALSE.' };
+      return { code: 'STS-REG-0136', message: notAFlag };
     }
     log.debug("Leaving mtlsAttributeProblem(). A usable flag.");
     return null;
@@ -9109,6 +9223,15 @@ function normaliseFields(value) {
     if (detailsProblems.length) {
       detailsProblems.forEach(function (one) { errors.push(one.message); });
       code = code || detailsProblems[0].code;
+      return;
+    }
+    // EVERY OTHER FLAG (#3619). The seven checked above have answered under
+    // codes of their own, and createApplication() asks a strict override
+    // next (STS-REG-0202).
+    const flagRefusal = row.strictOverride ? '' : flagProblem(name, values[0]);
+    if (flagRefusal) {
+      errors.push(flagRefusal);
+      code = code || 'STS-REG-0394';
       return;
     }
     // #1329: a translation, and language-tagged client metadata. Stored
@@ -13759,6 +13882,17 @@ function updateApplication(identifier, change) {
       log.debug("Leaving updateApplication(). Not a usable RFC 8705 value.");
       return errorCodes.mark({ ok: false, errors: [problem.message] },
                              problem.code);
+    }
+  }
+  // EVERY OTHER FLAG (#3619), on a SET that carries a value the entry does
+  // not hold already: the seven asked above and the strict overrides have
+  // answered under codes of their own.
+  if (mode === 'set' && value &&
+      valuesOf(loaded.record.fields[attribute]).indexOf(value) < 0) {
+    const problem = flagProblem(attribute, value);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not TRUE or FALSE.");
+      return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0394');
     }
   }
   // GNAP's mutual TLS trust model (#107), on a SET that carries a value.
@@ -22655,6 +22789,9 @@ module.exports = {
   fieldExample: fieldExample,
   familiesOfChoices: familiesOfChoices,
   BOOLEAN_ATTRIBUTES: BOOLEAN_ATTRIBUTES,
+  // #3619: a flag's one grammar, and the question an LDAP write asks.
+  flagProblem: flagProblem,
+  flagWriteProblem: flagWriteProblem,
   LONG_TEXT_ATTRIBUTES: LONG_TEXT_ATTRIBUTES,
   // The family scope, exported so that the console can leave a field out of the
   // two selects on an entry the action would refuse it on — "a form cannot
