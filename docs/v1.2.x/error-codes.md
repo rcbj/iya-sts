@@ -7324,6 +7324,9 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0381` | groups.claimFromMemberOf, or an application's appGroupsClaimFromMemberOf, is set on and was ignored: both are retired (#1622). A person's own memberOf is never believed, so a groups claim carries the groups that list them and nothing else. Said once per process; remove the setting. | none — a logged warning |
 | `STS-REG-0382` | A create or an edit of an application put a private key on an attribute others read, usually pasted together with its certificate. Nothing was written. Replace the key if it was ever stored that way. | HTTP 400 |
 | `STS-REG-0383` | More than one application declares a WS-Federation wtrealm in wsfedRealm, so none of them is taken for it: its certificate, addresses and settings are not used. Remove the realm from all but one. | none — a log line |
+| `STS-REG-0391` | A write of an application entry was refused: it gives up a name the entry answered to (its identifier, a client_id, its SAML entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the end of what was issued under that name could not be recorded. Nothing was changed. | the door's own refusal; LDAP unavailable (52) |
+| `STS-REG-0392` | A write of an application entry was refused: it gives up a name no record of ended tokens holds yet, and the realm already holds applications.tokenEndsMax of them. A deletion is still taken. Nothing was changed. | the door's own refusal; LDAP adminLimitExceeded (11) |
+| `STS-REG-0393` | An administrator's write of an application entry gave up a name while the realm held applications.tokenEndsMax records of ended tokens. It was taken, and the record written over the bound, which bounds only the writes a remote party drives. Raise the setting if this recurs. | none — audited; the write is taken |
 
 ## STS-DBG
 
