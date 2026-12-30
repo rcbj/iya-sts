@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "En publicBaseUrl som inte är https avvisas (STS-XACML-0188): sessionsmekanismens inloggning returnerar en auktoriseringskod där och dess sessionscookie är Secure."
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "En assertion som en annan part har signerat godtas bara när den namnger den här tjänsten"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "Utan fastlagd offentlig bas-URL räknas basen som en begäran kom in under som tjänstens egen, oavsett värd, så att en process svarar under varje namn den nås med. Där ingen bas är fastlagd avvisas en Host som inte är en ren host[:port] vid dessa dörrar (STS-OAUTH-1132, STS-FED-0276)."
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "327d8b4ee46703e5",
+    "text": "En fastlagd bas (global.publicBaseUrl, en lyssnares publicBaseUrl, global.mtlsBaseUrl) och en fastlagd oauth2.issuer är tjänstens egna namn. När ingen är fastlagd räknas begärans bas bara när dess värd är en som tls.hostnames (en *.-post täcker en nivå) eller tls.ips täcker, eller värden för en fastlagd bas, på en av tjänstens portar. Det är målgruppen (audience) för ett RFC 7523- eller RFC 7522-grant (och Recipient), för en RFC 8693-assertion eller actor-token, för en klient-assertion, för en Client Attestation PoP, för en OpenID Federation-registrering och för en JWT-SVID; Audience, Recipient och Destination i en partners SAML- eller WS-Federation-svar till en relation utan fedLocalEntityId, och, vad relationen än innehåller, Destination i dess utloggningsmeddelande och adressen som ett svar från OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse eller AT Protocol återvänder till (STS-FED-0276); samt namnen som WS-Trust svarar på som audience."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "Återkallelse KONSULTERAS för ett uppvisat certifikat (se kravet ovan) och för ett REGISTRERAT certifikat när det verifierar något — registret, OCSP-respondern (en delegerad responders egen status inräknad) och den CRL som ett främmande certifikat namnger, över http, https och ldaps, med delta-CRL:er sammanslagna och indirekta CRL:er lästa per utfärdare, där deras signerare hämtas från listans caIssuers-adress när ingenting här har den. Det som återstår är begränsningar snarare än arbete: en NAKEN nyckel registrerad utan certifikat (en JWK utan x5c) namnger ingen utfärdare och ingen lista, så endast att ta bort den från posten hindrar den från att verifiera; vanlig ldap: ringas upp endast när pki.revocationLdap tillåter det; en distributionspunkt namngiven relativt sin CRL-utfärdare används endast med pki.revocationLdapDirectory satt och varje RDN envärd; och LDAPS 636 ber inte om något klientcertifikat, så ingenting konsulteras där."
