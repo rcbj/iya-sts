@@ -2,6 +2,7 @@
 title: "A page explains delegation and impersonation in classic and agentic token exchange"
 kind: added
 issue: 3678
+pr: 3681
 ---
 [Delegation versus impersonation, classic and agentic](delegation-vs-impersonation.md)
 says what each semantics of an RFC 8693 token exchange leaves in the token a
