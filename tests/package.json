@@ -78,7 +78,7 @@
     "commander": "^14.0.2",
     "esbuild": "0.28.2",
     "mysql2": "^3.25.0",
-    "node-forge": "^1.4.4",
+    "node-forge": "^1.7.0",
     "selenium-webdriver": "^4.38.0",
     "smtp-server": "^3.21.3",
     "typescript": "7.0.2",
