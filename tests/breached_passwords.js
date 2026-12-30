@@ -224,6 +224,27 @@ async function run(t) {
             !breached.listed(CLEAN) && !breached.listed(''),
             'G3. the shipped list holds at least the 3,000 most common ' +
             'passwords and is the one checked', String(shipped.length));
+    // G4. the common passwords product mode's length rule accepts (#3635).
+    const minimum = 12;
+    const long = fs.readFileSync(path.join(__dirname, '..', 'common',
+                                           'common_passwords_long.txt'),
+                                 'utf8').trim().split('\n');
+    t.check(long.length >= 3000 && new Set(long).size === long.length &&
+            long.every(function (line) {
+              return line.length >= minimum && line === line.toLowerCase();
+            }),
+            'G4. the second list holds at least 3,000 common passwords of ' +
+            '12 characters or more, each once and in lower case',
+            String(long.length));
+    t.check(long.every(function (line) {
+      return breached.listed(line);
+    }) && breached.listed('Qwerty123456'), 'G4. ... and is checked too');
+    const longScreen = await breached.screen('Q1w2e3r4t5y6');
+    const longRefused = credentials.setPassword('bp-carol', 'Q1w2e3r4t5y6');
+    t.check(longScreen.breached && longScreen.listed && !longRefused.ok &&
+            errorCodes.codeOf(longRefused) === 'STS-AUTHN-0222',
+            'G4. one is refused with the API down (STS-AUTHN-0222)',
+            JSON.stringify(longRefused));
     answering = true;
 
     // --- H. failing closed (#3040) -------------------------------------------
