@@ -88,8 +88,12 @@ decided again from the records as they are now.
 * **for an agent's token, at every door that reads it** (introspection,
   AuthZEN, external authorization, Iya-STS's own APIs and resource
   endpoints), the delegation, the agent's state, its holds and its execution
-  session. A hold, a suspension or a withdrawn delegation stops the next use
-  of a token that has not expired;
+  session. Each call decides the most recent delegation, the one the token
+  was issued on, and checks the earlier ones for liveness only: whether
+  each is withdrawn, expired, held or suspended, and whether its sponsor and
+  the party it is from still stand (with #3699). Narrowing an earlier
+  delegation takes effect at the next exchange. A hold, a suspension or a
+  withdrawn delegation stops the next use of a token that has not expired;
 * **at a resource**, whatever the resource asks about the call itself:
   AuthZEN, external authorization or a remote PEP decide each one;
 * **in product mode**, a token that carries a role, a group or a permission
@@ -189,7 +193,8 @@ console or `/admin-api`. It is checked when it is written, against what the
 delegator holds: a scope or an audience they do not hold is refused, and so
 is an onward hand-off that widens what the agent above was given, makes a
 cycle, or goes too deep. **It is a record, not a token**, and it is read
-again at every use ([Agent delegation](agent-delegation.md#making-a-delegation),
+again at every use: a call decides the most recent delegation and checks the
+earlier ones for liveness only (with #3699) ([Agent delegation](agent-delegation.md#making-a-delegation),
 [One agent delegating to another](agent-delegation.md#one-agent-delegating-to-another)).
 
 ## Issuance
