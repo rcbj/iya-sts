@@ -253,9 +253,6 @@ class AgentActChain {
    * person who let it run with nobody present: they do not act. A
    * relationship that cannot be read is `issuedAct`'s answer.
    *
-   * @param existing - the exchange's own act
-   * @param subject - the issued subject
-   * @param iss - the caller's issuer
    * A GATEWAY THAT STOOD IN on one of those relationships (rcbj,
    * 2026-12-29) is in the chain where it acted: just outside the agent it
    * stood in for, as the `act` of the token it was issued named it. It is
