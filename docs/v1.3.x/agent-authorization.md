@@ -69,3 +69,11 @@ Each act on an agent, a delegation, a session, a host or a hold writes a row
 to the [audit log](admin-console.md#audit-log--adminaudit), with who did it. A refusal writes one too, with
 its [error code](error-codes.md). The caller is told what was wrong and is not
 sent the code.
+
+## Related
+
+* [Authorization overview](authorization.md): when each authorization
+  decision is made, who asks for it, and what decides it
+* [Agent delegation](agent-delegation.md)
+* [Agent approvals](agent-approvals.md)
+* [AuthZEN](authzen.md)

@@ -483,3 +483,10 @@ the agent's software, which the service does not hold: `agent_version` is
 `0.0.0`, and the first record says that it is not known.
 
 More than 5,000 events are refused, not cut. Name a shorter time.
+
+## Related
+
+* [Authorization overview](authorization.md): when each authorization
+  decision is made, who asks for it, and what decides it
+* [Agent authorization, risk and signals](agent-authorization.md)
+* [Agent delegation](agent-delegation.md)

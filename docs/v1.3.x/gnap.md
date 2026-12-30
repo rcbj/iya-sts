@@ -1125,6 +1125,8 @@ refused. Post-quantum proofs were refused until #2709.
 
 ## Related
 
+* [Authorization overview](authorization.md): when each authorization
+  decision is made, who asks for it, and what decides it
 * [OAuth 2.0 and OpenID Connect](oauth-oidc.md) — the other authorization
   server here, which shares the realm's signing keys and consent register
 * [Authentication](authentication.md) — the sign-in service a resource owner
