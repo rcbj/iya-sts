@@ -1195,8 +1195,19 @@ function regexpMatch(name, subjectType, subjectText) {
       const subject = String(subjectText(values[1]));
       boundedMatch(pattern, subject);
       const expression = xmlSchemaRegExp(pattern);
+      const matched = PatternSafety.matches(expression, subject);
+      if (matched === null) {
+        warnPatternOnce(pattern, 'matching the pattern "' +
+                        pattern.slice(0, 80) + '" took too long, or ' +
+                        'others in the same decision had, and was stopped');
+        log.debug("Leaving apply(). Stopped.");
+        throw model.processingError('The regular expression "' +
+          pattern.slice(0, 200) + '" was stopped on a value of ' +
+          subject.length + ' characters: it took too long, or others in ' +
+          'the same decision had.');
+      }
       log.debug("Leaving apply().");
-      return boolBag(expression.test(subject));
+      return boolBag(matched);
     }
   });
   log.debug("Leaving regexpMatch().");

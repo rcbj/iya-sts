@@ -483,7 +483,8 @@ async function test() {
   const lostH = await holderH.api("POST", "/account-api/tokens",
     { action: "lost", key: keyOf[hotp.serial] });
   const lostT = await postJson(rb + "/admin-api/hardware-tokens/lost",
-                               { key: keyOf[totp.serial] });
+                               { key: keyOf[totp.serial],
+                                 evidence: "The job's own holder" });
   const afterH = await signInWithCode(rb, HOLDER_H, await hotpCode(hotp, 4));
   await earlyInAStep();
   const afterT = await signInWithCode(rb, HOLDER_T,

@@ -48,7 +48,7 @@ async function run(t) {
     return doc;
   });
   const ops = accountApi.operations().filter(function (op) {
-    return op.recentAuth;
+    return op.recentAuth || op.recentAuthFor;
   });
   t.check(ops.length >= 14, 'the account API marks the operations that ' +
           'need a recent sign-in (' + ops.length + ')');

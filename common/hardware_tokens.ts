@@ -2143,7 +2143,8 @@ class HardwareTokens {
     this.recordAudit('hardware-token.lost', actor, target,
       'Hardware token ' + key + ' was reported lost: ' + retired.length +
       ' credential(s) retired, ' + notRetired.length + ' not',
-      { key: key, via: ctx.via, retired: retired, notRetired: notRetired,
+      { key: key, via: ctx.via, evidence: String(s.evidence || ''),
+        retired: retired, notRetired: notRetired,
         recoveryNoted: recoveries, sameSerial: sameSerial.keys,
         sameSerialCheck: sameSerial.check,
         errorCode: notRetired.length ? notRetired[0].errorCode : undefined });

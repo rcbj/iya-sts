@@ -210,7 +210,21 @@ function childMain() {
       ['/admin-api/users/:action', 'set-service-account-destination', true],
       ['/admin-api/users/:action', 'set-may-act', true],
       ['/admin-api/users/:action', 'answer-ciba-request', true],
+      ['/admin-api/users/:action', 'issue-tls-client-certificate', true],
+      ['/admin-api/users/:action', 'issue-signing-certificate', true],
+      ['/admin-api/users/:action', 'federation-link', true],
+      ['/admin-api/users/:action', 'enrol-self-issued-subject', true],
+      ['/admin-api/users/:action', 'set-pseudonyms', true],
+      ['/admin-api/users/:action', 'import-u2f-key', true],
+      ['/admin-api/users/:action', 'finish-passkey-enrolment', true],
+      ['/admin-api/users/:action', 'revoke-tls-client-certificate', false],
       ['/admin-api/users/:action', 'update-fields', false],
+      ['/admin-api/users/:action', 'enable', true],
+      ['/admin-api/users/:action', 'begin-passkey-enrolment', true],
+      ['/admin-api/users/:action', 'begin-passkey-upgrade', true],
+      ['/admin-api/users/:action', 'disable', false],
+      ['/admin-api/vc-status/:action', 'reinstate', true],
+      ['/admin-api/vc-status/:action', 'suspend', false],
       ['/admin-api/users/:action', 'require-mfa', false],
       ['/admin-api/tokens/:action', 'restore', true],
       ['/admin-api/tokens/:action', 'restore-set', true],
@@ -236,6 +250,29 @@ function childMain() {
     });
     note(actionWrong.length === 0, 'A1b. the acts named by action are asked ' +
          'and their neighbours are not', actionWrong.join(', '));
+    // The person editor's acts, by the attribute the body names.
+    const people = adminApi.ROUTES.filter(function (one) {
+      return one.method === 'POST' &&
+        one.route === '/admin-api/users/:action';
+    })[0];
+    const bodies = [
+      [{ attribute: 'stsCertificateBinding', value: 'x' }, true],
+      [{ attribute: 'STSPIVCARDUUID;x', value: 'x' }, true],
+      [{ fields: { mail: 'a@b.test', stsPivCardUuid: 'x' } }, true],
+      [{ fields: [{ name: 'mail' }, { name: 'stscertificatebinding' }] },
+       true],
+      [{ attribute: 'telephoneNumber', value: 'x' }, false],
+      [{ fields: { mail: 'a@b.test' } }, false], [undefined, false]
+    ].filter(function (row) {
+      return ['set-attribute', 'add-attribute', 'update-fields'].some(
+        function (action) {
+          return !!AdminApi.recentSignInFamilyOf(people, action, null,
+                                                 row[0]) !== row[1];
+        });
+    });
+    note(bodies.length === 0, 'A1d. an edit of an attribute that binds a ' +
+         'certificate or a card is asked, and another is not',
+         JSON.stringify(bodies));
     // A form helper writes nothing and is not asked, even in a family that
     // is taken whole: the new application form's generate-secret.
     const helperRoute = adminApi.ROUTES.filter(function (one) {

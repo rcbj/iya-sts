@@ -1369,6 +1369,11 @@ class AccountApi {
         input.body = parsed;
       }
     }
+    if (op.recentAuthFor && op.recentAuthFor(input.body) &&
+        !this.signedInRecently(caller as AccountCaller)) {
+      log.debug("Leaving AccountApi.run(). Sign in again for that act.");
+      return this.json(res, HttpStatus.OK, this.stepUpAnswer());
+    }
     // AFTER THE BODY IS ACCEPTED (#2447): a schema refusal does not redeem
     // the identifier. A protected operation that is not redeemed does not
     // run. An operation that is not protected is unchanged.

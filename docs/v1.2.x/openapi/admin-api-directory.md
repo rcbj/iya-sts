@@ -1801,6 +1801,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `evidence` | string |  | How the report was verified: who made it, and how you know it was them. Required in product mode, at least 8 characters. Recorded in the audit log. |
 | `key` | string | yes | The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`). |
 
 **200**: The token is lost, and what was retired.

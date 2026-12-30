@@ -48513,7 +48513,8 @@ op `getHardwareTokens`(@js(#{`maxLength`:256,`examples`:#["12345678"]}) `paramet
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `reportHardwareTokenLost`(@js(#{`examples`:#[#{`key`:"yubico/12345678"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`).",`maxLength`:200}) `key`: string
+    @js(#{`description`:"The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`).",`maxLength`:200}) `key`: string;
+    @js(#{`description`:"How the report was verified: who made it, and how you know it was them. Required in product mode, at least 8 characters. Recorded in the audit log.",`maxLength`:500}) `evidence`?: string
   },
   `responses/200/content/application~1json/schema`: {
     `ok`: boolean;
