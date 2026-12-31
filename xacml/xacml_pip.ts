@@ -85,6 +85,8 @@ import datatypes = require('./xacml_datatypes');
 // PEP either: that container asks `POST /xacml/pip`, which asks this.
 import rolePermissions = require('../common/role_permissions');
 import templates = require('./xacml_templates');
+// Which attributes are credentials: a leaf over the model's tables.
+import DirectorySecrets = require('../ldap/directory_secrets');
 
 // The two issuance-vocabulary attributes this PIP answers or reads (#303).
 /**
@@ -351,7 +353,9 @@ class XacmlPip {
    * Maps an attribute identifier to the directory attribute it names.
    *
    * A prefixed identifier gives the name after the prefix; a bare LDAP-style
-   * name is taken as itself; a standard XACML URI is never mapped.
+   * name is taken as itself; a standard XACML URI is never mapped, and nor
+   * is a credential attribute (`DirectorySecrets.isSecret()`) under any of
+   * its names: it is no fact a policy decides on, and no PEP is given one.
    * @param attributeId - the designator's attribute identifier
    * @returns the directory attribute name, or null when it names none
    */
@@ -361,10 +365,18 @@ class XacmlPip {
     const id = String(attributeId || '');
     if (id.indexOf(ATTRIBUTE_PREFIX) === 0) {
       const name = id.slice(ATTRIBUTE_PREFIX.length);
+      if (DirectorySecrets.isSecret(name)) {
+        log.debug('Leaving XacmlPip.directoryAttributeFor(). A credential.');
+        return null;
+      }
       log.debug('Leaving XacmlPip.directoryAttributeFor(). Prefixed: ' + name);
       return name || null;
     }
     if (/^[A-Za-z][A-Za-z0-9;-]*$/.test(id)) {
+      if (DirectorySecrets.isSecret(id)) {
+        log.debug('Leaving XacmlPip.directoryAttributeFor(). A credential.');
+        return null;
+      }
       log.debug('Leaving XacmlPip.directoryAttributeFor(). A bare name.');
       return id;
     }
