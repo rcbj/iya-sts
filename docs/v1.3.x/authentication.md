@@ -1424,8 +1424,8 @@ which then asks for it. See [Authentication pathways](authentication-pathways.md
 
 ### The password-only doors, and app passwords
 
-An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals and EST Basic take
-a password and nothing else, so they cannot ask for a second factor. **In
+An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals, EST Basic and a
+remote PEP's reverse proxy take a password and nothing else, so they cannot ask for a second factor. **In
 product mode they refuse the own password of a person who holds a second factor
 or of whom one is required** (by the realm or on their entry) — answered
 exactly as a wrong password, and counted against the rate limit as one; the
@@ -1437,10 +1437,11 @@ What such a person uses there is an **app password**:
 * made on `/portal/app-passwords` after signing in, or by an administrator on
   the person's `/admin/users` page or with `POST
   /admin-api/users/create-app-password`;
-* generated here — twenty-four characters, printed in six groups of four —
+* generated here — thirty characters (130 random bits), printed in six groups
+  of five; one made before 1.3.0 has twenty-four and keeps working —
   shown **once**, and stored as a scrypt hash on the entry;
-* named, and scoped to one or more of `ldap`, `wstrust`, `scim`, `ssf` and
-  `est`. It is accepted at those doors only, and **never at `/authn/login`** or
+* named, and scoped to one or more of `ldap`, `wstrust`, `scim`, `ssf`, `est`
+  and `xacml-pep`. It is accepted at those doors only, and **never at `/authn/login`** or
   any browser sign-in (`STS-AUTHN-0214` where it is presented elsewhere);
 * one factor: the door records that an app password was used;
 * revocable one at a time on the same pages or with `POST

@@ -167,9 +167,13 @@ function childMain() {
       cn: BOB, givenName: 'B', sn: 'Lineage',
       mail: BOB + '@example.test' } }).dn;
 
-    const clientOf = function (name, more) {
+    // `identifier` names the application otherwise than its client id: a
+    // client id that leaves it then leaves every name the application has
+    // (#3586), where the same name would stay as its identifier.
+    const clientOf = function (name, more, identifier) {
       const id = 'alh-' + name + '-' + stamp;
-      const made = applications.createApplication({ identifier: id,
+      const made = applications.createApplication({
+        identifier: identifier || id,
         protocols: ['oauth2', 'oidc'], fields: Object.assign({
           oauthClientId: [id],
           oauthClientSecret: 'secret-' + id,
@@ -185,8 +189,9 @@ function childMain() {
     // The tool server introspects with a client of its own.
     const tool = clientOf('tool', { oauthAudience: [AUDIENCE] });
     const plain = clientOf('web');
-    const agentOf = function (name, more) {
-      const client = clientOf(name, more);
+    const agentOf = function (name, more, apart) {
+      const app = apart ? 'alh-app-' + name + '-' + stamp : '';
+      const client = clientOf(name, more, app);
       const id = agents.act('create', { owner: ALICE, sponsor: ALICE,
         purpose: name + ' ' + stamp }, 'alh').agent.id;
       const host = hosts.create(ADMIN, { displayName: 'host ' + name,
@@ -199,6 +204,7 @@ function childMain() {
       }), 'fixture: the agent "' + name + '", its client and its host',
       JSON.stringify(ready).slice(0, 400));
       return { id: id, urn: 'urn:uuid:' + id, client: client,
+               app: app || client,
                host: host.ok ? String(host.host.id) : '' };
     };
     const grant = function (from, to, extra) {
@@ -245,8 +251,10 @@ function childMain() {
     };
     // The worker, the gateway that is an agent below it, and a bridge below
     // the gateway, each on a host of its own.
-    const lineage = async function (tag, unrecorded) {
-      const worker = agentOf(tag + '-worker');
+    // `apart` is a worker whose application is named otherwise than its
+    // client id.
+    const lineage = async function (tag, unrecorded, apart) {
+      const worker = agentOf(tag + '-worker', undefined, apart);
       const gateway = agentOf(tag + '-gateway');
       const bridge = agentOf(tag + '-bridge');
       skipped.clear();
@@ -572,8 +580,8 @@ function childMain() {
 
     // --- 11. The worker's client id taken off its application, and only
     // then a hold on the host: the host it was issued on still counts.
-    const eleven = await lineage('client-gone');
-    const off11 = applications.updateApplication(eleven.worker.client,
+    const eleven = await lineage('client-gone', null, true);
+    const off11 = applications.updateApplication(eleven.worker.app,
       { attribute: 'oauthClientId', mode: 'remove',
         value: eleven.worker.client, actor: 'alh' });
     note(off11 && off11.ok !== false && !hosts.hostsOfClient(
@@ -586,7 +594,20 @@ function childMain() {
     note(!(await active(eleven.own)), '11. the worker\'s own token is not ' +
       'active');
     await lift(hold11);
-    await doors(eleven, '11. the hold lifted', true);
+    // The client id the worker was issued under is a name its application
+    // gave up, so what was issued under it, and below it, ended with it
+    // (#3426): the gateway's kept token stays refused once the hold is
+    // lifted. The decision about the gateway, which asks about the agent and
+    // its hosts and no token, is a permit again.
+    note(!(await active(eleven.kept)), '11. the hold lifted, the gateway\'s ' +
+      'kept token stays inactive, ended with the client id given up');
+    const onward11 = await exchange(eleven.bridge.client, eleven.kept);
+    note(onward11.status === HttpStatus.BAD_REQUEST &&
+      !onward11.json.access_token, '11. the hold lifted, the bridge\'s ' +
+      'exchange of it is still refused', brief(onward11));
+    const said11 = decide(eleven);
+    note(said11.permit === true, '11. the hold lifted, the AuthZEN ' +
+      'decision about the gateway is a permit', JSON.stringify(said11));
 
     // --- 12. A hold that reaches a host after the delete has asked: the
     // delete answers, the hold is kept, still holds, and can be lifted.
@@ -738,17 +759,17 @@ function childMain() {
 
     // --- 18. Where that cannot be recorded, the change is refused and
     // nothing moves.
-    const eighteen = await lineage('not-kept');
+    const eighteen = await lineage('not-kept', null, true);
     const keepAll = bound.keepClients;
     const keepPlace = bound.keepPlatform;
     bound.keepClients = function () {
       throw new Error('the store could not be written');
     };
     bound.keepPlatform = bound.keepClients;
-    const offNot = applications.updateApplication(eighteen.worker.client,
+    const offNot = applications.updateApplication(eighteen.worker.app,
       { attribute: 'oauthClientId', mode: 'remove',
         value: eighteen.worker.client, actor: 'alh' });
-    const goneNot = applications.deleteApplication(eighteen.worker.client);
+    const goneNot = applications.deleteApplication(eighteen.worker.app);
     const movedNot = site16 && site16.ok ? platforms.act('update', {
       id: site16.platform.id, host: firstHost.ok ? firstHost.host.id : '' },
     'alh') : null;

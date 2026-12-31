@@ -77,8 +77,9 @@ each, are in [Smart cards](authentication.md#smart-cards-2031); what earns
 
 ## Doors that take only a password
 
-An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals and EST Basic cannot
-ask for a second factor. **In product mode they refuse the person's own password**
+An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals, EST Basic and a
+remote PEP's reverse proxy (HTTP Basic, checked at `POST /xacml/pep/basic`)
+cannot ask for a second factor. **In product mode they refuse the person's own password**
 and accept an **app password** scoped to that door. An app password is generated,
 shown once, stored as a scrypt hash and revocable. It works without a second
 factor on purpose, and `amr` records it as a password. See
@@ -122,6 +123,7 @@ A failure to check the OTP against the store refuses the bind
 | Management API, account API, report API | A token audienced to that API | With the required scope. The console and portal tokens are DPoP-bound |
 | SPIRE Server API, Broker API | An X509-SVID | |
 | XACML and AuthZEN endpoints | A client certificate holding the required role | |
+| HOBA at SCIM (RFC 7486) | A signature by a key registered for the account | On by default (`scim.authHoba`). In product mode only the signed-in owner of an account may register a key for it |
 | YK-VAL verify (`GET` and `POST /wsapi/2.0/verify`) | A YK-VAL client id and an HMAC-SHA1 signature (`h`) of the request | Off by default (`yubiotp.ykval`, `STS_YUBIOTP_YKVAL`). While it is off the route answers `OPERATION_NOT_ALLOWED`. While it is on, the client id and the signature are checked in every mode, including development, and `h` is required. It checks a person's YubiKey OTP for a program such as `pam_yubico`; it starts no session. A nonce is accepted once across the cluster, an OTP of a disabled account is `BAD_OTP`, and every verify is audited (`ykval.verify`). See [YubiKey OTP](yubiotp.md#yk-val) |
 
 A service account is refused a browser session.

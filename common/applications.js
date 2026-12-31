@@ -1768,6 +1768,143 @@ const BOOLEAN_ATTRIBUTES = [
   'appDynamicRoleSelection'
 ];
 
+// ---------------------------------------------------------------------------
+// ONE GRAMMAR FOR A FLAG'S VALUE, ASKED AT EVERY DOOR (#3619).
+//
+// Until #3619 seven of the flags above were checked by the console and
+// `/admin-api`, four more by `strictOverrideProblem()`, and the rest by
+// nothing; an LDAP add or modify checked none. A misspelt value was stored
+// and read as not set, so `oauthSealOriginClients: yes` left the list it
+// names readable and nothing said so. `flagProblem()` is the one question now.
+//
+// **A VALUE ITS READER HONOURS IS NEVER REFUSED**, and that is why there are
+// two grammars and not one. An attribute overriding a `bool` setting is read
+// with the setting's parser (`settingFor()`), which takes true, yes, on, 1 and
+// their opposites, and `appFederationAutoRedirect` is read by
+// `federation.boolOf()`, which takes the same words. Every other flag is
+// compared with TRUE or FALSE in any case and nothing else — not even a
+// space beside it, which most of its readers do not trim, so a padded TRUE is
+// refused rather than stored and ignored.
+//
+// The list is BOOLEAN_ATTRIBUTES and every attribute overriding a `bool`
+// setting, which is how the field grid decides what a boolean is.
+// `oauthConfidential` is in neither: it is derived, and has a check of its
+// own (`confidentialDisagreement()`).
+//
+// Built on the first question, by lower-cased name: an LDAP write spells an
+// attribute as its client did.
+// ---------------------------------------------------------------------------
+const FLAGS_READ_AS_A_SETTING_IS = ['appFederationAutoRedirect'];
+const SETTING_FLAG_WORDS = /^(1|0|true|false|yes|no|on|off)$/i;
+let flagRowsBuilt = null;
+
+function flagRows() {
+  log.debug("Entering flagRows().");
+  if (!flagRowsBuilt) {
+    const bools = new Set(config.SETTINGS.filter(function (row) {
+      return row.type === 'bool';
+    }).map(function (row) {
+      return row.key;
+    }));
+    const built = new Map();
+    SCHEMA.attributes.forEach(function (row) {
+      const overrides = !!row.overrides && bools.has(row.overrides);
+      if (overrides || BOOLEAN_ATTRIBUTES.indexOf(row.name) >= 0) {
+        built.set(row.name.toLowerCase(), { name: row.name,
+          settingWords: overrides ||
+            FLAGS_READ_AS_A_SETTING_IS.indexOf(row.name) >= 0 });
+      }
+    });
+    flagRowsBuilt = built;
+  }
+  log.debug("Leaving flagRows(). " + flagRowsBuilt.size);
+  return flagRowsBuilt;
+}
+
+/**
+ * Says why a value may not be written to an application's true-or-false
+ * attribute, or answers '' when it may. An attribute that is not one, and an
+ * empty value (a clear), are never refused.
+ *
+ * @param attribute - the attribute's name, in any case
+ * @param value - the value to be written
+ * @returns the refusal sentence, or ''
+ */
+function flagProblem(attribute, value) {
+  log.debug("Entering flagProblem(). attribute=" + attribute);
+  const row = flagRows().get(String(attribute).toLowerCase());
+  const text = String(value === undefined || value === null ? '' : value);
+  if (!row || !text.trim()) {
+    log.debug("Leaving flagProblem(). Not a flag, or a clear.");
+    return '';
+  }
+  if (row.settingWords ? SETTING_FLAG_WORDS.test(text.trim())
+                       : /^(TRUE|FALSE)$/i.test(text)) {
+    log.debug("Leaving flagProblem(). Allowed.");
+    return '';
+  }
+  log.debug("Leaving flagProblem(). Not a boolean.");
+  return row.name + ': "' + text + '" is not TRUE or FALSE.';
+}
+
+/**
+ * Returns an attribute's values as stored, AN EMPTY ONE INCLUDED, which is
+ * where it differs from valuesOf(): the registry reads the first value, so
+ * `''` before `TRUE` is a flag that reads as not set.
+ *
+ * @param value - one value, a list of them, or nothing
+ * @returns the values, as strings
+ */
+function rawValuesOf(value) {
+  log.debug("Entering rawValuesOf().");
+  log.debug("Leaving rawValuesOf().");
+  return [].concat(value === undefined || value === null ? [] : value)
+    .map(String);
+}
+
+/**
+ * Says why the flags of an application's entry may not be written as they
+ * are, or answers '' when they may. Only what this write changes is asked
+ * about, so an entry already holding a wrong value, or several, can still be
+ * changed.
+ *
+ * @param attributes - the entry as it would be, by attribute name
+ * @param held - the entry before the write, by lower-cased name, or null
+ * @returns the refusal sentence, or ''
+ */
+function flagWriteProblem(attributes, held) {
+  log.debug("Entering flagWriteProblem().");
+  let problem = '';
+  Object.keys(attributes || {}).forEach(function (key) {
+    const row = flagRows().get(key.toLowerCase());
+    if (problem || !row) {
+      return;
+    }
+    const before = rawValuesOf((held || {})[key.toLowerCase()]);
+    const values = rawValuesOf(attributes[key]);
+    const added = values.filter(function (one) {
+      return before.indexOf(one) < 0;
+    });
+    problem = added.map(function (one) {
+      return flagProblem(row.name, one);
+    }).filter(Boolean)[0] || '';
+    // A SECOND VALUE is what an `add` over a held one leaves. The registry
+    // reads the first, so a value just written may be the one ignored.
+    // Several held already may stay or lose some; one more, one twice, or
+    // the same in another order (which changes the one read) is refused.
+    let next = 0;
+    before.forEach(function (one) {
+      next += next < values.length && one === values[next] ? 1 : 0;
+    });
+    if (!problem && values.length > 1 && next < values.length) {
+      problem = row.name + ' holds one value, TRUE or FALSE. Replace the ' +
+        'value it holds rather than adding another.';
+    }
+  });
+  log.debug("Leaving flagWriteProblem(). " + (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
 /**
  * The single-valued attributes that hold a document (JSON, PEM, XML) and so
  * get a box of several lines rather than one.
@@ -6155,10 +6292,10 @@ function requestObjectAttributeProblem(attribute, value, fields) {
     log.debug("Leaving heldOf().");
     return held === undefined ? '' : String(held);
   };
-  if (member === 'require_signed_request_object' &&
-      ['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
+  const notAFlag = flagProblem(attribute, value);
+  if (notAFlag) {
     log.debug("Leaving requestObjectAttributeProblem(). Not a boolean.");
-    return attribute + ': "' + text + '" is not TRUE or FALSE.';
+    return notAFlag;
   }
   const values = {
     request_object_signing_alg: heldOf('request_object_signing_alg'),
@@ -7053,12 +7190,10 @@ function pushedAuthorizationAttributeProblem(attribute, value) {
     log.debug("Leaving pushedAuthorizationAttributeProblem(). Not asked.");
     return '';
   }
-  if (['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
-    log.debug("Leaving pushedAuthorizationAttributeProblem(). Not a boolean.");
-    return attribute + ': "' + text + '" is not TRUE or FALSE.';
-  }
-  log.debug("Leaving pushedAuthorizationAttributeProblem(). Nothing refused.");
-  return '';
+  const problem = flagProblem(attribute, value);
+  log.debug("Leaving pushedAuthorizationAttributeProblem(). " +
+            (problem ? 'Not a boolean.' : 'Nothing refused.'));
+  return problem;
 }
 
 // ---------------------------------------------------------------------------
@@ -7123,11 +7258,12 @@ function delegationAttributeProblem(attribute, value) {
     log.debug("Leaving delegationAttributeProblem(). A clear.");
     return '';
   }
-  if ((attribute === 'appNotDelegated' ||
-       attribute === 'krb5TrustedForDelegation') &&
-      ['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
+  const notAFlag = attribute === 'appNotDelegated' ||
+    attribute === 'krb5TrustedForDelegation'
+    ? flagProblem(attribute, value) : '';
+  if (notAFlag) {
     log.debug("Leaving delegationAttributeProblem(). Not a boolean.");
-    return attribute + ': "' + text + '" is not TRUE or FALSE.';
+    return notAFlag;
   }
   if ((attribute === 'appDelegationSemantics' ||
        attribute === 'appDefaultDelegationSemantics') &&
@@ -7386,10 +7522,10 @@ function mtlsAttributeProblem(attribute, value, fields) {
     return null;
   }
   if (attribute === TLS_BOUND_TOKENS_ATTRIBUTE) {
-    if (['TRUE', 'FALSE'].indexOf(text.toUpperCase()) < 0) {
+    const notAFlag = flagProblem(attribute, value);
+    if (notAFlag) {
       log.debug("Leaving mtlsAttributeProblem(). Not a boolean.");
-      return { code: 'STS-REG-0136',
-               message: attribute + ': "' + text + '" is not TRUE or FALSE.' };
+      return { code: 'STS-REG-0136', message: notAFlag };
     }
     log.debug("Leaving mtlsAttributeProblem(). A usable flag.");
     return null;
@@ -9138,6 +9274,15 @@ function normaliseFields(value) {
     if (detailsProblems.length) {
       detailsProblems.forEach(function (one) { errors.push(one.message); });
       code = code || detailsProblems[0].code;
+      return;
+    }
+    // EVERY OTHER FLAG (#3619). The seven checked above have answered under
+    // codes of their own, and createApplication() asks a strict override
+    // next (STS-REG-0202).
+    const flagRefusal = row.strictOverride ? '' : flagProblem(name, values[0]);
+    if (flagRefusal) {
+      errors.push(flagRefusal);
+      code = code || 'STS-REG-0394';
       return;
     }
     // #1329: a translation, and language-tagged client metadata. Stored
@@ -14307,6 +14452,17 @@ function updateApplication(identifier, change) {
                              problem.code);
     }
   }
+  // EVERY OTHER FLAG (#3619), on a SET that carries a value the entry does
+  // not hold already: the seven asked above and the strict overrides have
+  // answered under codes of their own.
+  if (mode === 'set' && value &&
+      valuesOf(loaded.record.fields[attribute]).indexOf(value) < 0) {
+    const problem = flagProblem(attribute, value);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not TRUE or FALSE.");
+      return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0394');
+    }
+  }
   // GNAP's mutual TLS trust model (#107), on a SET that carries a value.
   if (mode === 'set' && value) {
     const problem = gnapMtlsTrustProblem(attribute, value);
@@ -18620,6 +18776,10 @@ function buildListing(backing) {
     // door offered an unknown handle knows without a walk of the listing.
     anyOpaqueFormat: false,
     byClientId: new Map(),
+    // #3586: the other names a credential may call an application by, its
+    // identifier and each GNAP instance identifier (`gnapInstanceId`), so an
+    // agent that uses only GNAP is found on its host without a walk.
+    byName: new Map(),
     byAudience: new Map(),
     byAppliesTo: { wstrustAppliesTo: new Map(), samlEntityId: new Map() },
     byWsfedRealm: new Map(),
@@ -18658,6 +18818,14 @@ function buildListing(backing) {
     const fields = item.record.fields;
     valuesOf(fields.oauthClientId).forEach(function (value) {
       indexInto(listing.byClientId, String(value), item);
+    });
+    // Trimmed, as `everyForName()` trims the name it is asked.
+    [String(item.record.identifier || '')].concat(
+      valuesOf(fields.gnapInstanceId)).forEach(function (value) {
+      const name = String(value).trim();
+      if (name) {
+        indexInto(listing.byName, name, item);
+      }
     });
     valuesOf(fields.oauthAudience).forEach(function (value) {
       indexInto(listing.byAudience, String(value), item);
@@ -20836,6 +21004,33 @@ function everyForClientId(clientId) {
   }
   const found = byStanding(lookedUp('byClientId', wanted), wanted);
   log.debug("Leaving everyForClientId(). " + found.length + ".");
+  return found;
+}
+
+// EVERY APPLICATION A CREDENTIAL'S NAME CALLS BY ITS IDENTIFIER OR BY A GNAP
+// INSTANCE IDENTIFIER (#3586), in `forClientId()`'s order. A GNAP client is
+// an application with an identifier and a `gnapInstanceId`, and has no OAuth
+// client id: an agent whose credential names it by either is on the host
+// that names the application (`agent_hosts.ts`, `hostsOfClient()`), which
+// asks this beside `everyForClientId()`. Matched exactly, as a client id is:
+// two spellings are two names. Read off the listing's index; a store that
+// cannot be read throws, and the caller refuses.
+/**
+ * Lists every application whose identifier is this name, or whose
+ * `gnapInstanceId` lists it, matched exactly, in `forClientId()`'s order.
+ *
+ * @param name - the name
+ * @returns the views, possibly none
+ */
+function everyForName(name) {
+  log.debug("Entering everyForName().");
+  const wanted = String(name == null ? '' : name).trim();
+  if (!wanted) {
+    log.debug("Leaving everyForName(). Nothing was asked for.");
+    return [];
+  }
+  const found = byStanding(lookedUp('byName', wanted), wanted);
+  log.debug("Leaving everyForName(). " + found.length + ".");
   return found;
 }
 
@@ -23378,6 +23573,9 @@ module.exports = {
   fieldExample: fieldExample,
   familiesOfChoices: familiesOfChoices,
   BOOLEAN_ATTRIBUTES: BOOLEAN_ATTRIBUTES,
+  // #3619: a flag's one grammar, and the question an LDAP write asks.
+  flagProblem: flagProblem,
+  flagWriteProblem: flagWriteProblem,
   LONG_TEXT_ATTRIBUTES: LONG_TEXT_ATTRIBUTES,
   // The family scope, exported so that the console can leave a field out of the
   // two selects on an entry the action would refuse it on — "a form cannot
@@ -23498,6 +23696,7 @@ module.exports = {
   // Every entry registering it, for a caller choosing among them (the token
   // exchange's Kerberos output, which wants the Kerberos service).
   everyForClientId: everyForClientId,
+  everyForName: everyForName,
   isResourceServer: isResourceServer,
   API_PERMISSIONS: API_PERMISSIONS,
   // And the WS-Trust / SAML spelling of forAudience(), exported for
