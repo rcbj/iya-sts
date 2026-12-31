@@ -7643,6 +7643,16 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   such a URL on an application takes the same claim (`alone()`), and so do an
   LDIF import and an LDAP add, modify or rename under `ou=applications`
   (`aloneForClientIds()` in `ldap/ldap_server.js`).
+* **A registration also claims its `client_id` as an application's name**
+  (#3618), the claim every door that names an application takes (#3586,
+  `ldap/CLAUDE.md`): the document's claim does not stop a writer that gives
+  the URL to another application as a GNAP instance identifier, or an
+  OpenID Federation registration of it. It is taken after the fetch and held
+  for the write alone; a document that says what it said takes none. **The
+  document's claim comes first and the name's inside it, at every door**
+  (`admin_actions.ts`, `aloneForClientDocuments()`, for `/admin-api`). A
+  name that cannot be claimed is `STS-OAUTH-1114`, a 503 the client may
+  repeat, and is never recorded as a fault of its document.
 * **Consent is asked every time** (section 10.12), so `prompt=none` is
   `consent_required`; `oauth2.consentRequired` off still turns it off.
 * **The JWT `typ` of an assertion is checked for these clients only** (section
@@ -7652,5 +7662,6 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
 * **A redirect URI, and every error, of a refused document stays here.** The
   browser is never sent to an address that was not accepted.
 
-Tests: `tests/client_id_metadata.js` in process, and
+Tests: `tests/client_id_metadata.js` in process,
+`tests/client_id_name_claim.js` for the claim on the name, and
 `tests/protocol/sts_client_id_metadata.js` for the flow.
