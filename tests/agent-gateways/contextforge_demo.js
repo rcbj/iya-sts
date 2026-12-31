@@ -451,7 +451,7 @@ async function gatewaySetUp(w) {
   // ContextForge's application is granted the payroll service's permissions,
   // so that it may be issued them for a person: what the realm asks before
   // a call through it is whether that application may (a delegated
-  // permission grant, docs/v1.3.x/agent-gateways.md).
+  // permission grant, docs/v1.3.x/downstream-delegation-actors.md).
   for (const service of Object.values(w.services)) {
     const names = service.tools.map(function (one) {
       return one.scope;

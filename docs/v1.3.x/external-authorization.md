@@ -223,7 +223,7 @@ token has a top-level `actor` claim, the question is about the agent `actor`
 names, and the client must be that agent's own or the gateway its
 application names in `oauthDownstreamDelegationActor`. Otherwise the request is denied.
 A nested `act` is never the subject. See
-[Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about). Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
+[Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about). Beside [what every gateway needs](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm):
 
 - **Put the rules on the application whose `oauthAudience` is the gateway's
   audience**, not on the MCP server's. Name that application in the
@@ -314,7 +314,7 @@ mcp:
 
 **The list shows a tool that the agent may not call**, and the call is
 refused. agentgateway can shorten the list when it asks by
-[AuthZEN](agent-gateways.md#agentgateway) instead.
+[AuthZEN](downstream-delegation-actors.md#agentgateway) instead.
 
 [A call that needs an approval](#a-call-that-needs-an-approval) is tested
 where the agent's own token goes to the MCP server. It is not tested together
@@ -569,7 +569,7 @@ client certificate.
 
 ## Related
 
-[AuthZEN](authzen.md) · [Agent gateways](agent-gateways.md) ·
+[AuthZEN](authzen.md) · [Downstream delegation actors](downstream-delegation-actors.md) ·
 [Agent delegation](agent-delegation.md) ·
 [Agent approvals](agent-approvals.md) · [Policies](policies.md) ·
 [Listeners](listeners.md)

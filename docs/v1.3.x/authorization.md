@@ -337,8 +337,8 @@ gateway or a tool asks over [AuthZEN](authzen.md) with the agent as the
 subject ([What an agent may do](agents.md#what-an-agent-may-do)), and the
 decision is about the current actor
 ([Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about)).
-A gateway must be named in the agent's application's `oauthAgentGateway`
-([What every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm)),
+A gateway must be named in the agent's application's `oauthDownstreamDelegationActor`
+([What every gateway needs](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm)),
 and a gateway that asks by external authorization is held to its
 [gateway rules](external-authorization.md#gateway-rules).
 [Agent authorization, risk and signals](agent-authorization.md) has the

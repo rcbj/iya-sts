@@ -26,14 +26,14 @@ exceptions, and may do nothing else.
 [![An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks this service over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back](agent-parts.svg)](agent-parts.svg)
 
 This works with both
-[tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
+[tested gateways](downstream-delegation-actors.md#tested-products), unmodified. They differ
 in one place: agentgateway asks for the decision itself, and with ContextForge
 the tool asks. Both exchange the assistant's token for the tool's. With both,
 Alice delegates to the assistant alone. agentgateway is an application of the
 realm. ContextForge is registered as an agent as well: it sends a token about
 itself as the actor token, and acts on a delegation the assistant hands it
 below Alice's
-([a gateway also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)).
+([a gateway also registered as an agent](downstream-delegation-actors.md#a-downstream-delegation-actor-also-registered-as-an-agent)).
 
 Each arrow that crosses between parties is an open specification:
 
@@ -78,7 +78,7 @@ was given. The gateway holds nothing either way.
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
 | [Model Context Protocol (MCP) authorization](mcp.md) | Iya-STS as the identity provider and authorization server for MCP clients and servers |
-| [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
+| [Downstream delegation actors](downstream-delegation-actors.md) | An MCP gateway in front of tools, with a worked example |
 | [Governance of agents](agent-governance.md) | Who answers for an agent, what it never does, reviews, drills, and what can be shown afterwards |
 
 ## The records

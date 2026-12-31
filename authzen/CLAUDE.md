@@ -1454,7 +1454,7 @@ agent may do what BOTH allow.
   (`APPROVED_CALL_SCOPE`).
 * **An answer about the approved token itself repeats** until the approval's
   lifetime ends, and is left so (rcbj, 2026-12-29). The service carries out
-  each `transaction_id` once; `docs/v1.3.x/agent-gateways.md` says so.
+  each `transaction_id` once; `docs/v1.3.x/downstream-delegation-actors.md` says so.
 * **A gateway registered as an agent** has a delegation of its own, and an
   approval of the agent's before it is not found for it.
 * **The facts and the policies are the ones every door asks**

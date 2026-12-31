@@ -12,7 +12,7 @@ nav_order: 1
 > **New in 1.3.0: identities for AI agents.** An agent gets an identity of its
 > own, a person passes it a limited authority, and a gateway asks Iya-STS
 > about each call. Start with [Agent identity](agent-identity.md), then
-> [Agent gateways](agent-gateways.md) and
+> [Downstream delegation actors](downstream-delegation-actors.md) and
 > [Envoy external authorization](external-authorization.md).
 
 An identity service in a single container. It speaks every protocol family
@@ -245,7 +245,7 @@ agent, and how a person passes it a limited authority.
 [Cross-domain agent delegation](cross-domain-agents.md) ·
 [Agent authorization, risk and signals](agent-authorization.md) ·
 [Model Context Protocol (MCP) authorization](mcp.md) ·
-[Agent gateways](agent-gateways.md) ·
+[Downstream delegation actors](downstream-delegation-actors.md) ·
 [Governance of agents](agent-governance.md) ·
 [Video: agentgateway, end to end](agentgateway-tutorial-video.md) ·
 [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) ·

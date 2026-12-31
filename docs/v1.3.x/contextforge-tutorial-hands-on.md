@@ -4,7 +4,7 @@ title: "Try the ContextForge tutorial yourself, step by step"
 
 # Try the ContextForge Tutorial Yourself, Step by Step
 
-The film [Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY) (42 min 31 s) is recorded from one run of Iya-STS in product mode with IBM [ContextForge](agent-gateways.md#contextforge) 1.1.3, configured and not changed. Alice delegates to her payroll assistant, an AI agent, which calls the payroll service through ContextForge. Iya-STS issues every token on the way and decides every call. This page follows the film step by step, in its order, on your own machine. Each step gives the time in the film where it starts.
+The film [Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY) (42 min 31 s) is recorded from one run of Iya-STS in product mode with IBM [ContextForge](downstream-delegation-actors.md#contextforge) 1.1.3, configured and not changed. Alice delegates to her payroll assistant, an AI agent, which calls the payroll service through ContextForge. Iya-STS issues every token on the way and decides every call. This page follows the film step by step, in its order, on your own machine. Each step gives the time in the film where it starts.
 
 {% include video.html file="iya-sts-contextforge-as-agent-tutorial-v4.mp4" length="42 min 31 s" %}
 [Watch on YouTube](https://www.youtube.com/watch?v=bR_AA0ikItY)
@@ -89,7 +89,7 @@ When a sign-in asks for a code, enter the one the app shows for that person.
 6. **ContextForge's host and agent** (13:41). The same again: the host *Gateway server* carries ContextForge's application, and ContextForge's agent names that host, with Alice as owner and sponsor (in a real company, the team that runs the gateway), activated with a reason. Without a host, no token is issued to an agent.
 7. **Dana, the supervisor** (14:14). The group `agent-supervisors`, with Dana in it, and the setting `roles.agentSupervisorGroup` naming that group, which gives its members the role Agent Supervisor.
 8. **The payroll Resource Authorization Server** (14:37). On **Authorization servers**, `payroll-as`. It signs nobody in: it accepts an identity assertion from this realm and gives the assistant its token for ContextForge, and it gives ContextForge its token for the payroll service. ContextForge and the payroll service are both resources of this server. Its discovery document, `/.well-known/oauth-authorization-server/payroll-as` under the realm's base URL, offers the three grants the film uses: `urn:ietf:params:oauth:grant-type:jwt-dpop`, token exchange, and client credentials.
-9. **ContextForge's own setup** (15:50). `up` set it up through ContextForge's own API, once, and nothing in it is for one person. The payroll service is registered in ContextForge with a token exchange at `payroll-as`, the payroll service's audience as the target, ContextForge's key as its client authentication, and `actor_token_source: client_credentials`. The realm is ContextForge's single sign-on provider: ContextForge trusts the tokens of `payroll-as`, checks them with that server's keys, requires the gateway's audience, and gives every person it signs in the default role `agent-caller`. The configuration is in [Agent gateways](agent-gateways.md#contextforge).
+9. **ContextForge's own setup** (15:50). `up` set it up through ContextForge's own API, once, and nothing in it is for one person. The payroll service is registered in ContextForge with a token exchange at `payroll-as`, the payroll service's audience as the target, ContextForge's key as its client authentication, and `actor_token_source: client_credentials`. The realm is ContextForge's single sign-on provider: ContextForge trusts the tokens of `payroll-as`, checks them with that server's keys, requires the gateway's audience, and gives every person it signs in the default role `agent-caller`. The configuration is in [Downstream delegation actors](downstream-delegation-actors.md#contextforge).
 10. **The payroll assistant's application** (16:59). The one entry and one client ID that Alice signs in to and that the assistant asks for its tokens with. It names ContextForge's client in `oauthDownstreamDelegationActor` and in `appAllowedToDelegateTo`, and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`).
 
 ## Step 4: Alice Delegates Reading
@@ -172,7 +172,7 @@ In this tutorial the payroll service asks Iya-STS's AuthZEN endpoint before each
 ## Related
 
 * [Iya-STS and ContextForge, in two videos](contextforge-videos.md): both films, with their chapters
-* [Agent gateways](agent-gateways.md#contextforge): what ContextForge is configured with
+* [Downstream delegation actors](downstream-delegation-actors.md#contextforge): what ContextForge is configured with
 * [AuthZEN Authorization API 1.0](authzen.md)
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
 * [Agents](agents.md): registration, hosts and restriction holds

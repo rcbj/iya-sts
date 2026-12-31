@@ -301,7 +301,7 @@ published source.
 **Three MCP gateways are tested in front of tools with a realm of this service
 behind them**: agentgateway, ContextForge and ToolHive, each as its project
 ships it.
-[Agent gateways](agent-gateways.md#tested-gateways) has the configuration of
+[Downstream delegation actors](downstream-delegation-actors.md#tested-products) has the configuration of
 each and what each one cannot do.
 
 Recording an OAuth client on an agent revokes the access and refresh tokens the

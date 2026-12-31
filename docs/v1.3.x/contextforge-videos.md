@@ -4,14 +4,14 @@ title: "Iya-STS and ContextForge: an AI agent's delegation, in two videos"
 
 # Iya-STS and ContextForge: An AI Agent's Delegation, in Two Videos
 
-Two narrated videos of one run of Iya-STS in product mode with IBM [ContextForge](agent-gateways.md#contextforge) 1.1.3, configured and not changed. Alice works in payroll, and her payroll assistant is an AI agent that calls a payroll tool for her through ContextForge. ContextForge is one application of the realm, and it is also registered as an agent: in each token exchange it sends a token about itself as the actor token, so every party that acted is named in the token and in the audit trail. Each agent runs on an [agent host](agents.md#agent-hosts), and the host carries its application. Iya-STS issues every token, keeps Alice's delegation, decides every call, and keeps the record. [Agent identity](agent-identity.md) explains the model the videos follow.
+Two narrated videos of one run of Iya-STS in product mode with IBM [ContextForge](downstream-delegation-actors.md#contextforge) 1.1.3, configured and not changed. Alice works in payroll, and her payroll assistant is an AI agent that calls a payroll tool for her through ContextForge. ContextForge is one application of the realm, and it is also registered as an agent: in each token exchange it sends a token about itself as the actor token, so every party that acted is named in the token and in the audit trail. Each agent runs on an [agent host](agents.md#agent-hosts), and the host carries its application. Iya-STS issues every token, keeps Alice's delegation, decides every call, and keeps the record. [Agent identity](agent-identity.md) explains the model the videos follow.
 
 * TOC
 {:toc}
 
 ## Try It Yourself
 
-One command starts a live environment on your own machine, set up as the videos are, for you to use yourself. [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md) takes you through it step by step, with the hands-on video's timestamps beside each step. The command itself is in [Run the ContextForge tutorial yourself](agent-gateways.md#run-the-contextforge-tutorial-yourself).
+One command starts a live environment on your own machine, set up as the videos are, for you to use yourself. [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md) takes you through it step by step, with the hands-on video's timestamps beside each step. The command itself is in [Run the ContextForge tutorial yourself](downstream-delegation-actors.md#run-the-contextforge-tutorial-yourself).
 
 ## The Videos
 
@@ -71,7 +71,7 @@ The tools, and how the recording, the narration and the captions were put togeth
 ## Related
 
 * [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md): a live environment on your own machine, step by step
-* [Agent gateways](agent-gateways.md): what a gateway asks, and how ContextForge is configured
+* [Downstream delegation actors](downstream-delegation-actors.md): what a gateway asks, and how ContextForge is configured
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
 * [Agents](agents.md): registration, hosts and restriction holds

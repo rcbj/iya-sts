@@ -97,7 +97,7 @@ delegation the token was issued on: the same audiences, scopes, operations,
 holds, approvals and expiry, and the agent's host. Nothing wider is issued, and
 nobody delegates to the gateway. The token it gets carries the gateway in
 `act`, above the agent (see
-[Agent gateways](agent-gateways.md#what-every-gateway-needs-in-the-realm)).
+[Downstream delegation actors](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm)).
 
 That delegation may be one another agent handed on to this one: the token
 the gateway gets then names every agent in the chain, below the gateway, and
@@ -146,7 +146,7 @@ refresh.
 person's approval carries that one `agent_transaction` in
 `authorization_details`. Exchanged again, by the agent it was approved for or
 by a gateway
-[also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
+[also registered as an agent](downstream-delegation-actors.md#a-downstream-delegation-actor-also-registered-as-an-agent)
 directly below that agent, the issued token carries the same entry and the
 approved operation's scope. The exchange does not have to name the
 transaction. Only an `agent_transaction` entry is carried this way: no other

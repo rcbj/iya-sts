@@ -21,7 +21,7 @@ spends it, and any other response releases it. The tool never sees the
 assertion. A `tenant` claim is used only when that issuer's registration
 says the issuer has several tenants.
 
-[Agent gateways](agent-gateways.md#one-application-for-each-party)
+[Downstream delegation actors](downstream-delegation-actors.md#one-application-for-each-party)
 says why each party is one application: the assistant's sign-in and
 its agent's client, the gateway's audience, client and AuthZEN caller,
 and the payroll service. A gateway may also be registered as an

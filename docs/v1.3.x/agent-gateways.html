@@ -1,0 +1,31 @@
+---
+layout: null
+permalink: /v1.3.x/agent-gateways.html
+---
+{%- comment -%}
+  SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+  SPDX-License-Identifier: BUSL-1.1
+
+  This page was "Agent gateways" until 2026-12-31, when it became
+  "Downstream delegation actors" (downstream-delegation-actors.md): the
+  party an agent's delegation is presented through may be a product in
+  front of tools or another agent, not only a gateway. This page keeps
+  the old address answering, as docs/api/index.html does for /api/: a
+  canonical link, a meta refresh, and a script that keeps the #fragment,
+  since the new page keeps an anchor of each old heading's name.
+{%- endcomment -%}
+{%- assign target = "/v1.3.x/downstream-delegation-actors.html" | relative_url -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Downstream delegation actors</title>
+<link rel="canonical" href="{{ target }}">
+<meta http-equiv="refresh" content="0; url={{ target }}">
+<script>location.replace("{{ target }}" + location.search + location.hash);</script>
+</head>
+<body>
+<p>This page is now
+<a href="{{ target }}">Downstream delegation actors</a>.</p>
+</body>
+</html>

@@ -19,9 +19,9 @@ in the right-hand column explain each part in full.
 | [A recurring payment](#a-recurring-payment) | One approval for a series of runs, within limits | [A recurring activity](agent-approvals.md#a-recurring-activity) |
 | [Finding the tools it may use](#finding-the-tools-it-may-use) | Seeing a tool and calling it are two decisions | [Agent authorization](agent-authorization.md) |
 | [Handing part of the work on](#handing-part-of-the-work-on) | One agent passes a narrower part of its delegation to another | [One agent delegating to another](agent-delegation.md#one-agent-delegating-to-another) |
-| [Reaching an older system](#reaching-an-older-system) | A SAML 2.0 assertion or a Kerberos ticket that names the person and the agents | [A back end that takes no token](agent-gateways.md#a-back-end-that-takes-no-token) |
+| [Reaching an older system](#reaching-an-older-system) | A SAML 2.0 assertion or a Kerberos ticket that names the person and the agents | [A back end that takes no token](downstream-delegation-actors.md#a-back-end-that-takes-no-token) |
 | [An agent of another organization](#an-agent-of-another-organization) | An identity assertion from an outside issuer, and a delegation here | [A person from an outside identity provider](agent-tokens.md#a-person-from-an-outside-identity-provider) |
-| [Retrieval from a document store](#retrieval-from-a-document-store) | The store sees the person, and the model sees no token | [Agent gateways](agent-gateways.md) |
+| [Retrieval from a document store](#retrieval-from-a-document-store) | The store sees the person, and the model sees no token | [Downstream delegation actors](downstream-delegation-actors.md) |
 | [An agent with nobody present](#an-agent-with-nobody-present) | A scheduled agent acts for its sponsor on its own credential | [An agent that runs with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present) |
 | [Withdrawn while it works](#withdrawn-while-it-works) | Six ways to stop an agent, each taking effect at its next call | [What stops an agent](agent-identity.md#what-stops-an-agent) |
 | [Proving its workload](#proving-its-workload) | A SPIFFE JWT-SVID required for operations that change something | [Credentials and workload bindings](agents.md#credentials-and-workload-bindings) |
@@ -36,7 +36,7 @@ agent's delegation. A scope that names an operation is that operation:
 `payroll.read` reads payroll, and `payroll.pay` pays.
 
 What every gateway needs in the realm is the same in every section, and is in
-[What every gateway needs in the realm](agent-gateways.md#what-every-gateway-needs-in-the-realm).
+[What every gateway needs in the realm](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm).
 
 ## An agent that only reads
 
@@ -197,7 +197,7 @@ tool servers with twenty tools each, and Iya-STS.
 **What it needs.** A gateway that asks before it lists tools and before it
 calls one ([Asking for a decision](agent-authorization.md#asking-for-a-decision)).
 A gateway that asks by
-[external authorization](agent-gateways.md#a-gateway-that-asks-by-external-authorization)
+[external authorization](downstream-delegation-actors.md#a-gateway-that-asks-by-external-authorization)
 permits or refuses a listing as a whole.
 
 ## Handing part of the work on
@@ -240,7 +240,7 @@ tool server and Iya-STS.
 **What it needs.** `agents.personDelegationDepth`, the most agents in a row a
 person may allow in the portal. It is 2 by default, enough for one hand-off.
 A gateway adds no agent to the chain
-([An agent that hands on part of its task](agent-gateways.md#an-agent-that-hands-on-part-of-its-task)).
+([An agent that hands on part of its task](downstream-delegation-actors.md#an-agent-that-hands-on-part-of-its-task)).
 
 ## Reaching an older system
 
@@ -277,7 +277,7 @@ agent**, with a delegation passed on from the assistant's.
 **What it needs.** Each system as an application with a `wstrustAppliesTo`,
 or as a Kerberos service of the realm, and `oauth2.tokenExchangeKerberosOutput`
 or `wstrust.issueKerberos` on
-([A back end that takes no token](agent-gateways.md#a-back-end-that-takes-no-token)).
+([A back end that takes no token](downstream-delegation-actors.md#a-back-end-that-takes-no-token)).
 
 ## An agent of another organization
 
@@ -322,7 +322,7 @@ server and Iya-STS.
 
 **What it needs.** A gateway that takes a token of the realm's, and checks the
 key or has Iya-STS check it
-([An agent of another organization](agent-gateways.md#an-agent-of-another-organization)).
+([An agent of another organization](downstream-delegation-actors.md#an-agent-of-another-organization)).
 
 ## Retrieval from a document store
 
@@ -351,7 +351,7 @@ that is an MCP tool server, the model provider and Iya-STS.
 - The next read after she revokes it, while the assistant is working.
 
 **What it needs.** A store that reads the subject of the token it receives,
-and asks for a decision at each call ([Agent gateways](agent-gateways.md)).
+and asks for a decision at each call ([Downstream delegation actors](downstream-delegation-actors.md)).
 
 ## An agent with nobody present
 
@@ -472,7 +472,7 @@ its template with `evidenceClasses` set. It is `none` at first
 ## Related
 
 - [Agent identity](agent-identity.md): how the parts work together.
-- [Agent gateways](agent-gateways.md): the tested gateways and what each needs.
+- [Downstream delegation actors](downstream-delegation-actors.md): the tested gateways and what each needs.
 - [Video: agentgateway, end to end](agentgateway-tutorial-video.md) and
   [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md);
   [Videos: ContextForge registered as an agent](contextforge-videos.md) and

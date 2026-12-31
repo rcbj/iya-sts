@@ -306,7 +306,7 @@ What follows from it at the doors:
   counts.
 - A delegation that lists no operations gives no token.
 - A person's approval of a transaction for an agent also counts for a
-  gateway [registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
+  gateway [registered as an agent](downstream-delegation-actors.md#a-downstream-delegation-actor-also-registered-as-an-agent)
   directly below it, while `agents.approvalCarriesToDownstreamActor` is on, which it
   is by default. The gateway's agent has to be on a delegation passed on by
   that agent, its client named in `oauthDownstreamDelegationActor` on that agent's

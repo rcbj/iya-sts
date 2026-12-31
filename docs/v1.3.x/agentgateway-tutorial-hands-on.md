@@ -4,7 +4,7 @@ title: "Try the agentgateway tutorial yourself, step by step"
 
 # Try the agentgateway Tutorial Yourself, Step by Step
 
-[The agentgateway tutorial videos](agentgateway-tutorial-video.md) show one run: Alice delegates to her payroll assistant, an AI agent, and [agentgateway](agent-gateways.md) asks Iya-STS before every call the assistant makes. This page takes you through the same story on your own machine.
+[The agentgateway tutorial videos](agentgateway-tutorial-video.md) show one run: Alice delegates to her payroll assistant, an AI agent, and [agentgateway](downstream-delegation-actors.md) asks Iya-STS before every call the assistant makes. This page takes you through the same story on your own machine.
 
 **It is a live environment, not a recording.** One command starts Iya-STS, agentgateway, the payroll service and the assistant's model, and does the administrator's setup from the video. Then it waits for you. Everything after that you do yourself, in your browser, as Alice, Dana and the administrator. Every call goes through agentgateway and is decided by Iya-STS as it happens, so other values on the forms give other outcomes, and you can try anything else the realm allows. The steps below follow the video, with its timestamps beside each step to compare against.
 
@@ -21,7 +21,7 @@ You need:
 * Docker, with Compose;
 * one browser with two profiles, or one window and one private window. The realm keeps one sign-in per browser, so Alice uses one and Dana the other.
 
-The ports are 8081 for Iya-STS, 9900 for the assistant's page, 9700 for the companion, 8025 for Mailpit, and 3000 and 3001 for agentgateway. If one is taken, set `DEMO_PORT`, `DEMO_ASSISTANT_PORT`, `DEMO_COMPANION_PORT`, `DEMO_MAILPIT_PORT`, `DEMO_GATEWAY_PORT` or `DEMO_GATEWAY_AGENTS_PORT`. [Run the example yourself](agent-gateways.md#run-the-example-yourself) lists the rest of the settings.
+The ports are 8081 for Iya-STS, 9900 for the assistant's page, 9700 for the companion, 8025 for Mailpit, and 3000 and 3001 for agentgateway. If one is taken, set `DEMO_PORT`, `DEMO_ASSISTANT_PORT`, `DEMO_COMPANION_PORT`, `DEMO_MAILPIT_PORT`, `DEMO_GATEWAY_PORT` or `DEMO_GATEWAY_AGENTS_PORT`. [Run the example yourself](downstream-delegation-actors.md#run-the-example-yourself) lists the rest of the settings.
 
 ## Step 1: Start It
 
@@ -133,7 +133,7 @@ tests/agent-gateways/agentgateway-demo.sh down
 ## Related
 
 * [The agentgateway tutorial videos](agentgateway-tutorial-video.md)
-* [Agent gateways](agent-gateways.md): what a gateway asks, and how it is configured
+* [Downstream delegation actors](downstream-delegation-actors.md): what a gateway asks, and how it is configured
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
 * [Agents](agents.md): registration, hosts and restriction holds
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS
