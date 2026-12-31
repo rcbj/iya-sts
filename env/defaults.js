@@ -2125,24 +2125,24 @@ var config = {
 
   // --- Agents ----------------------------------------------------------
   agents: {
-    requireAttestation: false,       // Require a current attestWorkload digest
-    unassessedRisk: "LOW",           // Risk of an agent nobody assessed
-    operationClasses: "",            // Classes of operations
-    neverOperations: "",             // Operations no agent may do
-    neverResources: "",              // Resources no agent may use
-    reviewIntervalDays: 0,           // Review agents every (days)
-    accountablePerson: "",           // Person who answers for the agents
-    registrationSponsor: "",         // Person who answers for agents that register themselves
-    registrationsWaiting: 20,        // Most registered agents that wait
-    auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
-    decisionRetentionDays: 30,       // Keep decisions about agents (days)
-    decisionsKept: 10000,            // Most decisions about agents kept
-    personDelegationDepth: 2,        // Most agents in a row a person may allow
-    approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
-    approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
-    approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)
-    approvalCarriesToDownstreamActor: true,  // An approval carries over to the gateway's agent
-    transactionTokenLifetimeS: 300   // Transaction Token lifetime (seconds)
+    requireAttestation: false,              // Require a current attestWorkload digest
+    unassessedRisk: "LOW",                  // Risk of an agent nobody assessed
+    operationClasses: "",                   // Classes of operations
+    neverOperations: "",                    // Operations no agent may do
+    neverResources: "",                     // Resources no agent may use
+    reviewIntervalDays: 0,                  // Review agents every (days)
+    accountablePerson: "",                  // Person who answers for the agents
+    registrationSponsor: "",                // Person who answers for agents that register themselves
+    registrationsWaiting: 20,               // Most registered agents that wait
+    auditTrailExport: false,                // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
+    decisionRetentionDays: 30,              // Keep decisions about agents (days)
+    decisionsKept: 10000,                   // Most decisions about agents kept
+    personDelegationDepth: 2,               // Most agents in a row a person may allow
+    approvalLifetimeS: 3600,                // Approval request lifetime (seconds)
+    approvalAuthenticationAgeS: 300,        // Oldest sign-in that may approve (seconds)
+    approvedTokenLifetimeS: 300,            // Approved transaction token lifetime (seconds)
+    approvalCarriesToDownstreamActor: true, // An approval carries over to the downstream delegation actor
+    transactionTokenLifetimeS: 300          // Transaction Token lifetime (seconds)
   },
 
   // --- Listener: Main port ---------------------------------------------

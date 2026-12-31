@@ -15340,8 +15340,8 @@
     "text": "Flest agenter i rad som en person får tillåta"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första inräknad. En gateway som agenten anropar genom är en applikation, inte en agent, och räknas inte. En agent som vänder sig till en annan agent behöver 2. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
+    "en": "df062ed009799c10",
+    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första inräknad. En nedströms delegeringsaktör som är registrerad som en applikation, inte som en agent, räknas inte. En agent som vänder sig till en annan agent behöver 2. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15368,12 +15368,12 @@
     "text": "Den längsta tid en åtkomsttoken som utfärdas för en godkänd transaktion lever. Ingen uppdateringstoken utfärdas tillsammans med den."
   },
   "agents.approvalCarriesToDownstreamActor|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Ett godkännande gäller också för gatewayens agent"
+    "en": "4fdfcd7437f60e4a",
+    "text": "Ett godkännande gäller också för den nedströms delegeringsaktören"
   },
   "agents.approvalCarriesToDownstreamActor|description": {
-    "en": "2a7e85c735173542",
-    "text": "På, standardvärdet: en persons godkännande av en transaktion för en agent gäller också för en gateway som är registrerad som agent direkt under den, när agentens program anger den gatewayen i oauthDownstreamDelegationActor, anropet gäller samma transaktion och målgrupp, och personen som godkände är den som delegeringen börjar med. Godkännandet förbrukas fortfarande en gång, av den av de två som använder det, och ett spärr eller en avstängning någonstans i kedjan nekar fortfarande. Av: gatewayens agent behöver ett eget godkännande."
+    "en": "266a05f6af5ab87a",
+    "text": "På, standardvärdet: en persons godkännande av en transaktion för en agent gäller också för en nedströms delegeringsaktör som är registrerad som agent direkt under den (en annan agent, eller en produkt registrerad som agent), när agentens program anger den aktören i oauthDownstreamDelegationActor, anropet gäller samma transaktion och målgrupp, och personen som godkände är den som delegeringen börjar med. Godkännandet förbrukas fortfarande en gång, av den av de två som använder det, och en spärr eller en avstängning någonstans i kedjan nekar fortfarande. Av: den nedströms delegeringsaktören behöver ett eget godkännande."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

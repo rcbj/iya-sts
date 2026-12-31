@@ -124,11 +124,11 @@
     "text": "Le d= d’une DKIM-Signature (RFC 6376) que ce service appose sur chaque message qu’il envoie par le transport SMTP. Vide (la valeur par défaut) ne signe rien — ce qui est correct lorsque le relais signe, comme le font SES, Azure et Google Workspace. La signature est produite par common/crypto.js, jamais par la bibliothèque de courriel."
   },
   "agents.approvalCarriesToDownstreamActor|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Une approbation vaut aussi pour l'agent de la passerelle"
+    "en": "4fdfcd7437f60e4a",
+    "text": "Une approbation vaut aussi pour l'acteur de délégation en aval"
   },
   "agents.approvalCarriesToDownstreamActor|description": {
-    "en": "2a7e85c735173542",
-    "text": "Activé, par défaut : l'approbation par une personne d'une transaction pour un agent vaut aussi pour une passerelle enregistrée comme agent directement sous lui, lorsque l'application de l'agent nomme cette passerelle dans oauthDownstreamDelegationActor, que l'appel porte sur la même transaction et le même public, et que la personne qui a approuvé est celle par qui la délégation commence. L'approbation n'est toujours utilisée qu'une fois, par celui des deux qui s'en sert, et une suspension ou une retenue n'importe où dans la chaîne refuse toujours. Désactivé, l'agent de la passerelle a besoin de sa propre approbation."
+    "en": "266a05f6af5ab87a",
+    "text": "Activé, par défaut : l'approbation par une personne d'une transaction pour un agent vaut aussi pour un acteur de délégation en aval enregistré comme agent directement sous lui (un autre agent, ou un produit enregistré comme agent), lorsque l'application de l'agent nomme cet acteur dans oauthDownstreamDelegationActor, que l'appel porte sur la même transaction et le même public, et que la personne qui a approuvé est celle par qui la délégation commence. L'approbation n'est toujours utilisée qu'une fois, par celui des deux qui s'en sert, et une suspension ou une retenue n'importe où dans la chaîne refuse toujours. Désactivé, l'acteur de délégation en aval a besoin de sa propre approbation."
   }
 }

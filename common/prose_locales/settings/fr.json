@@ -15340,8 +15340,8 @@
     "text": "Nombre maximal d’agents à la suite qu’une personne peut autoriser"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Profondeur maximale d’une délégation qu’une personne peut accorder dans le portail utilisateur : combien d’agents peuvent agir l’un après l’autre sur sa base, y compris le premier. Une passerelle par laquelle l’agent passe pour ses appels est une application, pas un agent, et ne compte pas. Un agent qui sollicite un autre agent a besoin de 2. La politique de contrôle d’accès refuse une délégation plus profonde, qu’un administrateur peut toujours accorder. Une modification ne change pas une délégation accordée auparavant."
+    "en": "df062ed009799c10",
+    "text": "Profondeur maximale d’une délégation qu’une personne peut accorder dans le portail utilisateur : combien d’agents peuvent agir l’un après l’autre sur sa base, y compris le premier. Un acteur de délégation en aval enregistré comme application, et non comme agent, ne compte pas. Un agent qui sollicite un autre agent a besoin de 2. La politique de contrôle d’accès refuse une délégation plus profonde, qu’un administrateur peut toujours accorder. Une modification ne change pas une délégation accordée auparavant."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15368,12 +15368,12 @@
     "text": "Durée de vie maximale d’un jeton d’accès émis pour une transaction approuvée. Aucun jeton de rafraîchissement ne l’accompagne."
   },
   "agents.approvalCarriesToDownstreamActor|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Une approbation vaut aussi pour l'agent de la passerelle"
+    "en": "4fdfcd7437f60e4a",
+    "text": "Une approbation vaut aussi pour l'acteur de délégation en aval"
   },
   "agents.approvalCarriesToDownstreamActor|description": {
-    "en": "2a7e85c735173542",
-    "text": "Activé, par défaut : l'approbation par une personne d'une transaction pour un agent vaut aussi pour une passerelle enregistrée comme agent directement sous lui, lorsque l'application de l'agent nomme cette passerelle dans oauthDownstreamDelegationActor, que l'appel porte sur la même transaction et la même audience, et que la personne qui a approuvé est celle par qui la délégation commence. L'approbation n'est toujours consommée qu'une fois, par celui des deux qui l'utilise, et une suspension ou une mise en attente n'importe où dans la chaîne refuse toujours. Désactivé, l'agent de la passerelle a besoin de sa propre approbation."
+    "en": "266a05f6af5ab87a",
+    "text": "Activé, par défaut : l'approbation par une personne d'une transaction pour un agent vaut aussi pour un acteur de délégation en aval enregistré comme agent directement sous lui (un autre agent, ou un produit enregistré comme agent), lorsque l'application de l'agent nomme cet acteur dans oauthDownstreamDelegationActor, que l'appel porte sur la même transaction et la même audience, et que la personne qui a approuvé est celle par qui la délégation commence. L'approbation n'est toujours consommée qu'une fois, par celui des deux qui l'utilise, et une suspension ou une mise en attente n'importe où dans la chaîne refuse toujours. Désactivé, l'acteur de délégation en aval a besoin de sa propre approbation."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
