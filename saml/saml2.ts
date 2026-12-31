@@ -113,6 +113,8 @@ interface BuildOptions {
   // attributes, when the audience is not its identifier (a WS-Trust
   // AppliesTo).
   application?: string;
+  // Said in an attribute: assertion_subject.ts.
+  unverifiedSubject?: boolean;
   [member: string]: unknown;
 }
 
@@ -504,10 +506,11 @@ class Saml2Assertions {
     // the one it read for this request (`common/issuer_names.ts`).
     const issuer = opts.issuer || IssuerNames.issuer();
     const attributes: AttributeRow[] =
-      (opts.attributes && opts.attributes.length) ? opts.attributes : [
+      ((opts.attributes && opts.attributes.length) ? opts.attributes : [
         { name: 'name', value: subject },
         { name: 'issuedBy', value: issuer }
-      ];
+      ]).concat(opts.unverifiedSubject
+        ? [{ name: AssertionSubject.UNVERIFIED, value: 'true' }] : []);
     // Whatever the admin console was told to add, APPENDED to the above rather
     // than replacing it — and appended in both branches, so a WS-Federation
     // sign-in (which passes its own claim list) and a WS-Trust Issue (which

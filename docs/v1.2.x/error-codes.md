@@ -2858,6 +2858,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 | `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
 | `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
+| `STS-OAUTH-1139` | A token exchange asked for a Kerberos token from a subject_token that was not verified, or that was itself issued from one. A ticket cannot say so, and this service accepts one for its own service principal as a sign-in, so none is issued. | invalid_request (RFC 8693 section 2.2.2) |
 
 ## STS-SAML
 
@@ -3094,6 +3095,7 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0092` | A WS-Trust ValidateTarget holds something that is neither a SAML assertion, a JWT nor a Kerberos token (text, or a BinarySecurityToken of another value type), or holds more than one token, so nothing was verified, in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
 | `STS-WSTRUST-0093` | A SAML assertion in a WS-Trust ValidateTarget does not verify with any generation of this realm's XML signing key, is unsigned, is outside its Conditions (oauth2.clockSkewS), or names nobody, in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
 | `STS-WSTRUST-0094` | A SAML assertion in a WS-Trust ValidateTarget verifies, but its Issuer is not this realm's one name at the request's base (#523). | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
+| `STS-WSTRUST-0095` | A WS-Trust request asked for a Kerberos token about somebody no verified token or credential names. A ticket cannot say so, and this service accepts one for its own service principal as a sign-in, so none is issued. Development mode only: product issues no token about such a subject. | wst:InvalidRequest, WS-Trust 1.4 section 11 |
 
 ## STS-WSFED
 
@@ -3395,6 +3397,7 @@ Raised from: federation/.
 | `STS-FED-0274` | A plain OAuth 2.0 partner's JWT access token arrived at a relationship with no fedAccessTokenAudience, so RFC 9068 section 4 step 4 has nothing to hold its aud to (#2980). readinessOf() names the field once fedJwks or fedJwksUri is set; this is the sign-in that began before it was cleared. | HTTP 401 page |
 | `STS-FED-0275` | An address a relationship would send a person's browser to (fedSsoUrl, fedSloUrl, or one a partner's document names) is not an absolute http or https URL. It is not written, and not followed. | refused; HTTP 502 at a sign-in |
 | `STS-FED-0276` | A partner's answer at an assertion consumer service, or its SAML sign-out message, was refused because the request did not arrive under one of this service's own names: its Host (or a trusted proxy's X-Forwarded-Host) is not a bare host[:port], or, in product with no public base URL pinned, its host is not one of tls.hostnames or tls.ips. A SAML or WS-Federation response to a relationship with a fedLocalEntityId is checked against that instead; a sign-out message and an OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse or AT Protocol answer are not. | HTTP 401 page at an assertion consumer service; HTTP 403 at the single logout service |
+| `STS-FED-0301` | A federation partner's SAML assertion says that the partner did not verify its subject (the sts_unverified_subject attribute, which a realm of this service in development mode puts in a token its WS-Trust endpoint issues about such a subject), so it signs nobody in. | HTTP 401 |
 
 ## STS-OIDFED
 

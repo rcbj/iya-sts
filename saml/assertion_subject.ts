@@ -18,6 +18,14 @@
 // somebody who does not hold the subject already, and an ID stays opaque.
 //
 // An assertion about nobody the directory held has none, and says nothing.
+//
+// AND THAT ITS SUBJECT WAS NEVER VERIFIED, SAID IN AN ATTRIBUTE. In
+// development the token service issues a token about whoever a token it did
+// not verify names. The JWT it issues says so in `sts_unverified_subject`,
+// and an assertion says the same in an attribute of that name, signed with
+// the rest. A relying party that does not know the attribute ignores it, as
+// it ignores the `delegates` one; every reader of an assertion in this
+// service asks `unverified()` and signs nobody in on one that has it.
 
 import helpers = require('../common/helpers');
 import stsCrypto = require('../common/crypto');
@@ -30,6 +38,30 @@ const STAMPED = /^(_[0-9a-f]{32})\.p([0-9a-f]{32})/;
  * The subject an assertion was issued about, as a digest in its ID.
  */
 class AssertionSubject {
+  /** The attribute that says an assertion's subject was not verified. */
+  static readonly UNVERIFIED = 'sts_unverified_subject';
+  /** Its AttributeNamespace in a SAML 1.1 assertion. */
+  static readonly UNVERIFIED_NAMESPACE = 'urn:iya:sts:subject';
+
+  /**
+   * Whether an assertion says that its subject was not verified.
+   *
+   * @param assertion - the assertion element, whose signature verified
+   * @returns true where it carries the attribute, whatever its value
+   */
+  static unverified(assertion: any): boolean {
+    log.debug("Entering AssertionSubject.unverified().");
+    const all = assertion && assertion.getElementsByTagNameNS
+      ? assertion.getElementsByTagNameNS('*', 'Attribute') : [];
+    let out = false;
+    for (let i = 0; i < all.length; i += 1) {
+      out = out || (all[i].getAttribute('Name') ||
+        all[i].getAttribute('AttributeName')) === AssertionSubject.UNVERIFIED;
+    }
+    log.debug("Leaving AssertionSubject.unverified(). " + out);
+    return out;
+  }
+
   private static digestOf(id: string, sub: string): string {
     log.debug("Entering AssertionSubject.digestOf().");
     log.debug("Leaving AssertionSubject.digestOf().");

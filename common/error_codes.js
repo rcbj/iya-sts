@@ -13977,6 +13977,12 @@ const CODES = [
       'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
       'it was not redeemed.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint' },
+  { code: 'STS-OAUTH-1139',
+    summary: 'A token exchange asked for a Kerberos token from a ' +
+      'subject_token that was not verified, or that was itself issued from ' +
+      'one. A ticket cannot say so, and this service accepts one for its own ' +
+      'service principal as a sign-in, so none is issued.',
+    spec: 'invalid_request (RFC 8693 section 2.2.2)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -15254,6 +15260,13 @@ const CODES = [
       'its Issuer is not this realm\'s one name at the request\'s base ' +
       '(#523).',
     spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0095',
+    summary: 'A WS-Trust request asked for a Kerberos token about somebody ' +
+      'no verified token or credential names. A ticket cannot say so, and ' +
+      'this service accepts one for its own service principal as a sign-in, ' +
+      'so none is issued. Development mode only: product issues no token ' +
+      'about such a subject.',
+    spec: 'wst:InvalidRequest, WS-Trust 1.4 section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -16698,6 +16711,12 @@ const CODES = [
       'OpenID 2.0, Discourse or AT Protocol answer are not.',
     spec: 'HTTP 401 page at an assertion consumer service; HTTP 403 at ' +
       'the single logout service' },
+  { code: 'STS-FED-0301',
+    summary: 'A federation partner\'s SAML assertion says that the partner ' +
+      'did not verify its subject (the sts_unverified_subject attribute, ' +
+      'which a realm of this service in development mode puts in a token its ' +
+      'WS-Trust endpoint issues about such a subject), so it signs nobody in.',
+    spec: 'HTTP 401' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +

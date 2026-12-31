@@ -10064,7 +10064,7 @@ class OAuth2Server {
    * Issues the Kerberos token a token exchange asked for.
    *
    * @param c - `{ req, body, client, subject, subjectKerberos, act,
-   *   audiences, decision, base }`
+   *   unverifiedSubject, audiences, decision, base }`
    * @returns `{ token, response }`, or `{ error, code, description }`
    */
   async kerberosExchangeToken(c: Json): Promise<Json> {
@@ -10080,6 +10080,15 @@ class OAuth2Server {
                description: 'A Kerberos token is answered with its session ' +
                             'key, which is sent only over TLS; this request ' +
                             'arrived without it.' };
+    }
+    // A ticket has nowhere to say that its subject was not verified, and
+    // this service accepts one for its own SPN as that person's sign-in.
+    if (c.unverifiedSubject) {
+      log.debug("Leaving OAuth2Server.kerberosExchangeToken(). Not a " +
+                "verified subject.");
+      return { error: 'invalid_request', code: 'STS-OAUTH-1139',
+               description: 'A Kerberos token is issued only from a ' +
+                            'subject_token that was verified.' };
     }
     const audiences = (c.audiences || []).map(String);
     if (audiences.length !== 1) {
@@ -19963,6 +19972,9 @@ class OAuth2Server {
         audience: self.audienceClaim(requestedResources),
         resources: requestedResources,
         assertionClaims: carried,
+        // Its issuer says that it did not verify the subject.
+        unverified_subject: (checked.claims || {}).sts_unverified_subject ===
+          true || undefined,
         authorization_details: grantIdentifiers(requestedDetails, subject),
         grant: assertionGrant.GRANT_TYPE
       });
@@ -20177,6 +20189,8 @@ class OAuth2Server {
         audience: self.audienceClaim(requestedResources),
         resources: requestedResources,
         assertionClaims: carried,
+        unverified_subject:
+          !!(checked.attributes || {}).sts_unverified_subject || undefined,
         authorization_details: grantIdentifiers(requestedDetails, subject),
         grant: samlAssertionGrant.GRANT_TYPE
       });
@@ -21276,9 +21290,9 @@ class OAuth2Server {
         !subjectKerberos && !behind.person && self.exchangeAboutNobody(subject);
       // Whether the subject is from a token nobody verified: this one, or the
       // one that a token of this realm's own was issued from.
-      const unverifiedSubject = !subjectVerified ||
-        (!subjectAssertion && !subjectKerberos &&
-         subject.sts_unverified_subject === true);
+      const unverifiedSubject = !subjectVerified || (subjectAssertion
+        ? !!subjectAssertion.unverified
+        : !subjectKerberos && subject.sts_unverified_subject === true);
       if (!subjectAssertion && !subjectKerberos) {
         stats.recordAuthentication({
           presented: subject.username || subject.sub || 'urn:sts:exchanged',
@@ -21734,6 +21748,7 @@ class OAuth2Server {
         const minted = await self.kerberosExchangeToken({
           req: req, body: body, client: client, subject: subject,
           subjectKerberos: subjectKerberos, act: act,
+          unverifiedSubject: unverifiedSubject,
           audiences: issuedAudiences, decision: decision, base: base });
         if (minted.error) {
           errorCodes.mark(res, minted.code);
