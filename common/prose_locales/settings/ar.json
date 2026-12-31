@@ -5848,8 +5848,8 @@
     "text": "قبول Client ID Metadata Document من أي ناشر"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "95c0ce016dbfd0cb",
-    "text": "عند الإيقاف، وهو الافتراضي، لا يُقبل إلا مستند يذكره oauth2.clientIdMetadataAllowed. وعند التشغيل يُقبل أيضًا مستند على أي عنوان https عام آخر، وهو ما يحتاجه عميل Model Context Protocol لم يسجله أحد. لا يجوز لهذا العميل استخدام سوى تدفق رمز التفويض، ويُسأل الشخص في كل مرة، مع تحذير بأن أحدًا لم يتحقق منه، مهما كانت قيمة oauth2.consentRequired. ما دام هذا قيد التشغيل، لا تأثير لـ oauth2.clientIdMetadataInternalAddresses."
+    "en": "b7c563145efa54ed",
+    "text": "عند الإيقاف، وهو الافتراضي، لا يُقبل إلا مستند يذكره oauth2.clientIdMetadataAllowed. وعند التشغيل يُقبل أيضًا مستند على أي عنوان https عام آخر، وهو ما يحتاجه عميل Model Context Protocol لم يسجله أحد. لا يجوز لهذا العميل استخدام سوى تدفق رمز التفويض، ويُسأل الشخص في كل مرة، مع تحذير بأن أحدًا لم يتحقق منه، مهما كانت قيمة oauth2.consentRequired. عناوين redirect_uris الخاصة به مأخوذة من مستنده هو، لذلك ما لم يُجب الشخص عن ذلك السؤال لهذا الطلب، يُعرض أي خطأ يصادفه الطلب على صفحة هذه الخدمة ولا يُرسل إليها أبدًا، في كل الأوضاع. ما دام هذا قيد التشغيل، لا تأثير لـ oauth2.clientIdMetadataInternalAddresses."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",

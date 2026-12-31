@@ -118,7 +118,10 @@ An MCP client tries these in order:
 **A client that nobody listed is held to less.** It can use the authorization
 code flow and its refresh token, and no other grant. A person is asked every
 time, even where consent is off for the realm, and even when the client names no
-scope. The page says that nobody has checked the client. Its document has to be
+scope. The page says that nobody has checked the client. Until the person has
+answered that page, an error is shown on this service's own error page and is
+never sent to the client's redirect URI, because that address comes from the
+client's own document. This holds in every mode. Its document has to be
 at a public address. To give one of these clients more, add its address to
 `oauth2.clientIdMetadataAllowed`.
 

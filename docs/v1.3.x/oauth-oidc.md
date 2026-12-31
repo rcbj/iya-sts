@@ -2385,6 +2385,12 @@ less:
   endpoints refuse it (`STS-OAUTH-1136`).
 * A person is asked every time, even where `oauth2.consentRequired` is off, and
   even when the client names no scope.
+* Its `redirect_uris` come from its own document, so they are not trusted. Until
+  the person has answered the consent page for a request, any error that request
+  meets (`prompt=none` with nobody signed in, a bad parameter, a sign-in that
+  was cancelled) is shown on this service's error page and is not sent to the
+  client. This holds in every mode. After the person answers, the answer goes to
+  the client, and a Deny is sent as `access_denied`.
 * Its document is at a public address, whatever
   `oauth2.clientIdMetadataInternalAddresses` says, and its URL has no query.
 * These clients can fill three quarters of `oauth2.clientIdMetadataMaxClients`, so
@@ -2953,7 +2959,7 @@ on [OAuth security](oauth-security.md#configuration).
 |---|---|---|---|---|
 | `oauth2.clientIdMetadataDocuments` | `STS_OAUTH2_CLIENT_ID_METADATA_DOCUMENTS` | `false` | yes | Whether a client_id may be the https URL of a document that describes the client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Off, the default, such a client_id is treated like any other. On, only the URLs that oauth2.clientIdMetadataAllowed names are accepted, unless oauth2.clientIdMetadataAnyPublisher is on, and the authorization server metadata says client_id_metadata_document_supported. |
 | `oauth2.clientIdMetadataAllowed` | `STS_OAUTH2_CLIENT_ID_METADATA_ALLOWED` | *(empty)* | yes | Which documents this realm accepts, comma-separated: an exact client_id URL (https://apps.example.com/client.json) or an origin (https://apps.example.com), which accepts every document it serves. Compared as written. Empty, the default, accepts none. Taking an entry off the list refuses its clients at once. |
-| `oauth2.clientIdMetadataAnyPublisher` | `STS_OAUTH2_CLIENT_ID_METADATA_ANY_PUBLISHER` | `false` | yes | Off, the default, only a document that oauth2.clientIdMetadataAllowed names is accepted. On, so is one at any other public https address, which is what a Model Context Protocol client nobody registered needs. Such a client may use the authorization code flow only, and a person is asked every time, with a warning that nobody has checked it, whatever oauth2.consentRequired says. While this is on, oauth2.clientIdMetadataInternalAddresses has no effect. |
+| `oauth2.clientIdMetadataAnyPublisher` | `STS_OAUTH2_CLIENT_ID_METADATA_ANY_PUBLISHER` | `false` | yes | Off, the default, only a document that oauth2.clientIdMetadataAllowed names is accepted. On, so is one at any other public https address, which is what a Model Context Protocol client nobody registered needs. Such a client may use the authorization code flow only, and a person is asked every time, with a warning that nobody has checked it, whatever oauth2.consentRequired says. Its redirect_uris are its own document's, so until the person has answered that question for the request, any error the request meets is shown on this service's page and never sent to them, in every mode. While this is on, oauth2.clientIdMetadataInternalAddresses has no effect. |
 | `oauth2.clientIdMetadataMinCacheS` | `STS_OAUTH2_CLIENT_ID_METADATA_MIN_CACHE_S` | `300` | yes | The least time a fetched document is used before it is fetched again, whatever its Cache-Control says, and the time used when it says nothing. An error or an invalid document is never kept. |
 | `oauth2.clientIdMetadataMaxCacheS` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_CACHE_S` | `3600` | yes | The greatest time a fetched document is used before it is fetched again, whatever its Cache-Control says. It is also how long a key or a redirect URI the client has removed may go on being accepted. Below oauth2.clientIdMetadataMinCacheS, this one is used. |
 | `oauth2.clientIdMetadataMaxBytes` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_BYTES` | `5120` | yes | A larger document is refused. The draft recommends 5 KB. A client with post-quantum keys publishes them at a jwks_uri, or needs this raised. |

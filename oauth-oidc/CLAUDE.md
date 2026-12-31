@@ -7656,6 +7656,14 @@ identity provider and no more: no MCP message is read or sent here.
   asked whatever `oauth2.consentRequired` says, it fills three quarters of the
   client cap at most, and `oauth2.clientIdMetadataInternalAddresses` does not
   reach it. Putting its address on the list makes it an ordinary one.
+* **An unlisted client's errors are shown here until the person answers the
+  consent page of the request** (`untrustedErrorPage()`, asked from `fail()`
+  and from `redirectBack()`), in every mode and before RFC 9700's own rule:
+  its redirect URIs are its document's, and nobody here vouched for them.
+  `res.locals.stsRedirectTrust.answered` is set by an Allow spent on the pass,
+  or by a Deny the consent screen recorded under
+  `CONSENT_REFUSED_PREFIX` and the scopes' digest and the endpoint spent; a
+  `consent_error` on a URL is not one. A listed client is not affected.
 * **A request that names no scope is asked about** for a client that describes
   itself: a consent that skipped it would be the way round the page.
 * **`resource` is compared as an address, once**

@@ -12392,7 +12392,11 @@ const SETTINGS = [
                  'Such a client may use the authorization code flow only, ' +
                  'and a person is asked every time, with a warning that ' +
                  'nobody has checked it, whatever oauth2.consentRequired ' +
-                 'says. While this is on, ' +
+                 'says. Its redirect_uris are its own document\'s, so ' +
+                 'until the person has answered that question for the ' +
+                 'request, any error the request meets is shown on this ' +
+                 'service\'s page and never sent to them, in every mode. ' +
+                 'While this is on, ' +
                  'oauth2.clientIdMetadataInternalAddresses has no effect.' },
   { key: 'oauth2.clientIdMetadataMinCacheS', group: 'OAuth 2.0 / OIDC',
     label: 'Least Client ID Metadata Document cache (s)',

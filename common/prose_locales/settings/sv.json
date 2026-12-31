@@ -5848,8 +5848,8 @@
     "text": "Godta ett Client ID Metadata Document från vilken utgivare som helst"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "95c0ce016dbfd0cb",
-    "text": "Av, som är standard: bara ett dokument som oauth2.clientIdMetadataAllowed namnger godtas. På: även ett på vilken annan publik https-adress som helst, vilket är vad en Model Context Protocol-klient som ingen har registrerat behöver. En sådan klient får bara använda flödet med auktoriseringskod, och en person tillfrågas varje gång, med en varning om att ingen har kontrollerat den, oavsett vad oauth2.consentRequired säger. Så länge detta är på har oauth2.clientIdMetadataInternalAddresses ingen verkan."
+    "en": "b7c563145efa54ed",
+    "text": "Av, som är standard: bara ett dokument som oauth2.clientIdMetadataAllowed namnger godtas. På: även ett på vilken annan publik https-adress som helst, vilket är vad en Model Context Protocol-klient som ingen har registrerat behöver. En sådan klient får bara använda flödet med auktoriseringskod, och en person tillfrågas varje gång, med en varning om att ingen har kontrollerat den, oavsett vad oauth2.consentRequired säger. Dess redirect_uris kommer från dess eget dokument, så tills personen har besvarat den frågan för begäran visas varje fel som begäran stöter på på den här tjänstens sida och skickas aldrig till dem, i alla lägen. Så länge detta är på har oauth2.clientIdMetadataInternalAddresses ingen verkan."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",

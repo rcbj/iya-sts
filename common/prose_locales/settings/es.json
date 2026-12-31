@@ -5848,8 +5848,8 @@
     "text": "Aceptar un Client ID Metadata Document de cualquier editor"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "95c0ce016dbfd0cb",
-    "text": "Desactivado, el valor predeterminado, solo se acepta un documento que nombre oauth2.clientIdMetadataAllowed. Activado, también se acepta uno en cualquier otra dirección https pública, que es lo que necesita un cliente de Model Context Protocol que nadie registró. Ese cliente solo puede usar el flujo de código de autorización, y se pregunta a una persona cada vez, con una advertencia de que nadie lo ha comprobado, diga lo que diga oauth2.consentRequired. Mientras esté activado, oauth2.clientIdMetadataInternalAddresses no tiene efecto."
+    "en": "b7c563145efa54ed",
+    "text": "Desactivado, el valor predeterminado, solo se acepta un documento que nombre oauth2.clientIdMetadataAllowed. Activado, también se acepta uno en cualquier otra dirección https pública, que es lo que necesita un cliente de Model Context Protocol que nadie registró. Ese cliente solo puede usar el flujo de código de autorización, y se pregunta a una persona cada vez, con una advertencia de que nadie lo ha comprobado, diga lo que diga oauth2.consentRequired. Sus redirect_uris son los de su propio documento, así que, hasta que la persona haya respondido a esa pregunta para la solicitud, cualquier error que encuentre la solicitud se muestra en la página de este servicio y nunca se les envía, en todos los modos. Mientras esté activado, oauth2.clientIdMetadataInternalAddresses no tiene efecto."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",

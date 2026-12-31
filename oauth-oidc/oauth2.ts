@@ -15135,6 +15135,55 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.sendRefusalPage().");
   }
 
+  // -------------------------------------------------------------------------
+  // A REDIRECT URI NOBODY HERE VOUCHED FOR (#3716, OAuth 2.1 section 7.12.2,
+  // the Model Context Protocol's authorization specification).
+  //
+  // A client accepted only because the realm accepts any publisher
+  // (`ClientIdUrl.unlisted()`) names its redirect URIs in its own document,
+  // and no administrator has looked at them. This service redirects
+  // automatically only to a URI it trusts, so every authorization error such
+  // a client's request meets is shown on this service's error page, with no
+  // link and no timed refresh, until the person has answered THIS request's
+  // consent screen: an Allow spent on this pass, or a Deny the consent
+  // screen recorded (`CONSENT_REFUSED_PREFIX`). After that the person has
+  // seen the client and the host the answer goes to, and chosen.
+  //
+  // IN EVERY MODE, and whatever RFC 9700 mode says: trusting a redirect
+  // target is not a development convenience, so no `mode.js` predicate.
+  // A listed client is not affected. `res.locals.stsRedirectTrust` is set by
+  // the authorization endpoint only; any other caller of `redirectBack()`
+  // is not affected either.
+  // -------------------------------------------------------------------------
+  /**
+   * Shows an authorization error on this service's page instead of sending
+   * it, where the request's client is one nobody listed and the person has
+   * not answered this request's consent screen.
+   *
+   * @param res - the response
+   * @param error - the OAuth error value
+   * @param description - its English description
+   * @param pageText - `{ key, params }` the refusal named, or undefined
+   * @returns true when the page was sent
+   */
+  private untrustedErrorPage(res: Res, error: string, description: string,
+                             pageText?: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.untrustedErrorPage().");
+    const trust: Json = (res.locals || {}).stsRedirectTrust;
+    if (!trust || trust.answered ||
+        !ClientIdUrl.unlisted(String(trust.clientId || '').trim())) {
+      log.debug("Leaving OAuth2Server.untrustedErrorPage(). Not held.");
+      return false;
+    }
+    // error-code: none — the caller marked its own code first
+    this.sendRefusalPage(res.req as Req, res, HttpStatus.BAD_REQUEST, error,
+                         description, pageText);
+    log.debug("Leaving OAuth2Server.untrustedErrorPage(). Shown " + error +
+              " for a client nobody listed.");
+    return true;
+  }
+
   /**
    * Sends the page shown instead of a redirect a person must decide on: the
    * error, and a plain link (or, for form_post, a button) to the client.
@@ -15340,6 +15389,16 @@ class OAuth2Server {
     const self = this;
     log.debug("Entering OAuth2Server.redirectBack(). fragment=" + !!fragment +
               ", mode=" + (mode || 'default'));
+    // THE SAME RULE AS `fail()`'s, for the errors the authorization response
+    // itself sends (#3716): one place, so no refusal reaches an address
+    // nobody vouched for by a path that forgot to ask.
+    if (params && params.error &&
+        self.untrustedErrorPage(res, String(params.error),
+                                String(params.error_description || ''))) {
+      log.debug("Leaving OAuth2Server.redirectBack(). Shown on this " +
+                "service's page.");
+      return;
+    }
     const fields: Json = {};
     Object.keys(params)
           .forEach(function (k) {
@@ -17084,12 +17143,24 @@ class OAuth2Server {
     }
     const q = vetted.q;
     const redirectUri = vetted.redirectUri;
+    // WHETHER AN ERROR MAY GO BACK TO THIS REQUEST'S redirect_uri AT ALL
+    // (#3716), read by `untrustedErrorPage()` from `fail()` and from
+    // `redirectBack()`: for a client nobody here listed, only once the person
+    // has answered this request's consent screen.
+    res.locals.stsRedirectTrust = { clientId: String(q.client_id || ''),
+                                    answered: false };
 
     // `trusted` (#26) is `{ verifiedRedirect }` from the one refusal that may
     // go back to a verified address with nobody signed in; see
     // `redirectPolicyFor()`.
     const fail = function (error, description, pageText?, trusted?) {
       log.debug("Entering fail().");
+      // Before anything below: a client whose redirect URIs nobody here
+      // vouched for is shown its error, in every mode (#3716).
+      if (self.untrustedErrorPage(res, error, description, pageText)) {
+        log.debug("Leaving fail(). Shown on this service's page.");
+        return;
+      }
       // RFC 9700 section 4.11.2: an authorization server must authenticate the
       // user BEFORE redirecting them. With nobody signed in, an error
       // redirected to a client's registered redirect_uri turns this endpoint
@@ -17266,6 +17337,19 @@ class OAuth2Server {
                 "reported " +
                 q.consent_error + ".");
       errorCodes.mark(res, 'STS-OAUTH-0167');
+      // A CLIENT NOBODY LISTED IS SENT THE REFUSAL ONLY WHEN THE PERSON GAVE
+      // IT (#3716): the Deny the consent screen recorded for this person,
+      // this client and these scopes, spent here. Anything else is shown on
+      // this service's page by `fail()`.
+      const refusing = sessionOf(req);
+      if (refusing && ClientIdUrl.unlisted(String(q.client_id || '').trim()) &&
+          await richAuthorization.consumeConsented(
+            (refusing.user || {}).username, q.client_id,
+            OauthOidcProperties.CONSENT_REFUSED_PREFIX +
+            richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
+              self.askedResourcesOf(q, req)))) {
+        res.locals.stsRedirectTrust.answered = true;
+      }
       log.debug("Leaving OAuth2Server.authorizeEndpoint().");
       return fail(String(q.consent_error),
                   String(q.consent_error_description ||
@@ -17527,6 +17611,11 @@ class OAuth2Server {
         await richAuthorization.consumeConsented((session.user || {}).username,
                                                  q.client_id,
                                                  scopeAnswerDigest);
+      // The person answered this request's screen, so an error from here on
+      // may go to the address it named (`untrustedErrorPage()`, #3716).
+      if (scopesAnswered) {
+        res.locals.stsRedirectTrust.answered = true;
+      }
       const decision: Json = consentAsked
         ? consent.outstanding({ username: (session.user || {}).username,
                                 clientId: q.client_id,

@@ -5848,8 +5848,8 @@
     "text": "接受任何發布者的 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "95c0ce016dbfd0cb",
-    "text": "關閉（預設）時，只接受 oauth2.clientIdMetadataAllowed 列出的文件。開啟時，也接受任何其他公開 https 位址上的文件，這正是無人註冊的 Model Context Protocol 用戶端所需要的。這樣的用戶端只能使用授權碼流程，而且每次都會詢問使用者，並警告沒有人檢查過它，無論 oauth2.consentRequired 如何設定。開啟期間，oauth2.clientIdMetadataInternalAddresses 沒有作用。"
+    "en": "b7c563145efa54ed",
+    "text": "關閉（預設）時，只接受 oauth2.clientIdMetadataAllowed 列出的文件。開啟時，也接受任何其他公開 https 位址上的文件，這正是無人註冊的 Model Context Protocol 用戶端所需要的。這樣的用戶端只能使用授權碼流程，而且每次都會詢問使用者，並警告沒有人檢查過它，無論 oauth2.consentRequired 如何設定。它的 redirect_uris 來自它自己的文件，因此在使用者就該請求回答這個問題之前，請求遇到的任何錯誤都會顯示在本服務的頁面上，絕不會傳送給它們，在每種模式下皆然。開啟期間，oauth2.clientIdMetadataInternalAddresses 沒有作用。"
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",

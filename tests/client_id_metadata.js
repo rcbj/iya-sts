@@ -1175,8 +1175,8 @@ function childMain() {
          'O8. its own origins may read its answers, and no other');
 
     const jar = {};
-    const ask = function (state, extra) {
-      return screen.call({ port: port, jar: jar, method: 'GET',
+    const ask = function (state, extra, inJar) {
+      return screen.call({ port: port, jar: inJar || jar, method: 'GET',
         path: '/oauth2/authorize?' + new URLSearchParams(Object.assign({
           client_id: S, response_type: 'code', redirect_uri: LOCAL,
           state: state, code_challenge_method: 'S256', code_challenge:
@@ -1218,10 +1218,46 @@ function childMain() {
     r = await ask('s2');
     note(/\/oauth2\/consent\?/.test(where(r)),
          'O13. the next request is asked about again', where(r));
+    // ITS ERRORS ARE SHOWN HERE UNTIL THE PERSON HAS ANSWERED THE CONSENT
+    // SCREEN FOR THE REQUEST: its redirect_uris are its own document's.
+    const onPage = function (got, error) {
+      return got.status === HttpStatus.BAD_REQUEST && !where(got) &&
+        /text\/html/.test(String(got.headers['content-type'] || '')) &&
+        got.text.indexOf(error) >= 0 && got.text.indexOf(LOCAL + '?') < 0;
+    };
     r = await ask('s3', { prompt: 'none' });
-    note(where(r).indexOf(LOCAL) === 0 &&
-         new URL(where(r)).searchParams.get('error') === 'consent_required',
-         'O14. and prompt=none is told so', where(r));
+    note(onPage(r, 'consent_required'),
+         'O14. and prompt=none is shown consent_required on this service\'s ' +
+         'page, not sent to the client', r.status + ' ' + where(r));
+    r = await ask('s3b', { prompt: 'none' }, {});
+    note(onPage(r, 'login_required'),
+         'O14a. with nobody signed in, prompt=none is shown login_required ' +
+         'here too', r.status + ' ' + where(r));
+    r = await ask('s3c', { response_type: 'code id_token', nonce: 'n' });
+    note(onPage(r, 'invalid_scope') || onPage(r, 'unauthorized_client') ||
+         onPage(r, 'unsupported_response_type'),
+         'O14b. so is another error for a signed-in person, before they are ' +
+         'asked', r.status + ' ' + where(r));
+    r = await ask('s3d', { consent_error: 'access_denied' });
+    note(onPage(r, 'access_denied'),
+         'O14c. and a consent_error the person never gave', r.status + ' ' +
+         where(r));
+    r = await ask('s3e');
+    const denial = await screen.answerConsent({ port: port, jar: jar,
+      at: where(r), decision: 'deny' });
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(denial.location).replace(/^https?:\/\/[^/]+/, '') });
+    const deniedAt = where(r).indexOf(LOCAL) === 0
+      ? new URL(where(r)).searchParams : new URLSearchParams();
+    note(deniedAt.get('error') === 'access_denied' &&
+         deniedAt.get('state') === 's3e' && !deniedAt.get('code'),
+         'O14d. a Deny on the consent screen is sent to the client as ' +
+         'access_denied', r.status + ' ' + where(r));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(denial.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(onPage(r, 'access_denied'),
+         'O14e. once: the same answer again is shown here',
+         r.status + ' ' + where(r));
 
     const heldNow = require(ROOT + '/common/realms')
       .handleFor('oauth2.clientIdDocuments');

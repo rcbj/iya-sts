@@ -273,6 +273,11 @@ class OauthOidcProperties {
   // of oauth2.clientIdMetadataMaxClients they may fill between them.
   static readonly CLIENT_DOCUMENT_UNLISTED_LIMIT = 120;
   static readonly CLIENT_DOCUMENT_UNLISTED_SHARE = 0.75;
+  // What a person's Deny on the consent screen is recorded under, before the
+  // scopes' digest (#3716), so that the authorization endpoint can tell a
+  // refusal the person gave from a `consent_error` a link carried. A digest
+  // is base64url after `scope:`, and neither holds this prefix's `!`.
+  static readonly CONSENT_REFUSED_PREFIX = 'refused!';
   // The same file: how long a client registered from a document is kept
   // after its document was last fetched, how often the clean-up job looks,
   // and how many it removes between two turns of the event loop.

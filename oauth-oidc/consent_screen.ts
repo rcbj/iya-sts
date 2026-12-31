@@ -896,6 +896,15 @@ class ConsentScreen {
                '. Nothing was recorded and nothing was issued; the ' +
                'client is told access_denied.');
       errorCodes.mark(res, 'STS-OAUTH-0152');
+      // THE REFUSAL IS RECORDED ONCE, as an Allow is below (#3716): a client
+      // whose redirect URIs nobody here vouched for is sent its
+      // access_denied only when the authorization endpoint can spend this,
+      // which a `consent_error` written into a link cannot give it.
+      if (record.scopeAnswerDigest) {
+        authorizationDetails.noteConsented(record.username, record.clientId,
+          OauthOidcProperties.CONSENT_REFUSED_PREFIX +
+          record.scopeAnswerDigest, null);
+      }
       this.backToCaller(res, record, 'access_denied',
         'The user did not consent to ' +
         (names.join(' ') || 'this request') + '.');
