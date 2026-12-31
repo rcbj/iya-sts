@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5895** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5897** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -64,11 +64,11 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 770
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 771
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 90
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
-* [Federation (`STS-FED`)](#sts-fed) — 232
+* [Federation (`STS-FED`)](#sts-fed) — 233
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 68
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
@@ -2602,6 +2602,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
 | `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
 | `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 
 ## STS-SAML
@@ -3115,6 +3116,7 @@ Raised from: federation/.
 | `STS-FED-0273` | A plain OAuth 2.0 partner's JWT access token verified, and its aud does not contain the relationship's fedAccessTokenAudience: RFC 9068 section 4 step 4. The partner minted it for another resource (#2980). Refused in every mode. | HTTP 401 page |
 | `STS-FED-0274` | A plain OAuth 2.0 partner's JWT access token arrived at a relationship with no fedAccessTokenAudience, so RFC 9068 section 4 step 4 has nothing to hold its aud to (#2980). readinessOf() names the field once fedJwks or fedJwksUri is set; this is the sign-in that began before it was cleared. | HTTP 401 page |
 | `STS-FED-0275` | An address a relationship would send a person's browser to (fedSsoUrl, fedSloUrl, or one a partner's document names) is not an absolute http or https URL. It is not written, and not followed. | refused; HTTP 502 at a sign-in |
+| `STS-FED-0276` | A partner's answer at an assertion consumer service, or its SAML sign-out message, was refused because the request did not arrive under one of this service's own names: its Host (or a trusted proxy's X-Forwarded-Host) is not a bare host[:port], or, in product with no public base URL pinned, its host is not one of tls.hostnames or tls.ips. A SAML or WS-Federation response to a relationship with a fedLocalEntityId is checked against that instead; a sign-out message and an OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse or AT Protocol answer are not. | HTTP 401 page at an assertion consumer service; HTTP 403 at the single logout service |
 
 ## STS-OIDFED
 

@@ -1379,6 +1379,18 @@
     "en": "3c64430130525f3e",
     "text": "Eine publicBaseUrl, die nicht https ist, wird abgelehnt (STS-XACML-0188): Die Anmeldung des Sitzungsmechanismus gibt dort einen Autorisierungscode zurück, und das Sitzungs-Cookie ist Secure."
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "Eine von einer anderen Partei signierte Assertion wird nur angenommen, wenn sie diesen Dienst benennt"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "Ist keine öffentliche Basis-URL festgelegt, gilt die Basis, unter der eine Anfrage ankam, als eigene dieses Dienstes, gleich welcher Host, sodass ein Prozess unter jedem Namen antwortet, unter dem er erreicht wird. Ist keine Basis festgelegt, wird ein Host, der kein bloßes host[:port] ist, an diesen Türen abgelehnt (STS-OAUTH-1132, STS-FED-0276)."
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "8f9c0f5c0c8fd655",
+    "text": "Eine festgelegte Basis (global.publicBaseUrl, die publicBaseUrl eines Listeners) und ein festgelegter oauth2.issuer sind eigene Namen dieses Dienstes. Ist keine festgelegt, zählt die Basis der Anfrage nur, wenn ihr Host einer ist, den tls.hostnames (ein *.-Eintrag deckt eine Ebene ab) oder tls.ips abdeckt, oder der Host einer festgelegten Basis, auf einem der Ports dieses Dienstes. Das ist die Zielgruppe (Audience) eines RFC 7523- oder RFC 7522-Grants (und der Recipient), einer RFC 8693-Assertion oder eines Actor-Tokens, einer Client-Assertion, eines Client Attestation PoP und einer OpenID-Federation-Registrierung; die Audience, der Recipient und die Destination der SAML- oder WS-Federation-Antwort eines Partners an eine Beziehung ohne fedLocalEntityId, und, was auch immer die Beziehung enthält, die Destination ihrer Abmeldenachricht und die Adresse, an die eine Antwort von OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse oder AT Protocol zurückkehrt (STS-FED-0276); sowie die Namen, auf die WS-Trust als Audience antwortet."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "Der Widerruf wird für ein vorgelegtes Zertifikat HERANGEZOGEN (siehe die Anforderung oben) und für ein REGISTRIERTES, wenn es etwas prüft — das Register, der OCSP-Responder (der eigene Status eines delegierten Responders eingeschlossen) und die CRL, die ein fremdes Zertifikat nennt, über http, https und ldaps, Delta-CRLs zusammengeführt, indirekte CRLs je Aussteller gelesen, ihr Signierer von der Adresse caIssuers der Liste geholt, wo hier nichts ihn hält. Was bleibt, sind Grenzen, keine Arbeit: Ein NACKTER Schlüssel, ohne Zertifikat registriert (ein JWK ohne x5c), nennt keinen Aussteller und keine Liste, sodass nur das Entfernen vom Eintrag ihn am Prüfen hindert; unverschlüsseltes ldap: wird nur angewählt, wenn pki.revocationLdap es erlaubt; ein relativ zu seinem CRL-Aussteller genannter Verteilungspunkt wird nur verwendet, wenn pki.revocationLdapDirectory gesetzt ist und jedes RDN einwertig ist; und LDAPS 636 verlangt kein Client-Zertifikat, sodass dort nichts herangezogen wird."
