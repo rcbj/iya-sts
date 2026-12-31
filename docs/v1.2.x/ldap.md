@@ -467,6 +467,50 @@ attribute that a modify may not write. A person moved out of `ou=users` and back
 keeps their password and credentials. The value of a credential attribute in a
 DN or a search filter is left out of the log and the audit log.
 
+Entries stored before this rule are left as they are. To find those that hold
+a password under another name, in their own name, or outside `ou=users`, ask
+the store. On PostgreSQL:
+
+```sql
+SELECT DISTINCT e.realm,
+       regexp_replace(e.dn, '((oid\.)?(userpassword|2\.5\.4\.35)\s*=)([^,+\\]|\\.)*', '\1(withheld)', 'gi') AS dn
+  FROM sts_ldap_entries e
+ WHERE e.dn ~* '(userpassword|2\.5\.4\.35)\s*='
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(e.attr_names) n
+                WHERE n ~* '^\s*(oid\.)?(userpassword|2\.5\.4\.35)\s*(;|$)'
+                  AND (n <> 'userpassword' OR e.dn_key !~ ',ou=users,'))
+ ORDER BY 1, 2;
+```
+
+On MariaDB:
+
+```sql
+SELECT DISTINCT e.realm,
+       REGEXP_REPLACE(e.dn, '(?i)((oid\\.)?(userpassword|2\\.5\\.4\\.35)\\s*=)([^,+\\\\]|\\\\.)*', '\\1(withheld)') AS dn
+  FROM sts_ldap_entries e
+  LEFT JOIN JSON_TABLE(e.attr_names, '$[*]' COLUMNS (n LONGTEXT PATH '$')) j
+    ON j.n REGEXP '(?i)^\\s*(oid\\.)?(userpassword|2\\.5\\.4\\.35)\\s*(;|$)'
+   AND (j.n <> 'userpassword' OR e.dn_key NOT LIKE '%,ou=users,%')
+ WHERE j.n IS NOT NULL
+    OR e.dn REGEXP '(?i)(userpassword|2\\.5\\.4\\.35)\\s*='
+ ORDER BY 1, 2;
+```
+
+The queries read names and not values, so:
+
+* an entry outside `ou=users` is listed whether its password is a hash or
+  clear;
+* a clear value under the plain name on a person's own entry is not found.
+  Such a value signs nobody in: set the person a new password;
+* they ask about passwords only, and not about another credential attribute,
+  such as an authenticator or recovery codes;
+* a `dn` shown with `(withheld)` has the value in the entry's stored name.
+  Treat that row, and any copy of the store that has it, as holding a secret.
+
+Take a value away with a delete of the attribute under the name it is stored
+by, which is never refused, or delete the entry; then set the person's password
+again.
+
 ### Signing out closes the connection
 
 A bind sets the authorization state of a **connection** (RFC 4511 section 4.2),
