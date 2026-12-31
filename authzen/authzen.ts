@@ -929,7 +929,7 @@ class AuthzenSurface {
     const tokened = bodies.filter(function (one: any): boolean {
       const said = one && one.context && one.context.sts_agent;
       return !!said && typeof said.jti === 'string' && said.jti !== '' &&
-        agentDecision.names(one.subject);
+        agentDecision.names(one.subject, said);
     }).map(function (one: any): string {
       return String(one.context.sts_agent.jti);
     });

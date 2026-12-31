@@ -23,7 +23,7 @@
 //   C  nothing else permits: no jti, an unknown one, another agent's,
 //      another delegation's, another session's, a caller not scoped to the
 //      application the token was issued to, no caller at all, spends the
-//      door did not read, and a revoked token
+//      door did not read, a revoked token, and another operation
 //   D  the spend's claim decides: given back, it is a no (run last)
 //   E  atomic: an operation that spent and noted and then failed leaves
 //      neither the note nor the claim
@@ -42,6 +42,8 @@ const log = require('bunyan').createLogger({
 
 const TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 const PAY = world.RESOURCE;
+// When a noted token expires: five minutes from the start of the run.
+const LIVES = Date.now() + 300000;
 
 function detail(id) {
   log.debug('Entering detail().');
@@ -102,7 +104,8 @@ async function asked(k, w, named, asker, options) {
   const ask = function () {
     return (o.decision || decision).decide({
       subject: { type: 'agent', id: w.agent.urn },
-      action: { name: 'pay' }, resource: { type: 'api', id: PAY },
+      action: { name: o.operation || 'pay' },
+      resource: { type: 'api', id: PAY },
       agent: Object.assign({ delegation: w.relationship,
                              session: w.session }, named) },
     { kind: 'pep', name: 'a-pep', clientId: '' }, asker);
@@ -143,11 +146,12 @@ async function cases(t, k) {
   'A. the spend names the approval the token is minted on',
   JSON.stringify(got));
   const jti = 'tok-' + w.agent.id.slice(0, 8);
-  t.equal(approvals.noteToken(got.spentApprovalId, jti), true,
+  t.equal(approvals.noteToken(got.spentApprovalId, jti, LIVES), true,
     'A. the token is noted on the approval');
-  t.equal(approvals.noteToken(got.spentApprovalId, jti + '-2'), false,
+  t.equal(approvals.noteToken(got.spentApprovalId, jti + '-2', LIVES),
+    false,
     'A. and a second token is not');
-  t.equal(approvals.noteToken('no-such-approval', jti), false,
+  t.equal(approvals.noteToken('no-such-approval', jti, LIVES), false,
     'A. nor is a token on no approval');
   const again = await exchange(w, 'inv-1');
   t.check(again.refused === true && again.error === 'invalid_grant',
@@ -172,7 +176,7 @@ async function cases(t, k) {
   const other = made(k);
   const theirs = await spent(t, other, 'inv-2');
   const theirJti = 'tok-' + other.agent.id.slice(0, 8);
-  approvals.noteToken(theirs.spentApprovalId, theirJti);
+  approvals.noteToken(theirs.spentApprovalId, theirJti, LIVES);
   t.check(!permits(await asked(k, w, { jti: theirJti }, asker)),
     'C. nor another agent\'s token, on its own delegation');
   t.check(!permits(await asked(k, w, { jti: jti,
@@ -191,6 +195,9 @@ async function cases(t, k) {
     } }));
   t.check(!permits(await asked(k, w, { jti: jti }, asker,
     { decision: revoked })), 'C. nor a revoked token');
+  t.check(!permits(await asked(k, w, { jti: jti }, asker,
+    { operation: 'read-ledger' })),
+  'C. nor another operation asked about beside the token');
   t.check(permits(await asked(k, w, { jti: jti }, asker)),
     'C. and the token itself still does');
 
@@ -205,7 +212,7 @@ async function cases(t, k) {
   try {
     await scope.unit('mint-and-fail', async function () {
       inside = await exchange(fourth, 'inv-4');
-      approvals.noteToken(inside.spentApprovalId, fourthJti);
+      approvals.noteToken(inside.spentApprovalId, fourthJti, LIVES);
       throw failing;
     });
   } catch (e) {
@@ -234,7 +241,8 @@ async function cases(t, k) {
   t.equal(tokens.length, 1, 'F. eight token requests at once: one token');
   const noted = racing.map(function (one, i) {
     return one.spentApprovalId
-      ? approvals.noteToken(one.spentApprovalId, 'tok-f-' + i) : false;
+      ? approvals.noteToken(one.spentApprovalId, 'tok-f-' + i, LIVES)
+      : false;
   }).filter(Boolean);
   t.equal(noted.length, 1, 'F. and one note');
 
@@ -252,6 +260,16 @@ async function cases(t, k) {
   });
   t.check(permits(await asked(k, w, { jti: jti }, asker)),
     'fixture: G. within it, a yes');
+  const tokenLives = store.get(key).tokenExpiresAt;
+  store.change(key, function (copy) {
+    copy.tokenExpiresAt = Date.now() - 1;
+  });
+  t.check(!permits(await asked(k, w, { jti: jti }, asker)),
+    'G. past the token\'s own expiry it is a no, though the approval is ' +
+    'still good');
+  store.change(key, function (copy) {
+    copy.tokenExpiresAt = tokenLives;
+  });
   const hold = world.must(await k.holds.place({ userId: w.owner.dn,
     hostId: w.agent.host, hosts: [{ id: w.agent.host }] }, 'the-admin'),
   'hold').hold;
@@ -273,7 +291,7 @@ async function cases(t, k) {
   const third = made(k);
   const thirdGot = await spent(t, third, 'inv-3');
   const thirdJti = 'tok-' + third.agent.id.slice(0, 8);
-  approvals.noteToken(thirdGot.spentApprovalId, thirdJti);
+  approvals.noteToken(thirdGot.spentApprovalId, thirdJti, LIVES);
   t.check(permits(await asked(k, third, { jti: thirdJti }, asker)),
     'fixture: D. a spent and noted approval permits');
   // Last: the reset gives back every claim, not only this one.

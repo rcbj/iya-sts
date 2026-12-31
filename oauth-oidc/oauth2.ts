@@ -12890,6 +12890,24 @@ class OAuth2Server {
   // wrapped: a token this endpoint has already issued must not be failed by a
   // console page.
   /**
+   * When the access token of a response this endpoint is about to send
+   * expires, in milliseconds, from its `expires_in` (#3730), or 0 where it
+   * has none.
+   *
+   * @param response - the token response
+   * @returns the time, or 0
+   */
+  expiresAtMs(response: Json): number {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.expiresAtMs().");
+    const seconds = Number(response && response.expires_in);
+    const out = Number.isFinite(seconds) && seconds > 0
+      ? (this.deps.nowSec() + seconds) * 1000 : 0;
+    log.debug("Leaving OAuth2Server.expiresAtMs(). " + out);
+    return out;
+  }
+
+  /**
    * Returns the jti of a token this endpoint issued, opening an encrypted
    * refresh token. Never throws.
    *
@@ -23730,7 +23748,7 @@ class OAuth2Server {
           grant: grant }, mintedGrant));
         if (spentApprovalId && forAgent && forAgent.access_token) {
           require('../common/agent_approvals').noteToken(spentApprovalId,
-            self.jtiOf(forAgent.access_token));
+            self.jtiOf(forAgent.access_token), self.expiresAtMs(forAgent));
         }
         log.debug("Leaving OAuth2Server.tokenGrant(). A platform's agent.");
         return respond(forAgent);
@@ -26627,7 +26645,8 @@ class OAuth2Server {
         if (projected.spentApprovalId) {
           require('../common/agent_approvals').noteToken(
             String(projected.spentApprovalId),
-            self.jtiOf(exchanged.access_token));
+            self.jtiOf(exchanged.access_token),
+            self.expiresAtMs(exchanged));
         }
       }
 

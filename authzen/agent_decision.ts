@@ -754,10 +754,11 @@ class AgentDecision {
    * @param named - `context.sts_agent`
    * @param agentId - the agent asked about
    * @param asker - who asks, or null
+   * @param asked - the operation and the resource asked about
    * @returns `approvalOf()`'s answer, or null
    */
   private approvalByToken(relationship: Json, sessionId: string, named: Json,
-      agentId: string, asker: Asker | null):
+      agentId: string, asker: Asker | null, asked: Json):
       { approved: { operation: string, resource: string } | null,
         spends: Spends | null, carried: Json } | null {
     const { log } = this.deps;
@@ -779,7 +780,11 @@ class AgentDecision {
       !this.deps.revoked(jti) && !!gateway &&
       (asker.application === gateway || asker.own.indexOf(gateway) >= 0) &&
       !!transaction && Array.isArray(transaction.actions) &&
-      transaction.actions.length === 1 && !!transaction.identifier;
+      transaction.actions.length === 1 && !!transaction.identifier &&
+      // Only for what the token was approved for: anything else asked beside
+      // its `jti` is looked up as it would be without it.
+      !!asked && String(transaction.actions[0]) === String(asked.operation) &&
+      String(transaction.identifier) === String(asked.resource);
     log.debug("Leaving AgentDecision.approvalByToken(). " + ok);
     return ok ? { approved: { operation: String(transaction.actions[0]),
       resource: String(transaction.identifier) }, spends: null,
@@ -795,18 +800,20 @@ class AgentDecision {
    * @param named - `context.sts_agent`
    * @param agentId - the agent
    * @param asker - who asks, or null where a call is not what is asked about
+   * @param asked - the operation and the resource asked about, which a
+   *   token's approval has to be for (#3730)
    * @returns the operation and the resource that were approved, with the
    *   spent approval where it was found by its transaction and the
    *   carry-over's answer where it was asked (#3585), or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string, asker: Asker | null):
+      agentId: string, asker: Asker | null, asked?: Json):
       { approved: { operation: string, resource: string } | null,
         spends: Spends | null, carried: Json } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
     const byToken = this.approvalByToken(relationship, sessionId, named,
-                                         agentId, asker);
+                                         agentId, asker, asked || null);
     if (byToken) {
       log.debug("Leaving AgentDecision.approvalOf(). By its token.");
       return byToken;
@@ -1171,7 +1178,8 @@ class AgentDecision {
       hostIds: host ? [host] : undefined,
       holdClientIds: named.client ? [String(named.client)] : undefined };
     const had = this.approvalOf(read.relationship, sessionId, named,
-                                String(facts.agentId), asker);
+      String(facts.agentId), asker,
+      { operation: facts.operation, resource: facts.resource });
     const about = question.gather(Object.assign({}, asking, {
       approval: had && had.approved ? had.approved : null }));
     const asked = { operation: facts.operation, resource: facts.resource };

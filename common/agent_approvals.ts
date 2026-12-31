@@ -240,6 +240,9 @@ interface ApprovalRow extends Bound {
    *  once that token is minted. An enforcement point that names it is
    *  answered on the approval while the token lives (`byToken()`). */
   tokenJti?: string;
+  // When that token expires, in milliseconds (#3730): the answer by its
+  // `jti` ends then, even where the approval's `goodUntil` is later.
+  tokenExpiresAt?: number;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -844,9 +847,10 @@ class AgentApprovals {
    *
    * @param approvalId - the row's id, as `settle()` answered it
    * @param jti - the minted token's `jti`
+   * @param expiresAt - when the minted token expires, in milliseconds
    * @returns true when the row now names that token
    */
-  noteToken(approvalId: string, jti: string): boolean {
+  noteToken(approvalId: string, jti: string, expiresAt: number): boolean {
     const { log, store } = this.deps;
     log.debug("Entering AgentApprovals.noteToken().");
     const key = approvalId ? store.keys('id:' + approvalId)[0] : '';
@@ -861,6 +865,8 @@ class AgentApprovals {
     }
     store.change(key, function (copy: ApprovalRow) {
       copy.tokenJti = jti;
+      // A token whose expiry cannot be read is answered nothing.
+      copy.tokenExpiresAt = Number.isFinite(expiresAt) ? expiresAt : 0;
     });
     log.debug("Leaving AgentApprovals.noteToken().");
     return true;
@@ -882,7 +888,11 @@ class AgentApprovals {
     const jti = typeof q.jti === 'string' ? q.jti : '';
     const key = jti ? store.keys('jti:' + jti)[0] : '';
     const row: ApprovalRow | null = key ? store.get(key) : null;
-    const evidence = row && row.tokenJti === jti ? this.evidence({
+    // Only while the token itself lives (#3730), which can end before the
+    // approval's `goodUntil`: its lifetime is capped by more than the
+    // approval's setting.
+    const lives = !!row && Number(row.tokenExpiresAt || 0) > this.deps.now();
+    const evidence = row && lives && row.tokenJti === jti ? this.evidence({
       approvalId: row.id, agentId: q.agentId,
       relationshipId: q.relationshipId, sessionId: q.sessionId }) : null;
     log.debug("Leaving AgentApprovals.byToken(). " + !!evidence);
