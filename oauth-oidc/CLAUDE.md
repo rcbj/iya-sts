@@ -7619,7 +7619,8 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   LDIF import and an LDAP add, modify or rename under `ou=applications`
   (`aloneForClientIds()` in `ldap/ldap_server.js`).
 * **Consent is asked every time** (section 10.12), so `prompt=none` is
-  `consent_required`; `oauth2.consentRequired` off still turns it off.
+  `consent_required`; `oauth2.consentRequired` off still turns it off, except
+  for an unlisted client (next section).
 * **The JWT `typ` of an assertion is checked for these clients only** (section
   5, `STS-OAUTH-1126`): another client that sends an odd one works today.
 * **They authenticate in development mode too.** The development rule that a
@@ -7629,3 +7630,38 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
 
 Tests: `tests/client_id_metadata.js` in process, and
 `tests/protocol/sts_client_id_metadata.js` for the flow.
+
+## MODEL CONTEXT PROTOCOL AUTHORIZATION (#3716, 2026-12-30)
+
+Revision 2026-07-28, this service being the authorization server and the
+identity provider and no more: no MCP message is read or sent here.
+`docs/v1.3.x/mcp.md` is how to use it. What a maintainer needs:
+
+* **An UNLISTED client is one accepted only by
+  `oauth2.clientIdMetadataAnyPublisher`.** It is held to less at one place
+  each: `admit()` refuses it wherever no person signs in (`signIn`,
+  `STS-OAUTH-1136`), `declaredFlowsOf()` leaves it the code flow, consent is
+  asked whatever `oauth2.consentRequired` says, it fills three quarters of the
+  client cap at most, and `oauth2.clientIdMetadataInternalAddresses` does not
+  reach it. Putting its address on the list makes it an ordinary one.
+* **A request that names no scope is asked about** for a client that describes
+  itself: a consent that skipped it would be the way round the page.
+* **`resource` is compared as an address, once**
+  (`RegisteredTargets.canonical()`), where the parameter is read. Everything
+  after it sees the registered spelling, so nothing else folds case. Two
+  applications with one address in two spellings make it name neither.
+* **A permission is at its application's address with or without the slash its
+  base ends in** (`applications.permissionIsAt()`). `permissionBaseOf()` always
+  ends a base in one, and an MCP server's address has none, so until this a
+  token for `https://x.example/mcp` could carry none of that server's own
+  permissions. The two must be ONE application's.
+* **`own_resource_metadata.ts` is the one table of this service's own APIs**
+  as protected resources. A new API that takes a token audienced to its own URL
+  goes in it, and in `common/hosted_applications.js`'s `OWN_METADATA`, which
+  sends the document to the listener its API is on. The challenge gains
+  `resource_metadata` as the response leaves (`common/app.js`), never at the
+  place that writes it.
+
+Tests: `tests/mcp_authorization.js` in process; `sts_mcp_authorization.js` and
+`sts_mcp_agentgateway.js` in `tests/protocol/`, over `mcp_kit.js`, which shares
+no code with the service.
