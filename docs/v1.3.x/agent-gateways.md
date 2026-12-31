@@ -453,18 +453,30 @@ front of a model provider or of another agent.
 
 ### ContextForge
 
-[Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo)
-(25 min 54 s) follows one run with ContextForge registered as an agent of
-the realm as well as an application, sending a token about itself as the
-actor token in each exchange. Alice asks her assistant to list her unpaid invoices, then to pay one.
-Each call that makes that happen is a step on one large sequence diagram,
-with every token decoded beside it: her sign-in, the identity assertion and
-its redemption, the token exchanges, the AuthZEN decisions, her approval of
-the payment, and her taking the delegation back. Iya-STS runs in product
-mode.
+Two films show ContextForge registered as an agent of the realm, sending a
+token about itself as the actor token in each exchange. Each agent is on an
+[agent host](agents.md#agent-hosts) of its own, and the host names the
+agent's application.
 
-{% include video.html file="contextforge-diagram-film.mp4" length="25 min 54 s" %}
-[Watch on YouTube](https://www.youtube.com/watch?v=G62RRMs6FIo)
+[Iya-STS and ContextForge as an agent: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=r1MwDgkMCbI)
+(29 min 9 s) follows one run. Alice asks her assistant to list her unpaid
+invoices, then to pay one. Each call that makes that happen is a step on one
+large sequence diagram, with every token decoded beside it: her sign-in, the
+identity assertion and its redemption, the token exchanges, the AuthZEN
+decisions, her approval of the payment, and her taking the delegation back.
+Iya-STS runs in product mode.
+
+{% include video.html file="iya-sts-contextforge-as-agent-diagram-film-v2.mp4" length="29 min 9 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=r1MwDgkMCbI)
+
+[Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY)
+(42 min 31 s) is the same story on the screens of the people in it: the
+administrator's setup, Alice, Dana and ContextForge's own pages, in product
+mode. [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md)
+takes you through it on your own machine.
+
+{% include video.html file="iya-sts-contextforge-as-agent-tutorial-v4.mp4" length="42 min 31 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=bR_AA0ikItY)
 
 How it was made is on
 [How the videos are made](how-the-videos-are-made.md#contextforge-diagram-video).
@@ -531,7 +543,7 @@ ContextForge one by one. The tutorial's role, `agent-caller`, holds
 
 The ContextForge tutorial can be tried by hand too, in product mode, as in
 the film
-[Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo).
+[Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY).
 From the top of the checkout:
 
 ```bash

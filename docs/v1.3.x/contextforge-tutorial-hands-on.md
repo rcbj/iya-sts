@@ -4,7 +4,14 @@ title: "Try the ContextForge tutorial yourself, step by step"
 
 # Try the ContextForge Tutorial Yourself, Step by Step
 
-The film [Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo) shows one run, call by call: Alice delegates to her payroll assistant, an AI agent, and the assistant calls the payroll service through [ContextForge](agent-gateways.md#contextforge). Iya-STS issues every token on the way and decides every call. This page takes you through the same story on your own machine.
+The film [Iya-STS and ContextForge as an agent: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=r1MwDgkMCbI) (29 min 9 s) shows one run, call by call: Alice delegates to her payroll assistant, an AI agent, and the assistant calls the payroll service through [ContextForge](agent-gateways.md#contextforge). Iya-STS issues every token on the way and decides every call. This page takes you through the same story on your own machine.
+
+The film [Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY) (42 min 31 s) does what this page does, on the screens of the administrator, Alice and Dana. In both films ContextForge is registered as an agent, each agent is on an [agent host](agents.md#agent-hosts) of its own, and the host names the agent's application.
+
+{% include video.html file="iya-sts-contextforge-as-agent-tutorial-v4.mp4" length="42 min 31 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=bR_AA0ikItY)
+
+How the films were made is on [How the videos are made](how-the-videos-are-made.md#contextforge-diagram-video).
 
 **ContextForge is registered as an agent, as well as an application.** In each token exchange it sends a token about itself as the actor token, which it gets with client credentials, beside the assistant's token. Iya-STS then names ContextForge's agent in each token it issues for the payroll service, acting for the assistant, on a delegation of ContextForge's own below Alice's. It could also be done without the actor token, with ContextForge registered as an application only, and the calls would still be decided. Registering it as an agent is the semantically accurate way: every party that acted is named in the token and in the audit trail.
 
@@ -152,7 +159,8 @@ In this tutorial the payroll service asks Iya-STS's AuthZEN endpoint before each
 
 ## Related
 
-* [Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo)
+* [Iya-STS and ContextForge as an agent: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=r1MwDgkMCbI)
+* [Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY)
 * [Agent gateways](agent-gateways.md#contextforge): what ContextForge is configured with
 * [AuthZEN Authorization API 1.0](authzen.md)
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
