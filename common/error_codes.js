@@ -14265,6 +14265,13 @@ const CODES = [
       '(#3716). To let it, list its client_id in ' +
       'oauth2.clientIdMetadataAllowed.',
     spec: '401 invalid_client' },
+  { code: 'STS-OAUTH-1137',
+    summary: 'A Client ID Metadata Document of a client no administrator ' +
+      'listed was not fetched because this realm had fetched ' +
+      'oauth2.clientIdMetadataUnlistedPerMinute such documents in the last ' +
+      'minute, whatever their hosts and whoever asked (#3716). The client ' +
+      'is told to try again.',
+    spec: '503 temporarily_unavailable' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

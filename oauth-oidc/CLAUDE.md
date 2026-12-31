@@ -7656,6 +7656,10 @@ identity provider and no more: no MCP message is read or sent here.
   asked whatever `oauth2.consentRequired` says, it fills three quarters of the
   client cap at most, and `oauth2.clientIdMetadataInternalAddresses` does not
   reach it. Putting its address on the list makes it an ordinary one.
+  The realm also fetches at most `oauth2.clientIdMetadataUnlistedPerMinute`
+  of their documents a minute, every host and caller together
+  (`STS-OAUTH-1137`), counted after the host and caller limits so a request
+  they refused spends none of it.
 * **An unlisted client's errors are shown here until the person answers the
   consent page of the request** (`untrustedErrorPage()`, asked from `fail()`
   and from `redirectBack()`), in every mode and before RFC 9700's own rule:

@@ -1470,6 +1470,8 @@
   "oauth2.clientIdMetadataMaxBytes|description": "A larger document is refused. The draft recommends 5 KB. A client with post-quantum keys publishes them at a jwks_uri, or needs this raised.",
   "oauth2.clientIdMetadataMaxClients|label": "Most clients registered from documents",
   "oauth2.clientIdMetadataMaxClients|description": "How many clients this realm holds from Client ID Metadata Documents. One more is refused until the clean-up job removes those whose document was not fetched for 90 days, or an administrator does. Clients accepted only by oauth2.clientIdMetadataAnyPublisher may fill three quarters of it, and are removed after 30 days.",
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": "Documents of unlisted clients fetched per minute",
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": "How many Client ID Metadata Documents of clients accepted only by oauth2.clientIdMetadataAnyPublisher this realm fetches in a minute, every host and every caller counted together, beside the limits on one host and on one caller. One more is refused, and the client is told to try again. Documents an administrator listed are not counted.",
   "oauth2.clientIdMetadataInternalAddresses|label": "Fetch Client ID Metadata Documents from internal addresses",
   "oauth2.clientIdMetadataInternalAddresses|description": "Whether a document, its jwks_uri or its logo may be fetched from a loopback, private, link-local or reserved address. Off, the default. The draft allows it only for development and testing. On, security.outboundAllowedHosts still decides. It has no effect while oauth2.clientIdMetadataAnyPublisher is on.",
   "oauth2.clientIdMetadataSameOriginRedirects|label": "Hold a document client's redirect URIs to its own origin",

@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "यह realm Client ID Metadata Documents से आए कितने क्लाइंट रखता है। एक और को तब तक अस्वीकार किया जाता है जब तक सफ़ाई जॉब उन्हें न हटा दे जिनका दस्तावेज़ 90 दिनों से नहीं लाया गया, या कोई व्यवस्थापक ऐसा न करे। केवल oauth2.clientIdMetadataAnyPublisher के कारण स्वीकार किए गए क्लाइंट इसका तीन-चौथाई भर सकते हैं, और 30 दिनों बाद हटा दिए जाते हैं।"
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "प्रति मिनट लाए गए असूचीबद्ध क्लाइंटों के दस्तावेज़"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "केवल oauth2.clientIdMetadataAnyPublisher के कारण स्वीकार किए गए क्लाइंटों के कितने Client ID Metadata Documents यह realm एक मिनट में लाता है, सभी होस्ट और सभी कॉल करने वालों को एक साथ गिनकर, एक होस्ट और एक कॉल करने वाले की सीमाओं के अलावा। एक और अस्वीकार किया जाता है, और क्लाइंट से फिर से प्रयास करने को कहा जाता है। किसी व्यवस्थापक द्वारा सूचीबद्ध दस्तावेज़ नहीं गिने जाते।"
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "आंतरिक पतों से Client ID Metadata Document प्राप्त करें"

@@ -13,7 +13,9 @@ it up. What changed:
   Client ID Metadata Document) is accepted from any public address. It can use the
   authorization code flow only, and a person is asked every time. Until the
   person has answered, an error is shown on this service's own error page and is
-  not sent to the client. It is off by default, and the list in
+  not sent to the client. The realm fetches at most
+  `oauth2.clientIdMetadataUnlistedPerMinute` (600) of these clients' documents
+  a minute. It is off by default, and the list in
   `oauth2.clientIdMetadataAllowed` works as before.
 * **The consent page shows the host the answer goes to**, and warns when a client
   that describes itself answers only on the person's own machine. Such a client is

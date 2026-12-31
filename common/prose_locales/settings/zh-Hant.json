@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "此 realm 保存多少個來自 Client ID Metadata Document 的用戶端。再多一個會被拒絕，直到清理工作移除文件 90 天未被擷取的用戶端，或由管理員移除。僅因 oauth2.clientIdMetadataAnyPublisher 而被接受的用戶端最多占其四分之三，並在 30 天後移除。"
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "每分鐘擷取的未列出用戶端文件數"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "此 realm 每分鐘為僅因 oauth2.clientIdMetadataAnyPublisher 而被接受的用戶端擷取多少份 Client ID Metadata Document，所有主機和所有呼叫者合計，這是在單一主機和單一呼叫者的限制之外的上限。超出的會被拒絕，並告知用戶端稍後重試。管理員列出的文件不計入。"
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "從內部位址擷取 Client ID Metadata Document"

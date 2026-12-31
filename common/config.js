@@ -12432,6 +12432,18 @@ const SETTINGS = [
                  'fetched for 90 days, or an administrator does. Clients ' +
                  'accepted only by oauth2.clientIdMetadataAnyPublisher may ' +
                  'fill three quarters of it, and are removed after 30 days.' },
+  { key: 'oauth2.clientIdMetadataUnlistedPerMinute',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Documents of unlisted clients fetched per minute',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_UNLISTED_PER_MINUTE', type: 'int',
+    dflt: 600, min: 1, max: 100000, runtime: true,
+    description: 'How many Client ID Metadata Documents of clients accepted ' +
+                 'only by oauth2.clientIdMetadataAnyPublisher this realm ' +
+                 'fetches in a minute, every host and every caller counted ' +
+                 'together, beside the limits on one host and on one ' +
+                 'caller. One more is refused, and the client is told to ' +
+                 'try again. Documents an administrator listed are not ' +
+                 'counted.' },
   { key: 'oauth2.clientIdMetadataInternalAddresses',
     group: 'OAuth 2.0 / OIDC',
     label: 'Fetch Client ID Metadata Documents from internal addresses',

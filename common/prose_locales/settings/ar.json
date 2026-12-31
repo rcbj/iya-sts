@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "عدد العملاء من Client ID Metadata Documents الذين يحتفظ بهم هذا الـ realm. يُرفض عميل إضافي حتى تزيل مهمة التنظيف من لم يُجلب مستندهم منذ 90 يومًا، أو يزيلهم مسؤول. يمكن للعملاء المقبولين فقط بسبب oauth2.clientIdMetadataAnyPublisher أن يشغلوا ثلاثة أرباعه، ويُزالون بعد 30 يومًا."
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "مستندات العملاء غير المدرجين التي تُجلب في الدقيقة"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "عدد Client ID Metadata Documents للعملاء المقبولين فقط بسبب oauth2.clientIdMetadataAnyPublisher التي يجلبها هذا الـ realm في الدقيقة، مع احتساب كل المضيفين وكل المستدعين معًا، إلى جانب الحدّين على مضيف واحد وعلى مستدعٍ واحد. يُرفض مستند إضافي، ويُطلب من العميل المحاولة مرة أخرى. لا تُحتسب المستندات التي أدرجها مسؤول."
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "جلب مستندات Client ID Metadata Document من عناوين داخلية"

@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "Wie viele Clients aus Client ID Metadata Documents dieser Realm hält. Ein weiterer wird abgelehnt, bis der Aufräumjob diejenigen entfernt, deren Dokument 90 Tage lang nicht abgerufen wurde, oder ein Administrator es tut. Clients, die nur durch oauth2.clientIdMetadataAnyPublisher angenommen werden, dürfen drei Viertel davon füllen und werden nach 30 Tagen entfernt."
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "Pro Minute abgerufene Dokumente nicht gelisteter Clients"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "Wie viele Client ID Metadata Documents von Clients, die nur durch oauth2.clientIdMetadataAnyPublisher angenommen werden, dieser Realm in einer Minute abruft, alle Hosts und alle Aufrufer zusammengezählt, neben den Grenzen für einen Host und für einen Aufrufer. Ein weiteres wird abgelehnt, und dem Client wird gesagt, es erneut zu versuchen. Dokumente, die ein Administrator gelistet hat, werden nicht gezählt."
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Client ID Metadata Documents von internen Adressen abrufen"

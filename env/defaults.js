@@ -295,6 +295,7 @@ var config = {
     clientIdMetadataMaxCacheS: 3600,                                             // Greatest Client ID Metadata Document cache (s)
     clientIdMetadataMaxBytes: 5120,                                              // Largest Client ID Metadata Document (bytes)
     clientIdMetadataMaxClients: 1000,                                            // Most clients registered from documents
+    clientIdMetadataUnlistedPerMinute: 600,                                      // Documents of unlisted clients fetched per minute
     clientIdMetadataInternalAddresses: false,                                    // Fetch Client ID Metadata Documents from internal addresses
     clientIdMetadataSameOriginRedirects: false,                                  // Hold a document client's redirect URIs to its own origin
     clientIdMetadataRevokeOnRefusal: false,                                      // Revoke tokens when a client's document is refused

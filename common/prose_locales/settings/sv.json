@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "Hur många klienter från Client ID Metadata Documents denna realm har. Ytterligare en nekas tills städjobbet tar bort dem vars dokument inte har hämtats på 90 dagar, eller en administratör gör det. Klienter som bara godtas genom oauth2.clientIdMetadataAnyPublisher får fylla tre fjärdedelar av det och tas bort efter 30 dagar."
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "Hämtade dokument för olistade klienter per minut"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "Hur många Client ID Metadata Documents för klienter som godtas enbart genom oauth2.clientIdMetadataAnyPublisher som den här realmen hämtar på en minut, alla värdar och alla anropare räknade tillsammans, utöver gränserna för en värd och för en anropare. Ett till avvisas, och klienten uppmanas att försöka igen. Dokument som en administratör har listat räknas inte."
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Hämta Client ID Metadata Document från interna adresser"

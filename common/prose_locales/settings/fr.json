@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "Nombre de clients issus de Client ID Metadata Documents que ce realm conserve. Un de plus est refusé jusqu'à ce que la tâche de nettoyage retire ceux dont le document n'a pas été récupéré depuis 90 jours, ou qu'un administrateur le fasse. Les clients acceptés uniquement grâce à oauth2.clientIdMetadataAnyPublisher peuvent en occuper les trois quarts, et sont retirés après 30 jours."
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "Documents de clients non listés récupérés par minute"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "Combien de Client ID Metadata Documents de clients acceptés uniquement grâce à oauth2.clientIdMetadataAnyPublisher ce realm récupère en une minute, tous les hôtes et tous les appelants comptés ensemble, en plus des limites pour un hôte et pour un appelant. Un de plus est refusé, et le client est invité à réessayer. Les documents qu'un administrateur a listés ne sont pas comptés."
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Récupérer les Client ID Metadata Document depuis des adresses internes"

@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "Cuántos clientes procedentes de Client ID Metadata Documents guarda este realm. Uno más se rechaza hasta que la tarea de limpieza elimina aquellos cuyo documento no se ha obtenido en 90 días, o lo hace un administrador. Los clientes aceptados solo por oauth2.clientIdMetadataAnyPublisher pueden ocupar tres cuartas partes, y se eliminan a los 30 días."
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "Documentos de clientes no listados obtenidos por minuto"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "Cuántos Client ID Metadata Documents de clientes aceptados solo por oauth2.clientIdMetadataAnyPublisher obtiene este realm en un minuto, contando juntos todos los hosts y todos los llamantes, además de los límites para un host y para un llamante. Uno más se rechaza, y se indica al cliente que lo intente de nuevo. Los documentos que un administrador listó no se cuentan."
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Obtener Client ID Metadata Document de direcciones internas"

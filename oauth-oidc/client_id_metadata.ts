@@ -694,6 +694,32 @@ class ClientIdMetadata {
         'cannot be read just now. Try again.', true),
         host + ' was asked for ' + most + ' documents in a minute');
     }
+    // AND THE REALM'S OWN CEILING FOR THEM (#3716), after the two above so
+    // that a request they refused spends none of it: a caller may use many
+    // addresses and a publisher many hosts, and this is the bound on what
+    // the realm fetches for clients nobody listed. Counted like the two above
+    // (`attemptShared()`): in the window every node shares where the store is
+    // shared, one atomic count per attempt, so many workers and nodes at once
+    // are refused at the ceiling; where no store is shared, in this
+    // process's buckets, as the two limits above are, since such a service
+    // has no second node to share a count with.
+    if (unlisted) {
+      const ceiling = Number(config.value(
+        'oauth2.clientIdMetadataUnlistedPerMinute'));
+      const realmWide = await websecurity().attemptShared(
+        'client-id-document-realm', req,
+        'realm ' + String(realms.currentId() || ''),
+        { identity: ceiling, identityOnly: true, windowS: 60,
+          code: 'STS-OAUTH-1137' });
+      if (!realmWide.ok) {
+        log.debug("Leaving ClientIdMetadata.fetchDocument(). The realm's " +
+                  "ceiling.");
+        return this.told(url, this.refuse('STS-OAUTH-1137', 'This client ' +
+          'cannot be read just now. Try again.', true),
+          'this realm fetched ' + ceiling + ' documents of unlisted clients ' +
+          'in a minute');
+      }
+    }
     const got = await fedHttp().fetchPublished(url, {
       accept: 'application/json',
       maxBytes: Number(config.value('oauth2.clientIdMetadataMaxBytes')),

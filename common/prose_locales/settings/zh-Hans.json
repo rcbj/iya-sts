@@ -5883,6 +5883,14 @@
     "en": "f6d391f714c99167",
     "text": "此 realm 保存多少个来自 Client ID Metadata Document 的客户端。再多一个会被拒绝，直到清理任务移除文档 90 天未被获取的客户端，或由管理员移除。仅因 oauth2.clientIdMetadataAnyPublisher 而被接受的客户端最多占其四分之三，并在 30 天后移除。"
   },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "每分钟获取的未列出客户端文档数"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "此 realm 每分钟为仅因 oauth2.clientIdMetadataAnyPublisher 而被接受的客户端获取多少个 Client ID Metadata Document，所有主机和所有调用方合计，这是在单个主机和单个调用方的限制之外的上限。超出的会被拒绝，并告知客户端稍后重试。管理员列出的文档不计入。"
+  },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "从内部地址获取 Client ID Metadata Document"
