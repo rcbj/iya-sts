@@ -156,5 +156,7 @@
   "governance.approvers": "कौन अनुमोदन करता है",
   "governance.signed": "हस्ताक्षरित",
   "governance.rowSigned": "हस्ताक्षर के अनुसार",
-  "governance.rowChanged": "वर्तमान रूप में हस्ताक्षरित नहीं"
+  "governance.rowChanged": "वर्तमान रूप में हस्ताक्षरित नहीं",
+  "hosts": "एजेंट होस्ट",
+  "hostsNote": "एप्लिकेशन को होस्ट पर सेट करें, और इस एजेंट को अपना OAuth क्लाइंट न दें, जब तक उसे अपना एप्लिकेशन न चाहिए।"
 }

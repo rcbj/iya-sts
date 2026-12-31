@@ -6048,6 +6048,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1046` | An agent's proof was asked about in a realm other than the one the request came to (#3597). | refused at the door that asked |
 | `STS-AGENT-1047` | Two-person approval is on, and an /admin-api act would have changed the identifier, a GNAP instance identifier or an OAuth client id of an application, or created, imported or deleted one, that an agent host naming Agent Supervisors or operation classes of its own names (#3584), moving agents onto or off it. It is refused, not held: first change that host (take its supervisors and classes away, or name another application on it), which a second administrator approves, then make the change (#3586). | HTTP 400 { ok: false, errors } |
 | `STS-AGENT-1054` | A question about an agent was refused because the token it was asked for came through a client that is neither one of the agent's own OAuth clients nor a gateway the agent's application names in oauthAgentGateway (#3683). | AuthZEN decision false; ext_authz denied |
+| `STS-AGENT-1060` | An agent was to name an agent host this realm does not hold: none of that id, or one of another realm (#3695). | refused; the agent is not changed |
+| `STS-AGENT-1061` | The agent whose own OAuth client authenticated may not act now: it, or that credential, is not active (#3695). | refused at the door that asked |
+| `STS-AGENT-1062` | An agent host was not pointed at another application because whether the agents that act as its application may be given the new one could not be read (#3695). | — |
 
 ## STS-HWTOKEN
 
