@@ -71,6 +71,18 @@
     "en": "b0b1791a44311248",
     "text": "策略信息点（基于 HTTP）"
   },
+  "endpoints.route./a2a/agents/:id/agent-card.json.name": {
+    "en": "35b7481ca46f274b",
+    "text": "代理的已签名 Agent Card"
+  },
+  "endpoints.route./a2a/registry/agents.name": {
+    "en": "a032a018db7d68f1",
+    "text": "Agent Card 注册表"
+  },
+  "endpoints.route./a2a/jwks.name": {
+    "en": "e6c5ca6bad172500",
+    "text": "用于验证 Agent Card 的密钥"
+  },
   "endpoints.route./access/v1/evaluation.name": {
     "en": "5cd6a5386c4d1353",
     "text": "一次访问评估"

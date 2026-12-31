@@ -410,6 +410,15 @@ const DOCUMENTS = [
       return publicKeySet(d.keys, "the JWKS");
     } },
 
+  { family: "A2A Agent Cards", spec: "A2A 1.0 section 8.4",
+    path: "/a2a/jwks", type: /^application\/jwk-set\+json/, json: true,
+    badCredential: "ignored",
+    must: function (d) {
+      log.debug("Entering must().");
+      log.debug("Leaving must().");
+      return publicKeySet(d.keys, "the keys of the Agent Cards");
+    } },
+
   // -- Verifiable credentials, and the DID documents behind them ----------
   { family: "Verifiable Credentials (OID4VCI / OID4VP)", spec: "OpenID4VCI 1.0",
     path: "/.well-known/openid-credential-issuer",

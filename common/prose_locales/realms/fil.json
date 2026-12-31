@@ -79,6 +79,14 @@
     "en": "6965ae9cced8a957",
     "text": "Sariling policy repository (ou=policies) at remote PEP register (ou=peps), parehong nasa directory ng realm. WALANG LAMAN sa simula ang repository ng bagong realm at hindi kailanman bumabalik sa sa default realm, na magdudugtong sa dalawang realm: built in at TINATAWAG ang dalawang policy na ginagamit ng serbisyong ito para pagpasyahan ang sarili nitong issuance at access, kaya nagpapasya sila sa bawat realm, at ang repository entry sa isang realm ay nag-o-override sa kanila roon lang. Pag-aari ng realm na pinag-register-an nito ang remote PEP, at in-iissue ng pep-tls Issuing CA ng realm na iyon ang HTTPS listener certificate nito."
   },
+  "realms.support.a2a-agent-cards.family": {
+    "en": "87a2ea0b86690300",
+    "text": "A2A Agent Cards"
+  },
+  "realms.support.a2a-agent-cards.note": {
+    "en": "45b773fcaff4dbef",
+    "text": "Ang isang card ay nasa entry ng ahente nito sa sariling directory ng realm, nilagdaan gamit ang sariling key ng realm para sa mga card, at pinapangalanan ang sariling authorization server ng realm. Tinatanggap ng registry ang sariling mga access token ng realm, at bawat a2a.* na setting ay sa realm."
+  },
   "realms.support.authzen.family": {
     "en": "2986dab4911b3205",
     "text": "AuthZEN"

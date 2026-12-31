@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "远程 PEP 同步令牌，它是变化检测器而不是安全机制"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "每个已发布的 Agent Card：对卡片 RFC 8785 形式的分离式 JWS，a2a.signingAlgorithms 中的每种算法各一个。"
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "来自别处的 Agent Card，用已注册代理平台的密钥验证；注册表的访问令牌，由本领域自身的 JWS 验证处理（参见 OAuth2 / OIDC）。"
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "无。"
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "无。"
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "规范化卡片的 SHA-256，作为其 ETag。"
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "本领域自有的 Agent Card 密钥，每种算法一个。它们不签署任何其他内容，随凭证签名密钥一同轮换，并发布于 /a2a/jwks。"
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "它不会获取卡片用 jku 指名的任何密钥：卡片自身指向的密钥无法证明卡片由谁制作。"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "Agent Card 的签名"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "生成 ETag 所用的摘要"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "无。决策是一个 JSON 布尔值，不带签名；元数据文档不签名（不生成 signed_metadata）。"

@@ -9999,6 +9999,30 @@
     "en": "b02ca7d48b1cb3f5",
     "text": "Hur länge man väntar på att en PEP ska svara på en knuff. KORTARE ÄN SSF:S TIO SEKUNDER MED AVSIKT, och skälet är det som gör en knuff till en knuff: en förlorad push är en förlorad händelse, så SSF väntar; en förlorad knuff kostar ett avfrågningsintervall av latens och inget annat alls, så att vänta är det dyra misstaget. Det som FAKTISKT väntar på den är konsolformuläret hos den som just sparade en policy."
   },
+  "a2a.enabled|label": {
+    "en": "b9fe0d1a8c3ee7fc",
+    "text": "Publicera Agent Cards"
+  },
+  "a2a.enabled|description": {
+    "en": "43b1784ad91694c5",
+    "text": "När den är på publicerar sfären sina agenters A2A Agent Cards under /a2a, vart och ett endast för dem som en administratör har visat det för. Ett nytt kort visas inte för någon. Är den av förblir rutterna registrerade och svarar 404, och korten behålls."
+  },
+  "a2a.signingAlgorithms|label": {
+    "en": "21822c178a8c9acc",
+    "text": "Signeringsalgoritmer för Agent Cards"
+  },
+  "a2a.signingAlgorithms|description": {
+    "en": "1874f4feb5e4d07a",
+    "text": "Vilka algoritmer ett publicerat Agent Card signeras med, en signatur för varje. ES256 är det som A2A 1.0-klienter läser. Att lägga till ML-DSA-65 sätter en postkvantsignatur bredvid den, ungefär 4 KB mer i varje kort. Nycklarna är sfärens egna för kort och signerar inget annat; de publiceras på /a2a/jwks."
+  },
+  "a2a.cardMaxAgeS|label": {
+    "en": "8f8e7771878617d0",
+    "text": "Hur länge ett Agent Card cachas (s)"
+  },
+  "a2a.cardMaxAgeS|description": {
+    "en": "53f8c4a3bc41c760",
+    "text": "Cache-Control max-age för ett publicerat Agent Card. En klient kan fortsätta använda ett kort så här länge efter att det har ändrats eller tagits bort. Ett kort i registret behålls aldrig av en delad cache."
+  },
   "authzen.enabled|label": {
     "en": "82d2f79b7a0ac393",
     "text": "AuthZEN aktiverat"

@@ -10,7 +10,7 @@
   "reason": "कारण",
   "create": "पंजीकृत करें",
   "tabs": "{name, select, agents {एजेंट} hosts {होस्ट} delegations {प्रत्यायोजन} holds {होल्ड} platforms {प्लेटफ़ॉर्म} standing {स्थायी अनुमोदन} continuations {जारी रखा गया काम} risk {जोखिम} accountability {जवाबदेही} other {{name}}}",
-  "tab": "{name, select, overview {अवलोकन} people {लोग} credentials {क्रेडेंशियल} limits {यह क्या कर सकता है} schemas {स्कीमा} state {रोकना और समीक्षा} record {सत्र और ऑडिट} other {{name}}}",
+  "tab": "{name, select, overview {अवलोकन} people {लोग} credentials {क्रेडेंशियल} limits {यह क्या कर सकता है} card {Agent Card} schemas {स्कीमा} state {रोकना और समीक्षा} record {सत्र और ऑडिट} other {{name}}}",
   "back": "सभी एजेंट",
   "newAgent": "नया एजेंट",
   "newNote": "एजेंट लंबित अवस्था में शुरू होता है। जब तक कोई उसे सक्रिय नहीं करता, उसे कुछ जारी नहीं होता।",
@@ -156,5 +156,18 @@
   "governance.approvers": "कौन अनुमोदन करता है",
   "governance.signed": "हस्ताक्षरित",
   "governance.rowSigned": "हस्ताक्षर के अनुसार",
-  "governance.rowChanged": "वर्तमान रूप में हस्ताक्षरित नहीं"
+  "governance.rowChanged": "वर्तमान रूप में हस्ताक्षरित नहीं",
+  "card.lead": "Agent2Agent (A2A) प्रोटोकॉल का Agent Card क्लाइंट और अन्य एजेंटों को बताता है कि यह एजेंट क्या करता है, कहाँ उत्तर देता है और कौन-सा एक्सेस टोकन लेता है। यह realm कार्ड पर हस्ताक्षर करके उसे प्रकाशित करता है।",
+  "card.none": "इस एजेंट का कोई Agent Card नहीं है।",
+  "card.visibility": "किसे दिखता है",
+  "card.shown": "{to, select, nobody {किसी को नहीं} registry {रजिस्ट्री के कॉलर} everybody {सभी को} other {{to}}}",
+  "card.address": "प्रकाशन का पता",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "जिस कार्ड में कोई सुरक्षा योजना नहीं है, वह इस realm के ऑथराइज़ेशन सर्वर के साथ प्रकाशित होता है। कार्ड हटाने के लिए उसे खाली सहेजें। रजिस्ट्री के कॉलर इस realm का एक्सेस टोकन प्रस्तुत करते हैं।",
+  "card.save": "Agent Card सहेजें",
+  "card.skillsHelp": "कार्ड के हर कौशल को एजेंट के एप्लिकेशन की अनुमति बनाता है, ताकि टोकन को एक कौशल तक सीमित किया जा सके। दिए जाने तक नई अनुमति किसी के पास नहीं होती।",
+  "card.skills": "कौशलों को अनुमतियाँ बनाएँ",
+  "card.checkHeading": "Agent Card की जाँच करें",
+  "card.checkHelp": "इस प्लेटफ़ॉर्म की कुंजियों से Agent Card के हस्ताक्षर की जाँच करता है। कुछ भी सहेजा नहीं जाता।",
+  "card.check": "जाँचें"
 }

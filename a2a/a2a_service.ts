@@ -94,23 +94,23 @@ class A2aService {
   }
 
   // One refusal, as JSON, which no cache keeps.
-  private refuse(res: Json, status: number, error: string, code: string,
-      why: string): void {
+  private answerNo(res: Json, status: number, error: string,
+      code: string, why: string): void {
     const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering A2aService.refuse(). " + code);
+    log.debug("Entering A2aService.answerNo(). " + code);
     // error-code: none — each caller names its own
     codes.mark(res, code);
     res.status(status).set('Cache-Control', 'no-store')
       .json({ error: error, error_description: why });
-    log.debug("Leaving A2aService.refuse().");
+    log.debug("Leaving A2aService.answerNo().");
   }
 
-  private notFound(res: Json): void {
+  private hide(res: Json): void {
     const { log } = this.deps;
-    log.debug("Entering A2aService.notFound().");
-    this.refuse(res, HttpStatus.NOT_FOUND, 'not_found', 'STS-A2A-0006',
+    log.debug("Entering A2aService.hide().");
+    this.answerNo(res, HttpStatus.NOT_FOUND, 'not_found', 'STS-A2A-0006',
       'There is no Agent Card at this address.');
-    log.debug("Leaving A2aService.notFound().");
+    log.debug("Leaving A2aService.hide().");
   }
 
   private failed(res: Json, e: unknown): void {
@@ -118,7 +118,7 @@ class A2aService {
     log.debug("Entering A2aService.failed().");
     log.error(codes.tag('STS-A2A-0005') + 'a2a: an Agent Card could not be ' +
               'answered: ' + ((e && (e as Error).message) || e));
-    this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable',
+    this.answerNo(res, HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable',
       'STS-A2A-0005', 'The Agent Cards cannot be read now. Try again.');
     log.debug("Leaving A2aService.failed().");
   }
@@ -137,7 +137,7 @@ class A2aService {
       this.deps.vcAgent().callerOf(presented));
     if (!caller) {
       res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
-      this.refuse(res, HttpStatus.UNAUTHORIZED, 'invalid_token',
+      this.answerNo(res, HttpStatus.UNAUTHORIZED, 'invalid_token',
         'STS-A2A-0010', 'This access token names nobody of this realm, or ' +
         'it was revoked.');
     }
@@ -168,14 +168,14 @@ class A2aService {
       return;
     }
     if (!held || !held.card || (!open && !caller)) {
-      this.notFound(res);
+      this.hide(res);
       log.debug("Leaving A2aService.card(). None.");
       return;
     }
     const made = cards.works(held) && (open || cards.readable(caller, held))
       ? await cards.published(held, this.deps.baseUrlOf(req)) : null;
     if (!made) {
-      this.notFound(res);
+      this.hide(res);
       log.debug("Leaving A2aService.card(). Not shown.");
       return;
     }
@@ -206,7 +206,7 @@ class A2aService {
     const { log, cards } = this.deps;
     log.debug("Entering A2aService.registry().");
     if (!cards.enabled()) {
-      this.notFound(res);
+      this.hide(res);
       log.debug("Leaving A2aService.registry(). Off.");
       return;
     }
@@ -219,7 +219,7 @@ class A2aService {
     const limit = query.ok
       ? Number(query.value.limit || A2aProperties.PAGE_DEFAULT) : 0;
     if (!query.ok || limit < 1 || limit > A2aProperties.PAGE_MAX) {
-      this.refuse(res, HttpStatus.BAD_REQUEST, 'invalid_request',
+      this.answerNo(res, HttpStatus.BAD_REQUEST, 'invalid_request',
         'STS-A2A-0009', 'skill, tag and q are each a text given once, cursor ' +
         'is the `next` of the page before, and limit is 1 to ' +
         A2aProperties.PAGE_MAX + '.');
@@ -255,7 +255,7 @@ class A2aService {
       answered((req, res) => this.registry(req, res)));
     app.get(agentCards.AgentCards.KEYS_PATH, answered(async (_req, res) => {
       if (!cards.enabled()) {
-        this.notFound(res);
+        this.hide(res);
         return;
       }
       res.set('Cache-Control', 'no-store')

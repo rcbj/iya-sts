@@ -99,6 +99,10 @@
     "en": "6803d7137bac3178",
     "text": "full para sa mandatoryong feature set: ang policy language, ang pitong decision value kasama ang tatlong extended Indeterminate, target matching, mga condition, mga variable, ang labindalawang combining algorithm, mga obligation at advice, mga policy reference, at ang standard function library sa lahat ng labimpitong datatype. Sinusuri laban sa OASIS conformance suite — 454 sa 455 na mandatoryong case ang pumapasa, at ang nag-iisang exception ay nakatala kasama ang argumento nito sa xacml/conformance/MANIFEST.js. HINDI saklaw: AttributeSelector at ang mga XPath function (Indeterminate ang policy na gumagamit ng isa sa halip na tahimik na walang laman), ang Multiple Decision at Hierarchical Resource profile, at administrative delegation."
   },
+  "stsmetadata.specs.a2a10.coverage": {
+    "en": "d07326cb5e8c36e8",
+    "text": "partial: ang Agent Card (section 4.4) ng mga nakarehistrong ahente ng isang realm, na ang mga security scheme ng section 4.5 ay pinupunan mula sa authorization server ng realm na ito kung walang pinapangalanan ang card, nilagdaan sa ibabaw ng RFC 8785 na anyo nito (section 8.4), inihahatid na may ETag at max-age (section 8.6), at sinusuri kung ibang issuer ang lumagda rito; at isang registry ng mga card (section 8.2), na ang interface ay sarili ng serbisyong ito, dahil walang tinutukoy ang specification. Kulang: bawat operation sa mga mensahe at task, na sinasagot ng isang ahente at hindi ng isang identity provider."
+  },
   "stsmetadata.specs.authzen10.coverage": {
     "en": "73b5afdb5c895b9d",
     "text": "partial: ang Access Evaluation API (section 6), pinagpapasyahan ng XACML engine laban sa root policy ng realm sa pamamagitan ng per-realm na attribute catalogue, na may X-Request-ID at ang section 11.3 challenge, ang Access Evaluations API (section 7) na may tatlong semantics nito, at ang PDP metadata (section 9) sa dalawang anyo nito, kasama ang signed_metadata, at ang Obligations Profile draft para sa PEP na nagdedeklara ng mga type, at ang tatlong Search API (section 8) sa mga tao, application, API, delegation relationship at policy action ng serbisyong ito, may paging at hindi transitive. Kulang: per-result na obligation sa isang search, at ang OAuth profile, na draft pa rin."
@@ -994,6 +998,18 @@
   "stsmetadata.endpoints./xacml/pip.what": {
     "en": "8d15807def09ebea",
     "text": "XML ang pasok, XML ang labas. Mag-POST ng <PIPRequest> na may dalang XACML <Request> na pinagpapasyahan mo at isang <AttributeDesignator> bawat attribute na kailangan; makakatanggap ng <Attributes> pabalik SA HUGIS NA DINADALA ITO NG ISANG <Request>. UMIIRAL ITO DAHIL ANG REMOTE PEP AY MAY HAWAK NG ENGINE AT HINDI NG DIRECTORY: ang PIP ng serbisyong ito AY ou=users, kaya ang policy na nagtatalaga ng attribute na hindi dinala ng request ay nare-resolve sa walang lamang bag sa ibang container at sa tunay na value dito — iisang policy na nagpapasya nang dalawang paraan sa dalawang enforcement point, na siyang drift na pinipigilan ng shared repository, na muling lumilitaw isang layer pababa. WALANG PIP PROTOCOL NA TINUTUKOY ANG XACML, kaya kakaunti hangga't maaari ang iniimbento nito: ang parehong direksyon ay sariling XML ng XACML, binabasa at isinusulat ng xacml_xml.js at hindi ng anumang bago, at ang response ay isang REQUEST FRAGMENT na isinisingit ng PEP sa sarili nitong request — pagkatapos nito ay nahahanap ng engine nito ang mga value kung saan tumitingin ang designator, nang walang pagsasalin at walang branch. Sumasagot ito sa pamamagitan ng PAREHONG resolverFor() na ibinibigay sa embedded PDP, kaya hindi sila magkakasalungat, at nire-resolve nito ang entry nang ISANG BESES bawat tawag para hindi makakita ng dalawang magkaibang tao ang isang batch ng designator. TATLONG PATAKARAN: ang hindi na-resolve na designator ay WALANG <Attribute> at hindi kailanman walang lamang attribute o error, dahil ganoon ang hitsura ng request na hindi kailanman nagdala nito; binabasa ang MustBePresent at HINDI inilalapat, dahil kung ano ang ibig sabihin ng walang lamang bag ay itinatakda ng designator at ng function na pinagbibigyan nito, na parehong nasa engine ng CALLER; at ang access-subject category lang ang nare-resolve. Ang limang dahilan kung bakit puwedeng walang laman ang bag ay ibinabalik sa <Unresolved>, sa SARILING namespace ng serbisyong ito para hindi ito makita ng PEP na XACML core namespace lang ang binabasa. Nangangailangan ito ng REMOTE_PEPS sa halip na XACML_USER na hinihingi ng natitirang bahagi ng /xacml — ang nag-iisang endpoint dito na ang role ay hindi sumusunod sa path nito, dahil ang ibinabalik ay sariling data ng isang tao at hindi patakarang puwedeng suriin ng sinuman."
+  },
+  "stsmetadata.endpoints./a2a/agents/:id/agent-card.json.what": {
+    "en": "8fd45861d45f847f",
+    "text": "Ang A2A 1.0 Agent Card na ibinigay ng isang administrator sa isang nakarehistrong ahente, nilagdaan gamit ang sariling key ng realm na ito para sa mga card. Sumasagot ang ahente sa mga address na pinapangalanan ng card; walang sinasagot na A2A message ang serbisyong ito. Ang card na ipinapakita sa lahat ay hindi nangangailangan ng kredensyal. Ang nasa registry ay nangangailangan ng access token ng realm na ito, at ang bawat iba pa ay 404, gayundin ang card ng ahenteng suspendido o naka-hold."
+  },
+  "stsmetadata.endpoints./a2a/registry/agents.what": {
+    "en": "721ddc8ea37a3d5f",
+    "text": "Ang mga ahenteng ang card ay ipinapakita sa tumatawag, ayon sa ?skill=, ?tag= o sa mga salita ng ?q=, isang page sa bawat pagkakataon gamit ang ?limit= at ?cursor=. Naka-link ang bawat row sa nilagdaang card. Nagpapakita ang tumatawag ng access token ng realm na ito, at sinasabi ng agentCardReaders ng access-control policy kung aling mga uri ng tumatawag ang pinapapasok. Maaaring mas kaunti ang row ng isang page kaysa sa nabasa; sinasabi ng `next` kung dapat pang magpatuloy."
+  },
+  "stsmetadata.endpoints./a2a/jwks.what": {
+    "en": "609d5b0d743c0a48",
+    "text": "Ang mga public key ng mga lagda sa Agent Card ng realm na ito, ang `jku` ng bawat isa. Wala silang ibang pinipirmahan at wala sila sa anumang ibang key set ng realm."
   },
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
@@ -4774,6 +4790,10 @@
   "stsmetadata.protocols.XACML.what": {
     "en": "67c5a7f56c196939",
     "text": "Isang Policy Decision Point, isang policy repository na AY ang ou=policies sa embedded directory, isang Policy Information Point na nagbabasa ng mga attribute mula sa sariling entry ng subject, at isang embedded na Policy Enforcement Point. ANG NAG-IISANG FAMILY DITO NA SUMASAGOT SA TANONG TUNGKOL SA HANGGANAN NG IBA: bawat ibang protocol sa serbisyong ito ay nag-a-authenticate o nagpo-provision ng isang tao, at ang isang ito ay inaabutan ng subject na na-authenticate na sa ibang lugar at tinatanong kung maaari sila. Pinanghahawakan sa OASIS conformance suite sa halip na sa test na isinulat dito."
+  },
+  "stsmetadata.protocols.A2A Agent Cards.what": {
+    "en": "0ad1540574b0fca9",
+    "text": "Ang mga Agent Card ng mga nakarehistrong ahente ng realm, para sa mga client at ahenteng gumagamit ng Agent2Agent protocol: kung ano ang ginagawa ng ahente, kung saan ito sumasagot at kung aling access token ang tinatanggap nito, nilagdaan ng realm. Ang card ay nakatago sa sariling entry ng ahente at hindi ipinapakita kaninuman hangga't hindi iba ang sinasabi ng isang administrator."
   },
   "stsmetadata.protocols.AuthZEN.what": {
     "en": "fd1e05bdba949f8d",

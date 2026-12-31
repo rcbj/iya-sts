@@ -9999,6 +9999,30 @@
     "en": "b02ca7d48b1cb3f5",
     "text": "Wie lange auf die Antwort eines PEP auf einen Anstoß gewartet wird. MIT ABSICHT KÜRZER ALS DIE ZEHN SEKUNDEN VON SSF, und der Grund ist das, was einen Anstoß zum Anstoß macht: Ein verlorener Push ist ein verlorenes Ereignis, daher wartet SSF; ein verlorener Anstoß kostet die Latenz eines Abfrageintervalls und sonst gar nichts, daher ist das Warten der teure Fehler. Was darauf WARTET, ist das Konsolenformular der Person, die gerade eine Richtlinie gespeichert hat."
   },
+  "a2a.enabled|label": {
+    "en": "b9fe0d1a8c3ee7fc",
+    "text": "Agent Cards veröffentlichen"
+  },
+  "a2a.enabled|description": {
+    "en": "43b1784ad91694c5",
+    "text": "Wenn eingeschaltet, veröffentlicht der Vertrauensbereich die A2A Agent Cards seiner Agenten unter /a2a, jede nur für diejenigen, denen ein Administrator sie gezeigt hat. Eine neue Karte wird niemandem gezeigt. Ausgeschaltet bleiben die Routen registriert und antworten mit 404, und die Karten bleiben erhalten."
+  },
+  "a2a.signingAlgorithms|label": {
+    "en": "21822c178a8c9acc",
+    "text": "Signaturalgorithmen für Agent Cards"
+  },
+  "a2a.signingAlgorithms|description": {
+    "en": "1874f4feb5e4d07a",
+    "text": "Mit welchen Algorithmen eine veröffentlichte Agent Card signiert wird, je eine Signatur pro Algorithmus. ES256 ist, was A2A 1.0-Clients lesen. Wird ML-DSA-65 hinzugefügt, steht eine Post-Quantum-Signatur daneben, etwa 4 KB mehr in jeder Karte. Die Schlüssel sind die eigenen des Vertrauensbereichs für Karten und signieren nichts anderes; sie werden unter /a2a/jwks veröffentlicht."
+  },
+  "a2a.cardMaxAgeS|label": {
+    "en": "8f8e7771878617d0",
+    "text": "Wie lange eine Agent Card zwischengespeichert wird (s)"
+  },
+  "a2a.cardMaxAgeS|description": {
+    "en": "53f8c4a3bc41c760",
+    "text": "Das Cache-Control max-age einer veröffentlichten Agent Card. Ein Client darf eine Karte so lange weiterverwenden, nachdem sie geändert oder zurückgezogen wurde. Eine Karte der Registry wird nie von einem gemeinsam genutzten Cache gespeichert."
+  },
   "authzen.enabled|label": {
     "en": "82d2f79b7a0ac393",
     "text": "AuthZEN aktiviert"

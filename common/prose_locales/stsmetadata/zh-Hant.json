@@ -99,6 +99,10 @@
     "en": "6803d7137bac3178",
     "text": "full——就必要功能集而言：原則語言、七種決策值（包括三種延伸的 Indeterminate）、目標比對、條件、變數、十二種組合演算法、義務與建議、原則參照，以及涵蓋全部十七種資料類型的標準函式庫。依 OASIS 一致性測試套件檢驗——455 個必要案例中通過 454 個，唯一的例外連同其論證記錄於 xacml/conformance/MANIFEST.js。「未」涵蓋：AttributeSelector 與 XPath 函式（使用它們的原則會是 Indeterminate，而不是默默為空）、Multiple Decision 與 Hierarchical Resource 設定檔，以及管理委派。"
   },
+  "stsmetadata.specs.a2a10.coverage": {
+    "en": "d07326cb5e8c36e8",
+    "text": "partial: 領域中已註冊代理程式的 Agent Card（第 4.4 節），在卡片未指明時，第 4.5 節的安全性方案由本領域的授權伺服器填入，對其 RFC 8785 形式簽章（第 8.4 節），提供時帶有 ETag 和 max-age（第 8.6 節），對其他簽發者簽章的卡片進行驗證；以及卡片登錄表（第 8.2 節），其介面是本服務自有的，因為規格沒有定義任何介面。缺少：對訊息和任務的所有操作，這些由代理程式回應，而身分提供者不回應。"
+  },
   "stsmetadata.specs.authzen10.coverage": {
     "en": "73b5afdb5c895b9d",
     "text": "partial：存取評估 API（第 6 節），由 XACML 引擎依據領域根原則、透過每個領域的屬性目錄作出決定，支援 X-Request-ID 與第 11.3 節的挑戰；存取批次評估 API（第 7 節）及其三種語意；PDP 中繼資料（第 9 節）的兩種形式，包括 signed_metadata；供宣告類型之 PEP 使用的 Obligations Profile 草案；以及針對本服務自有的人員、應用程式、API、委派關係與原則動作的三個搜尋 API（第 8 節），分頁且不具傳遞性。尚缺：搜尋中逐結果的 obligations，以及仍為草案的 OAuth 設定檔。"
@@ -994,6 +998,18 @@
   "stsmetadata.endpoints./xacml/pip.what": {
     "en": "8d15807def09ebea",
     "text": "XML 進、XML 出。POST 一個 <PIPRequest>，攜帶你正在決策的 XACML <Request>，以及每個所需屬性一個 <AttributeDesignator>；取回的 <Attributes> 會「以 <Request> 攜帶它們的形狀」呈現。它之所以存在，是因為遠端 PEP 擁有引擎而沒有目錄：本服務的 PIP「就是」ou=users，因此一項指定了請求未攜帶之屬性的原則，在另一個容器中會解析為空袋，在這裡則解析為真實的值——同一項原則在兩個強制執行點做出兩種決策，這正是共用存放庫要防止的偏移在低一層重新出現。XACML 並未定義 PIP 協定，因此這裡盡可能少發明：兩個方向都是 XACML 自己的 XML，由 xacml_xml.js 讀寫，而非任何新元件，回應則是一個 PEP 拼接進自己請求的「請求片段」——之後其引擎就會在指定子（designator）尋找的地方找到這些值，無需轉換也無需分支。它透過交給內嵌 PDP 的「同一個」resolverFor() 回答，因此兩者不可能不一致，而且每次呼叫只解析項目「一次」，讓一批指定子不會看到兩個不同的人。三條規則：無法解析的指定子是「不存在」的 <Attribute>，絕不是空的或錯誤，因為那正是從未攜帶它的請求的樣子；MustBePresent 會被讀取但「不」套用，因為空袋的意義由指定子以及它被交付的函式決定，兩者都在「呼叫端」的引擎中；且只有 access-subject 類別會被解析。袋子可能為空的五個原因會在 <Unresolved> 中傳回，使用本服務「自己的」命名空間，讓只讀取 XACML 核心命名空間的 PEP 永遠看不到它。它需要 REMOTE_PEPS，而非 /xacml 其餘部分所需的 XACML_USER——這是此處唯一角色不依循其路徑的端點，因為傳回的是一個人自己的資料，而不是任何人都可以檢查的規則。"
+  },
+  "stsmetadata.endpoints./a2a/agents/:id/agent-card.json.what": {
+    "en": "8fd45861d45f847f",
+    "text": "管理員為已註冊代理程式提供的 A2A 1.0 Agent Card，由本領域自有的卡片金鑰簽章。代理程式在卡片指名的位址回應；本服務不回應任何 A2A 訊息。向所有人展示的卡片無需憑證。登錄表中的卡片需要本領域的存取權杖，其他卡片一律回應 404，被暫停或扣留的代理程式的卡片也是如此。"
+  },
+  "stsmetadata.endpoints./a2a/registry/agents.what": {
+    "en": "721ddc8ea37a3d5f",
+    "text": "向呼叫端展示其卡片的代理程式，依 ?skill=、?tag= 或 ?q= 中的字詞查找，使用 ?limit= 和 ?cursor= 每次傳回一頁。每一列連結到已簽章的卡片。呼叫端出示本領域的存取權杖，存取控制政策的 agentCardReaders 規定哪些種類的呼叫端可被接納。一頁中的列數可能少於讀取的列數；`next` 指明是否繼續。"
+  },
+  "stsmetadata.endpoints./a2a/jwks.what": {
+    "en": "609d5b0d743c0a48",
+    "text": "本領域 Agent Card 簽章的公開金鑰，即每個簽章的 `jku`。它們不簽署任何其他內容，也不在本領域的任何其他金鑰集中。"
   },
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
@@ -4774,6 +4790,10 @@
   "stsmetadata.protocols.XACML.what": {
     "en": "67c5a7f56c196939",
     "text": "一個 Policy Decision Point、一個「就是」內嵌目錄中 ou=policies 的原則存放庫、一個從主體自身項目讀取屬性的 Policy Information Point，以及一個內嵌的 Policy Enforcement Point。「此處唯一回答關於他人界限之問題的系列」：本服務上的其他每個協定都在驗證或佈建某人，而這一個則是接收一個已在別處通過驗證的主體，並被詢問其是否可以。以 OASIS 合規測試套件為準，而非以此處撰寫的測試為準。"
+  },
+  "stsmetadata.protocols.A2A Agent Cards.what": {
+    "en": "0ad1540574b0fca9",
+    "text": "本領域已註冊代理程式的 Agent Card，供使用 Agent2Agent 協定的用戶端和代理程式使用：代理程式做什麼、在何處回應以及接受哪種存取權杖，由本領域簽章。卡片保存在代理程式自身的項目上，在管理員另行指定之前不向任何人展示。"
   },
   "stsmetadata.protocols.AuthZEN.what": {
     "en": "fd1e05bdba949f8d",

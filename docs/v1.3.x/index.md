@@ -422,6 +422,7 @@ This table is the same ground by protocol family.
 | The W3C VC API (VCALM) — an issuer, holder, verifier and status service over Data Integrity (RDFC, JCS, ecdsa-sd-2023) and VC-JOSE-COSE, and DID resolution; off until a realm turns it on | `/vc-api/*` | [vc-api](vc-api.md) |
 | Shared Signals (SSF 1.0) with CAEP and RISC — a transmitter, and a receiver of its own | `/ssf/*`, `/admin/ssf` | [shared-signals](shared-signals.md) |
 | XACML 3.0 and ALFA — a PDP, a policy repository, and the PEPs that decide this service's own issuance | `/xacml/*`, `/admin/xacml` | [xacml](xacml.md) |
+| Agent2Agent (A2A) protocol 1.0 — the signed Agent Cards of the realm's agents, and a registry of them | `/a2a/*` | [a2a](a2a.md) |
 | AuthZEN Authorization API 1.0 — access evaluations over the same XACML engine, mapped through a per-realm attribute catalogue | `/access/v1/*` | [authzen](authzen.md) |
 | Envoy external authorization, version 3 — a gateway asks about one HTTP request over gRPC, answered as an AuthZEN evaluation. Off by default | `/envoy.service.auth.v3.Authorization/Check` | [external authorization](external-authorization.md) |
 | AuthZEN Access Request and Approval Profile 1.0 (draft) — a denial the policy marks as requestable, a task an approver decides, and an approval the same policy reads on the next evaluation | `/access/v1/access-requests` | [authzen](authzen.md#access-requests-and-approvals) |

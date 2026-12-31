@@ -79,6 +79,14 @@
     "en": "6965ae9cced8a957",
     "text": "Son propre référentiel de politiques (ou=policies) et son propre registre de PEP distants (ou=peps), tous deux dans l’annuaire du domaine. Le référentiel d’un nouveau domaine commence VIDE et ne se rabat jamais sur celui du domaine par défaut, ce qui couplerait deux domaines : les deux politiques par lesquelles ce service décide de ses propres émissions et accès sont intégrées et APPELÉES, si bien qu’elles décident dans chaque domaine, et une entrée du référentiel d’un domaine ne les remplace que dans ce domaine. Un PEP distant appartient au domaine dans lequel il est enregistré, et le certificat de son écouteur HTTPS est émis par l’AC émettrice pep-tls de ce domaine."
   },
+  "realms.support.a2a-agent-cards.family": {
+    "en": "87a2ea0b86690300",
+    "text": "Agent Cards A2A"
+  },
+  "realms.support.a2a-agent-cards.note": {
+    "en": "45b773fcaff4dbef",
+    "text": "Une carte se trouve sur l’entrée de son agent dans l’annuaire propre au domaine, est signée avec la clé propre au domaine pour les cartes et désigne le serveur d’autorisation propre au domaine. Le registre accepte les jetons d’accès propres au domaine, et chaque paramètre a2a.* est celui du domaine."
+  },
   "realms.support.authzen.family": {
     "en": "2986dab4911b3205",
     "text": "AuthZEN"

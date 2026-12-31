@@ -53812,6 +53812,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
 
 @hoisted model AgentCardVerified {
   `ok`: boolean;
+  @js(#{`description`:"The finding, as a sentence."})
+  `message`: string;
   @js(#{`description`:"Whether a signature of the card verifies with one of those keys."})
   `verified`: boolean;
   @js(#{`description`:"The algorithm of that signature."})

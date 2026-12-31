@@ -99,6 +99,10 @@
     "en": "6803d7137bac3178",
     "text": "full för den obligatoriska funktionsuppsättningen: policyspråket, de sju beslutsvärdena inklusive de tre utökade Indeterminate, målmatchning, villkor, variabler, de tolv kombinationsalgoritmerna, obligations och advice, policyreferenser, och standardfunktionsbiblioteket över alla sjutton datatyper. Hållen mot OASIS konformitetssvit — 454 av de 455 obligatoriska fallen godkänns, och det enda undantaget är dokumenterat med sitt argument i xacml/conformance/MANIFEST.js. INTE täckt: AttributeSelector och XPath-funktionerna (en policy som använder en av dem är Indeterminate snarare än tyst tom), profilerna Multiple Decision och Hierarchical Resource, och administrativ delegering."
   },
+  "stsmetadata.specs.a2a10.coverage": {
+    "en": "d07326cb5e8c36e8",
+    "text": "partial: Agent Card (avsnitt 4.4) för en sfärs registrerade agenter, med säkerhetsschemana i avsnitt 4.5 ifyllda från den här sfärens auktoriseringsserver där kortet inte anger några, signerat över sin form enligt RFC 8785 (avsnitt 8.4), serverat med en ETag och en max-age (avsnitt 8.6) och kontrollerat när en annan utfärdare har signerat det; samt ett register över korten (avsnitt 8.2), vars gränssnitt är den här tjänstens eget eftersom specifikationen inte definierar något. Saknas: varje operation på meddelanden och uppgifter, som en agent besvarar och en identitetsleverantör inte gör."
+  },
   "stsmetadata.specs.authzen10.coverage": {
     "en": "73b5afdb5c895b9d",
     "text": "partial: Access Evaluation API (avsnitt 6), avgjort av XACML-motorn mot sfärens rotpolicy genom en attributkatalog per sfär, med X-Request-ID och utmaningen i avsnitt 11.3, Access Evaluations API (avsnitt 7) med dess tre semantiker, och PDP-metadata (avsnitt 9) i båda formerna, signed_metadata inkluderad, samt utkastet Obligations Profile för en PEP som deklarerar typerna, och de tre Search API:erna (avsnitt 8) över den här tjänstens egna personer, applikationer, API:er, delegeringsrelationer och policyåtgärder, sidindelade och inte transitiva. Saknas: obligations per resultat i en sökning, och OAuth-profilen, fortfarande ett utkast."
@@ -994,6 +998,18 @@
   "stsmetadata.endpoints./xacml/pip.what": {
     "en": "8d15807def09ebea",
     "text": "XML in, XML ut. POSTa en <PIPRequest> som bär den XACML-<Request> du fattar beslut om och en <AttributeDesignator> per önskat attribut; få tillbaka <Attributes> I DEN FORM SOM EN <Request> BÄR DEM. DEN FINNS EFTERSOM EN FJÄRR-PEP HAR MOTORN MEN INTE KATALOGEN: den här tjänstens PIP ÄR ou=users, så en policy som pekar ut ett attribut som begäran inte bar löses upp till en tom påse i en annan container och till ett verkligt värde här — samma policy som beslutar på två sätt i två upprätthållandepunkter, vilket är den avvikelse som ett delat förråd finns för att förhindra, återuppdykande ett lager längre ner. XACML DEFINIERAR INGET PIP-PROTOKOLL, så detta hittar på så lite som möjligt: båda riktningarna är XACML:s egen XML, läst och skriven av xacml_xml.js snarare än av något nytt, och svaret är ett BEGÄRANSFRAGMENT som en PEP fogar in i sin egen begäran — varefter dess motor hittar värdena där en designator letar efter dem, utan översättning och utan förgrening. Den svarar via SAMMA resolverFor() som den inbäddade PDP:n får, så de två kan inte vara oense, och den löser upp posten EN GÅNG per anrop så att en grupp designatorer inte kan se två olika personer. TRE REGLER: en oupplöst designator är ett FRÅNVARANDE <Attribute> och aldrig ett tomt eller ett fel, eftersom det är så en begäran som aldrig bar det ser ut; MustBePresent läses men tillämpas INTE, eftersom vad en tom påse betyder avgörs av designatorn och den funktion den lämnas till, båda i ANROPARENS motor; och endast kategorin access-subject löses upp. De fem skälen till att en påse kan vara tom kommer tillbaka i <Unresolved>, i den här tjänstens EGEN namnrymd så att en PEP som bara läser XACML:s kärnnamnrymd aldrig ser det. Den kräver REMOTE_PEPS snarare än den XACML_USER som resten av /xacml vill ha — den enda slutpunkten här vars roll inte följer dess sökväg, eftersom det som kommer tillbaka är en persons egna data snarare än en regel som vem som helst får kontrollera."
+  },
+  "stsmetadata.endpoints./a2a/agents/:id/agent-card.json.what": {
+    "en": "8fd45861d45f847f",
+    "text": "Det A2A 1.0 Agent Card som en administratör har gett en registrerad agent, signerat med den här sfärens egen nyckel för kort. Agenten svarar på de adresser som kortet anger; den här tjänsten besvarar inga A2A-meddelanden. Ett kort som visas för alla kräver inga autentiseringsuppgifter. Ett i registret kräver ett åtkomsttoken från den här sfären, och alla andra ger 404, liksom kortet för en agent som är suspenderad eller spärrad."
+  },
+  "stsmetadata.endpoints./a2a/registry/agents.what": {
+    "en": "721ddc8ea37a3d5f",
+    "text": "De agenter vars kort visas för anroparen, efter ?skill=, ?tag= eller orden i ?q=, en sida i taget med ?limit= och ?cursor=. Varje rad länkar till det signerade kortet. Anroparen uppvisar ett åtkomsttoken från den här sfären, och åtkomstkontrollpolicyns agentCardReaders anger vilka slags anropare som släpps in. En sida kan innehålla färre rader än vad som lästes; `next` anger om man ska gå vidare."
+  },
+  "stsmetadata.endpoints./a2a/jwks.what": {
+    "en": "609d5b0d743c0a48",
+    "text": "De publika nycklarna för den här sfärens Agent Card-signaturer, `jku` för var och en. De signerar inget annat och finns inte i någon annan av sfärens nyckeluppsättningar."
   },
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
@@ -4774,6 +4790,10 @@
   "stsmetadata.protocols.XACML.what": {
     "en": "67c5a7f56c196939",
     "text": "En Policy Decision Point, ett policyförråd som ÄR ou=policies i den inbäddade katalogen, en Policy Information Point som läser attribut från subjektets egen post, och en inbäddad Policy Enforcement Point. DEN ENDA FAMILJEN HÄR SOM BESVARAR EN FRÅGA OM NÅGON ANNANS GRÄNS: varje annat protokoll i den här tjänsten autentiserar eller provisionerar någon, och det här får ett subjekt som redan har autentiserats någon annanstans och tillfrågas om de får. Hålls till OASIS konformitetssvit snarare än till ett test skrivet här."
+  },
+  "stsmetadata.protocols.A2A Agent Cards.what": {
+    "en": "0ad1540574b0fca9",
+    "text": "Agent Cards för sfärens registrerade agenter, för klienter och agenter som talar protokollet Agent2Agent: vad en agent gör, var den svarar och vilket åtkomsttoken den tar emot, signerat av sfären. Ett kort förvaras på agentens egen post och visas inte för någon förrän en administratör bestämmer något annat."
   },
   "stsmetadata.protocols.AuthZEN.what": {
     "en": "fd1e05bdba949f8d",

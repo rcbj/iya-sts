@@ -494,6 +494,13 @@ class AgentsApi {
           log.debug("Entering the management API agent card check.");
           const body = parseBody(req) || {};
           return Promise.resolve().then(function (): Promise<Json> {
+            const barred = self.deps.administration().decide({
+              kind: 'agent-card', id: String(body.platform || '').trim(),
+              act: 'verify', relations: [], state: [],
+              caller: self.deps.administration().fromManagement(req, res) });
+            if (barred) {
+              return Promise.resolve(barred);
+            }
             let card: Json = null;
             try {
               card = JSON.parse(String(body.card || ''));

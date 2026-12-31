@@ -316,6 +316,7 @@ answers:
 | `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners, roles`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
 | `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
 | `agentRegistrants` | `publisher` | Whose agents may [register themselves](agent-registration.md): `publisher`, `anyone` or `none` |
+| `agentCardReaders` | `agent, application, person` | Which kinds of caller read the registry of [Agent Cards](a2a.md#who-sees-a-card) with an access token of the realm, or `none` |
 | `supervisorAgentActions` | `read, suspend, resume, quarantine, releaseQuarantine, review` | What an [Agent Supervisor](agent-governance.md#the-agent-supervisor) may do to an agent. An act that is not one of these is never given |
 | `supervisorDelegationActions` | `read, suspend, resume` | What an Agent Supervisor may do to a delegation |
 | `supervisorHoldActions` | `read, place, restore` | What an Agent Supervisor may do about a hold |
@@ -589,7 +590,9 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `unrestrict`, `expire`, `revoke`, `terminate`, `quarantine` and
 `releaseQuarantine`. `askSponsor`, `review` and `runDrill` are described under
 [Governance of agents](agent-governance.md), and `registerSchema` under
-[What a request must hold](#what-a-request-must-hold). The credential actions are
+[What a request must hold](#what-a-request-must-hold). `setCard`,
+`importCardSkills` and `verifyCard` are described under
+[Agent Cards for the A2A protocol](a2a.md). The credential actions are
 `issueCredential`, `rotateCredential`, `activateCredential`,
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a
@@ -1417,7 +1420,8 @@ the accountability record. Each tab has an address of its own, such as
 `/admin/agent-holds`, so a link to one opens it.
 
 The first tab draws the list and, with `?agent=<id>`, one agent, with tabs for
-its overview, its people, its credentials, what it may do, its schemas,
+its overview, its people, its credentials, what it may do, its
+[Agent Card](a2a.md), its schemas,
 stopping and reviewing it, and its sessions and audit trail.
 The filter is a GET. Update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its

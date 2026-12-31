@@ -541,7 +541,7 @@ class AgentCards {
    *
    * @param card - the card
    * @param platformId - the registration, or '' for this realm's own cards
-   * @returns a promise of `{ ok, verified, alg, kid, errors }`
+   * @returns a promise of `{ ok, message, verified, alg, kid, conforms, errors }`
    */
   async verify(card: Json, platformId: string): Promise<Json> {
     const { log } = this.deps;
@@ -574,7 +574,10 @@ class AgentCards {
       .keysFrom(document).keys || [];
     const found = await AgentCard.verify(card, keys);
     log.debug("Leaving AgentCards.verify(). " + !!found);
-    return { ok: true, verified: !!found, alg: found ? found.alg : null,
+    return { ok: true, message: found
+      ? 'The signature of the card verifies with the key ' + found.kid + '.'
+      : 'No signature of the card verifies with these keys.',
+             verified: !!found, alg: found ? found.alg : null,
              kid: found ? found.kid : null, conforms: checked.ok,
              errors: checked.errors };
   }

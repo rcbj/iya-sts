@@ -79,6 +79,14 @@
     "en": "6965ae9cced8a957",
     "text": "Su propio repositorio de políticas (ou=policies) y registro de PEP remotos (ou=peps), ambos en el directorio del dominio. El repositorio de un dominio nuevo empieza VACÍO y nunca recurre al del dominio predeterminado, lo que acoplaría dos dominios: las dos políticas con las que este servicio decide su propia emisión y acceso están integradas y se LLAMAN, así que deciden en todos los dominios, y una entrada del repositorio en un dominio las anula solo allí. Un PEP remoto pertenece al dominio en el que está registrado, y el certificado de su escucha HTTPS lo emite la CA emisora pep-tls de ese dominio."
   },
+  "realms.support.a2a-agent-cards.family": {
+    "en": "87a2ea0b86690300",
+    "text": "Agent Cards de A2A"
+  },
+  "realms.support.a2a-agent-cards.note": {
+    "en": "45b773fcaff4dbef",
+    "text": "Una tarjeta está en la entrada de su agente en el directorio propio del dominio, está firmada con la clave propia del dominio para tarjetas y nombra el servidor de autorización propio del dominio. El registro acepta los tokens de acceso propios del dominio, y cada ajuste a2a.* es del dominio."
+  },
   "realms.support.authzen.family": {
     "en": "2986dab4911b3205",
     "text": "AuthZEN"

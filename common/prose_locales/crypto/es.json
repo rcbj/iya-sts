@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "El token de sincronización del PEP remoto, que es un detector de cambios y no un mecanismo de seguridad"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "Cada Agent Card publicada: un JWS separado sobre la forma RFC 8785 de la tarjeta, uno por cada algoritmo de a2a.signingAlgorithms."
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "Una Agent Card procedente de otro lugar, con las claves de una plataforma de agentes registrada; el token de acceso del registro, mediante la propia verificación JWS de este dominio (véase OAuth2 / OIDC)."
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Nada."
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Nada."
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "SHA-256 de la tarjeta canónica, como su ETag."
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "Las claves propias del dominio para las Agent Cards, una por cada algoritmo. No firman nada más, se rotan junto con los firmantes de credenciales y se publican en /a2a/jwks."
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "No obtiene ninguna clave que una tarjeta indique con jku: una clave a la que apunta la propia tarjeta no demuestra nada sobre quién la creó."
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "La firma de una Agent Card"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "El resumen con el que se forma un ETag"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "Nada. Una decisión es un booleano JSON y no lleva firma; el documento de metadatos no está firmado (signed_metadata no se produce)."

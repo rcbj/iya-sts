@@ -10,7 +10,7 @@
   "reason": "Motif",
   "create": "Enregistrer",
   "tabs": "{name, select, agents {Agents} hosts {Hôtes} delegations {Délégations} holds {Retenues} platforms {Plateformes} standing {Approbations permanentes} continuations {Travail poursuivi} risk {Risque} accountability {Responsabilité} other {{name}}}",
-  "tab": "{name, select, overview {Aperçu} people {Personnes} credentials {Justificatifs} limits {Ce qu’il peut faire} schemas {Schémas} state {Arrêter et revoir} record {Sessions et audit} other {{name}}}",
+  "tab": "{name, select, overview {Aperçu} people {Personnes} credentials {Justificatifs} limits {Ce qu’il peut faire} card {Agent Card} schemas {Schémas} state {Arrêter et revoir} record {Sessions et audit} other {{name}}}",
   "back": "Tous les agents",
   "newAgent": "Nouvel agent",
   "newNote": "L’agent est d’abord en attente. Rien ne lui est délivré tant que personne ne l’a activé.",
@@ -156,5 +156,18 @@
   "governance.approvers": "Qui approuve",
   "governance.signed": "Signé",
   "governance.rowSigned": "Conforme à la signature",
-  "governance.rowChanged": "Non signé en l’état"
+  "governance.rowChanged": "Non signé en l’état",
+  "card.lead": "L’Agent Card du protocole Agent2Agent (A2A) indique aux clients et aux autres agents ce que fait cet agent, où il répond et quel jeton d’accès il accepte. Ce domaine signe la carte et la publie.",
+  "card.none": "Cet agent n’a pas d’Agent Card.",
+  "card.visibility": "Visible par",
+  "card.shown": "{to, select, nobody {Personne} registry {Les appelants du registre} everybody {Tout le monde} other {{to}}}",
+  "card.address": "Publiée à",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "Une carte sans schéma de sécurité est publiée avec le serveur d’autorisation de ce domaine. Enregistrez-la vide pour la retirer. Les appelants du registre présentent un jeton d’accès de ce domaine.",
+  "card.save": "Enregistrer l’Agent Card",
+  "card.skillsHelp": "Fait de chaque compétence de la carte une permission de l’application de l’agent, pour qu’un jeton puisse être limité à une compétence. Personne ne détient une nouvelle permission avant qu’elle soit accordée.",
+  "card.skills": "Faire des compétences des permissions",
+  "card.checkHeading": "Vérifier une Agent Card",
+  "card.checkHelp": "Vérifie la signature d’une Agent Card avec les clés de cette plateforme. Rien n’est enregistré.",
+  "card.check": "Vérifier"
 }

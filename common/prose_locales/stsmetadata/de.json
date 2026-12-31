@@ -99,6 +99,10 @@
     "en": "6803d7137bac3178",
     "text": "full für den verpflichtenden Funktionsumfang: die Richtliniensprache, die sieben Entscheidungswerte einschließlich der drei erweiterten Indeterminates, der Zielabgleich, Bedingungen, Variablen, die zwölf Combining-Algorithmen, Obligations und Advice, Richtlinienverweise und die Standardfunktionsbibliothek über alle siebzehn Datentypen. Gehalten an die Konformitätssuite von OASIS — 454 der 455 verpflichtenden Fälle bestehen, und die eine Ausnahme ist mit ihrer Begründung in xacml/conformance/MANIFEST.js festgehalten. NICHT abgedeckt: AttributeSelector und die XPath-Funktionen (eine Richtlinie, die eines davon verwendet, ist Indeterminate statt stillschweigend leer), die Profile Multiple Decision und Hierarchical Resource sowie die administrative Delegation."
   },
+  "stsmetadata.specs.a2a10.coverage": {
+    "en": "d07326cb5e8c36e8",
+    "text": "partial: die Agent Card (Abschnitt 4.4) der registrierten Agenten eines Vertrauensbereichs, wobei die Sicherheitsschemata aus Abschnitt 4.5 aus dem Autorisierungsserver dieses Vertrauensbereichs ergänzt werden, wo die Karte keine nennt, signiert über ihre RFC 8785-Form (Abschnitt 8.4), mit einem ETag und einem max-age ausgeliefert (Abschnitt 8.6) und geprüft, wo ein anderer Aussteller sie signiert hat; und eine Registry der Karten (Abschnitt 8.2), deren Schnittstelle die eigene dieses Dienstes ist, weil die Spezifikation keine definiert. Es fehlt: jede Operation auf Nachrichten und Aufgaben, die ein Agent beantwortet und ein Identity-Provider nicht."
+  },
   "stsmetadata.specs.authzen10.coverage": {
     "en": "73b5afdb5c895b9d",
     "text": "partial: die Access Evaluation API (Abschnitt 6), entschieden von der XACML-Engine gegen die Wurzelrichtlinie des Vertrauensbereichs über einen Attributkatalog je Vertrauensbereich, mit X-Request-ID und der Challenge aus Abschnitt 11.3, die Access Evaluations API (Abschnitt 7) mit ihren drei Semantiken und die PDP-Metadaten (Abschnitt 9) in beiden Formen, signed_metadata eingeschlossen, der Entwurf Obligations Profile für einen PEP, der die Typen deklariert, sowie die drei Search APIs (Abschnitt 8) über die eigenen Personen, Anwendungen, APIs, Delegationsbeziehungen und Richtlinienaktionen dieses Dienstes, seitenweise und nicht transitiv. Es fehlt: Obligations je Ergebnis in einer Suche und das OAuth-Profil, noch ein Entwurf."
@@ -994,6 +998,18 @@
   "stsmetadata.endpoints./xacml/pip.what": {
     "en": "8d15807def09ebea",
     "text": "XML hinein, XML hinaus. POST eines <PIPRequest>, das den XACML-<Request> trägt, über den Sie entscheiden, und einen <AttributeDesignator> je gewünschtem Attribut; Sie erhalten <Attributes> zurück IN DER FORM, IN DER EIN <Request> SIE TRÄGT. ES EXISTIERT, WEIL EIN ENTFERNTER PEP DIE ENGINE HÄLT UND NICHT DAS VERZEICHNIS: der PIP dieses Dienstes IST ou=users, sodass eine Richtlinie, die ein Attribut bezeichnet, das die Anfrage nicht trug, in einem anderen Container zu einem leeren Bag und hier zu einem echten Wert auflöst — dieselbe Richtlinie, die an zwei Durchsetzungspunkten auf zwei Weisen entscheidet, also die Drift, die ein gemeinsames Repository verhindern soll und die eine Schicht tiefer wieder auftauchen würde. XACML DEFINIERT KEIN PIP-PROTOKOLL, also erfindet dies so wenig wie möglich: beide Richtungen sind das eigene XML von XACML, gelesen und geschrieben von xacml_xml.js und nicht von etwas Neuem, und die Antwort ist ein ANFRAGEFRAGMENT, das ein PEP in seine eigene Anfrage einfügt — danach findet seine Engine die Werte dort, wo ein Designator nach ihnen sucht, ohne Übersetzung und ohne Verzweigung. Er antwortet über DASSELBE resolverFor(), das dem eingebetteten PDP übergeben wird, sodass die beiden nicht voneinander abweichen können, und er löst den Eintrag EINMAL je Aufruf auf, sodass ein Batch von Designatoren nicht zwei verschiedene Personen sehen kann. DREI REGELN: ein unaufgelöster Designator ist ein ABWESENDES <Attribute> und niemals ein leeres oder ein Fehler, denn so sieht eine Anfrage aus, die es nie trug; MustBePresent wird gelesen und NICHT angewendet, weil die Bedeutung eines leeren Bags durch den Designator und die Funktion festgelegt wird, an die er übergeben wird, beides in der Engine des AUFRUFERS; und nur die Kategorie access-subject löst auf. Die fünf Gründe, aus denen ein Bag leer sein kann, kommen in <Unresolved> zurück, im EIGENEN Namensraum dieses Dienstes, sodass ein PEP, der nur den Kernnamensraum von XACML liest, ihn nie sieht. Er verlangt REMOTE_PEPS statt des XACML_USER, das der Rest von /xacml verlangt — der eine Endpunkt hier, dessen Rolle nicht seinem Pfad folgt, weil das, was zurückkommt, die eigenen Daten einer Person sind und nicht eine Regel, die jeder prüfen darf."
+  },
+  "stsmetadata.endpoints./a2a/agents/:id/agent-card.json.what": {
+    "en": "8fd45861d45f847f",
+    "text": "Die A2A 1.0 Agent Card, die ein Administrator einem registrierten Agenten gegeben hat, signiert mit dem eigenen Schlüssel dieses Vertrauensbereichs für Karten. Der Agent antwortet an den Adressen, die die Karte nennt; dieser Dienst beantwortet keine A2A-Nachricht. Eine Karte, die allen gezeigt wird, braucht keinen Berechtigungsnachweis. Eine in der Registry braucht ein Zugriffstoken dieses Vertrauensbereichs, und jede andere ist ein 404, ebenso die Karte eines Agenten, der ausgesetzt oder angehalten ist."
+  },
+  "stsmetadata.endpoints./a2a/registry/agents.what": {
+    "en": "721ddc8ea37a3d5f",
+    "text": "Die Agenten, deren Karten dem Aufrufer gezeigt werden, nach ?skill=, ?tag= oder den Wörtern von ?q=, seitenweise mit ?limit= und ?cursor=. Jede Zeile verlinkt auf die signierte Karte. Der Aufrufer legt ein Zugriffstoken dieses Vertrauensbereichs vor, und agentCardReaders der Zugriffskontrollrichtlinie legt fest, welche Arten von Aufrufern zugelassen werden. Eine Seite kann weniger Zeilen enthalten, als gelesen wurden; `next` sagt, ob weitergelesen werden soll."
+  },
+  "stsmetadata.endpoints./a2a/jwks.what": {
+    "en": "609d5b0d743c0a48",
+    "text": "Die öffentlichen Schlüssel der Agent-Card-Signaturen dieses Vertrauensbereichs, das `jku` jeder einzelnen. Sie signieren nichts anderes und stehen in keinem anderen Schlüsselsatz des Vertrauensbereichs."
   },
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
@@ -4774,6 +4790,10 @@
   "stsmetadata.protocols.XACML.what": {
     "en": "67c5a7f56c196939",
     "text": "Ein Policy Decision Point, ein Richtlinien-Repository, das ou=policies im eingebetteten Verzeichnis IST, ein Policy Information Point, das Attribute vom eigenen Eintrag des Subjects liest, und ein eingebetteter Policy Enforcement Point. DIE EINZIGE FAMILIE HIER, DIE EINE FRAGE ÜBER DIE GRENZE VON JEMAND ANDEREM BEANTWORTET: jedes andere Protokoll dieses Dienstes authentifiziert oder stellt jemanden bereit, und diesem wird ein Subject übergeben, das bereits anderswo authentifiziert wurde, und es wird gefragt, ob es darf. Gemessen an der Konformitätssuite von OASIS und nicht an einem hier geschriebenen Test."
+  },
+  "stsmetadata.protocols.A2A Agent Cards.what": {
+    "en": "0ad1540574b0fca9",
+    "text": "Die Agent Cards der registrierten Agenten des Vertrauensbereichs, für Clients und Agenten, die das Agent2Agent-Protokoll sprechen: was ein Agent tut, wo er antwortet und welches Zugriffstoken er annimmt, vom Vertrauensbereich signiert. Eine Karte wird am eigenen Eintrag des Agenten gespeichert und niemandem gezeigt, bis ein Administrator etwas anderes festlegt."
   },
   "stsmetadata.protocols.AuthZEN.what": {
     "en": "fd1e05bdba949f8d",

@@ -508,6 +508,11 @@ const JOBS = [
   // assessments than are kept. In a realm of its own. `local: true`: the
   // operations are ours.
   { file: 'sts_agent_risk.js',           browser: false, local: true },
+  // THE A2A AGENT CARDS OF A REALM (#3721): stored, shown to whom somebody
+  // said, found in the registry, and their signature checked with the job's
+  // own code. `local: true`: the registry and the operations are ours. The
+  // realm is removed.
+  { file: 'sts_a2a_agent_cards.js',      browser: false, local: true },
   // THE SAME IN THE CONSOLE, IN CHROME: an administrator scores and marks an
   // agent and is refused taking the mark off, a Security Administrator takes
   // it off, and a person with no role sees nothing. `local: true`: the page

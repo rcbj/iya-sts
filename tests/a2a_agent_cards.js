@@ -150,6 +150,19 @@ function main() {
         '3. no card key at ' + path, other.slice(0, 200));
     }
 
+    const before = kids.filter((kid) => /es256/i.test(kid))[0];
+    const turned = [];
+    for (let i = 0; i < 2; i += 1) {
+      await signers.rotateFamilyAsync(helpers.stsKeysFor(),
+        'agent-card:ES256', helpers.CURVE_KEY_SPECS);
+      turned.push((await get('/a2a/jwks')).body.keys.map((one) => one.kid)
+        .filter((kid) => /es256/i.test(kid)));
+    }
+    note(turned[0].length === 2 && turned[0].indexOf(before) >= 0 &&
+      turned[1].length === 2 && turned[1].indexOf(before) < 0,
+    '3. a second rotation takes a key out', before + ' ' +
+      JSON.stringify(turned));
+
     // --- 4.
     const a = w.agent('carded');
     const url = '/a2a/agents/' + a.id + '/agent-card.json';
