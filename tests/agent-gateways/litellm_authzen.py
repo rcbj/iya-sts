@@ -45,6 +45,8 @@
 #   IYA_TOOLS            JSON: {"<server>/<tool>": {"resource": "...", "action": "..."}}
 # ---------------------------------------------------------------------------
 
+import base64
+import hashlib
 import json
 import os
 import ssl
@@ -120,7 +122,7 @@ class IyaAuthzen(CustomGuardrail):
                                                 "urn:sts:client:" + client)
         return actor if presents else None
 
-    def question(self, claims, tool):
+    def question(self, claims, tool, token=""):
         """The AuthZEN evaluation request for this agent and tool."""
         agent_id = self.subject(claims)
         if agent_id == "" and claims.get("situation") == FOR_SPONSOR:
@@ -131,11 +133,14 @@ class IyaAuthzen(CustomGuardrail):
                                 detail="litellm_authzen: not an agent")
         agent = {"session": str(claims["sessionId"]),
                  "delegation": str(claims["relationshipId"])}
-        # The token's own id (#3730): where a person's approval was spent on
-        # this very token, the realm answers on that approval for as long as
-        # the token lives, and spends nothing.
-        if isinstance(claims.get("jti"), str) and claims["jti"]:
+        # The token's own id and its hash (#3730), as DPoP's `ath` (RFC 9449
+        # section 4.2): where a person's approval was spent on this very
+        # token, the realm answers on that approval for as long as the token
+        # lives, and spends nothing. The hash shows this guardrail holds it.
+        if isinstance(claims.get("jti"), str) and claims["jti"] and token:
             agent["jti"] = claims["jti"]
+            agent["ath"] = base64.urlsafe_b64encode(hashlib.sha256(
+                str(token).encode("ascii")).digest()).rstrip(b"=").decode()
         details = claims.get("authorization_details")
         if isinstance(details, list) and len(details) == 1:
             aud = claims.get("aud")
@@ -163,12 +168,14 @@ class IyaAuthzen(CustomGuardrail):
             log.warning("litellm_authzen: %s is no tool it knows", name)
             raise HTTPException(status_code=403,
                                 detail="litellm_authzen: unknown tool")
-        claims = self.caller(data.get("incoming_bearer_token"))
+        token = data.get("incoming_bearer_token")
+        claims = self.caller(token)
         request_id = str(uuid.uuid4())
         decision = False
         try:
             r = await self.http.post(self.url,
-                                     json=self.question(claims, tool),
+                                     json=self.question(claims, tool,
+                                                        token or ""),
                                      headers={"X-Request-ID": request_id,
                                               "Accept": "application/json"})
             decision = r.status_code == 200 and \

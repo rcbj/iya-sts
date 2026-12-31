@@ -23748,7 +23748,8 @@ class OAuth2Server {
           grant: grant }, mintedGrant));
         if (spentApprovalId && forAgent && forAgent.access_token) {
           require('../common/agent_approvals').noteToken(spentApprovalId,
-            self.jtiOf(forAgent.access_token), self.expiresAtMs(forAgent));
+            self.jtiOf(forAgent.access_token), self.expiresAtMs(forAgent),
+            dpop.athOf(forAgent.access_token));
         }
         log.debug("Leaving OAuth2Server.tokenGrant(). A platform's agent.");
         return respond(forAgent);
@@ -26646,7 +26647,8 @@ class OAuth2Server {
           require('../common/agent_approvals').noteToken(
             String(projected.spentApprovalId),
             self.jtiOf(exchanged.access_token),
-            self.expiresAtMs(exchanged));
+            self.expiresAtMs(exchanged),
+            dpop.athOf(exchanged.access_token));
         }
       }
 

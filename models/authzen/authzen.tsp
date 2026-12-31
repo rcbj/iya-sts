@@ -156,13 +156,20 @@ model StsAgent {
 
   /**
    * The `jti` of the token the enforcement point was shown (#3730). Where
-   * that token is the one an approval was spent on, still lives, and was
-   * issued to an application the caller may ask about, the approved
-   * operation is decided on that approval, as often as it is asked, without
-   * spending anything. Every other value finds nothing.
+   * that token is the one an approval was spent on, still lives, was issued
+   * to an application the caller may ask about, and `ath` is its hash, the
+   * approved operation is decided on that approval, as often as it is
+   * asked, without spending anything. Every other value finds nothing.
    */
   @field(#{ maxLength: 256, nonEmpty: true, cite: "RFC 7519 section 4.1.7" })
   jti?: string;
+
+  /**
+   * The hash of that token, as DPoP's `ath`: base64url SHA-256 of it
+   * (#3730). It shows the caller holds the token the `jti` names.
+   */
+  @field(#{ maxLength: 64, nonEmpty: true, cite: "RFC 9449 section 4.2" })
+  ath?: string;
 }
 
 /**

@@ -194,36 +194,53 @@ a tool. The approved call is made once.
 
 ### Asked before every call
 
-A downstream delegation actor that asks Iya-STS by [AuthZEN](authzen.md)
-before every call, such as an AI gateway or another AI agent, can name the
-token it was shown, by its `jti`, in `context.sts_agent.jti`. Where a
-person's approval was spent on that very token, the approved operation is
-decided on that approval. The answer is yes as often as the actor asks,
-until the token expires (`agents.approvedTokenLifetimeS`), and nothing more is
-spent. A retry is answered the same way, and the service the actor calls
-does not have to ask too.
+An agent's call can pass through other parties before it reaches the one that
+does the work. In front may be one or more **downstream delegation actors**:
+an AI gateway, an MCP gateway, or another AI agent that passes a task on over
+A2A. At the end is the **acting party**: the service provider, the MCP tool,
+or the A2A agent that performs the approved operation. Any of them may ask
+Iya-STS by [AuthZEN](authzen.md) before every call. The rule is the same
+whatever they are:
+
+* **A downstream delegation actor checks the approved token.** It names the
+  token it was shown in `context.sts_agent`: its `jti`, and its `ath`, the
+  base64url SHA-256 of the token as DPoP defines it (RFC 9449 section 4.2),
+  which shows it holds the token. Where a person's approval was spent on that
+  very token, the approved operation, on the approved resource, is answered
+  yes as often as the actor asks, until the token expires, and nothing is
+  spent. A retry is answered the same way.
+* **The acting party still asks for itself**, as it did before, naming the
+  transaction it is about to perform. Its answer is the same whether or not
+  anybody checked in front of it, so the approval is counted where the work is
+  done.
+
+Iya-STS does not need to know which party in the chain is which: a question
+that shows the token is a check, and a question that does not is decided as it
+always was.
 
 What makes it sound:
 
-* **One approval, one token.** The approval is spent once, by one statement on
-  the cluster's claim store that every node agrees on at once. Only the token
-  minted on that spend is recorded on the approval, by its `jti`. An operation
-  that fails after the spend gives the spend back, and the record with it.
-* **The yes is read, never written.** Each question checks that the spend
-  still stands in the claim store, that the token was not revoked, that the
-  agent, the delegation and the session still allow it (a hold is a no), and
-  that the caller may ask about the application the token was issued to. A
-  node that has not yet heard of the approval answers no.
-* **Doing the work once is the service's part.** The same token may reach the
-  service more than once, for example when the actor retries. Its token
-  exchange is answered with the same token, with the same `jti`, so a service
-  that refuses a `jti` it has already acted on does the approved work once.
-  RFC 7523 and the ID-JAG draft leave this check to the receiver in the same
-  way. A service that runs as several instances keeps that record where all
-  of them can see it.
-
-A question that names no `jti`, or names one no approval was spent on, is
-decided exactly as before.
+* **One approval, one token.** The approval is spent once, when the token is
+  issued, by one statement on the cluster's claim store that every node
+  agrees on at once. Only the token minted on that spend is recorded on the
+  approval, by its `jti`, its expiry and its hash, never the token itself. An
+  operation that fails after the spend gives the spend back, and the record
+  with it.
+* **A check is read, never written.** Each check verifies that the spend
+  still stands in the claim store, that the token has not expired or been
+  revoked, that the agent, the delegation and the session still allow it (a
+  hold is a no), that the caller may ask about the application the token was
+  issued to, and that the question is about the approved operation. A node
+  that has not yet heard of the approval answers no.
+* **A `jti` alone is not enough.** A `jti` is an identifier and can turn up
+  where the token does not, in a log for example, so a check without the
+  token's hash, or with another token's, is a no.
+* **Doing the work once is the acting party's part.** The same token may reach
+  it more than once. Its token exchange is answered with the same token, with
+  the same `jti`, so an acting party that refuses a `jti` it has already acted
+  on does the approved work once. RFC 7523 and the ID-JAG draft leave this
+  check to the receiver in the same way. An acting party that runs as several
+  instances keeps that record where all of them can see it.
 
 ## A recurring activity
 

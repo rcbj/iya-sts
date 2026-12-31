@@ -23,18 +23,22 @@
 //   C  nothing else permits: no jti, an unknown one, another agent's,
 //      another delegation's, another session's, a caller not scoped to the
 //      application the token was issued to, no caller at all, spends the
-//      door did not read, a revoked token, and another operation
+//      door did not read, a revoked token, another operation, and a jti
+//      without the token's hash (`ath`) or with another token's
 //   D  the spend's claim decides: given back, it is a no (run last)
 //   E  atomic: an operation that spent and noted and then failed leaves
 //      neither the note nor the claim
 //   F  concurrent token requests on one approval: one token, one note
 //   G  it ends: past the token's life, and on a hold
 //   H  a question that names no jti is decided exactly as before
+//   I  the party that acts still asks for itself: checks by the token
+//      before it change nothing in its answer (rcbj, 2026-12-31)
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
+const crypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({
@@ -44,6 +48,15 @@ const TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 const PAY = world.RESOURCE;
 // When a noted token expires: five minutes from the start of the run.
 const LIVES = Date.now() + 300000;
+
+// The `ath` of the token a `jti` stands for here: a test has no token, so
+// the hash is of a text of its own.
+function athOf(jti) {
+  log.debug('Entering athOf().');
+  log.debug('Leaving athOf().');
+  return crypto.createHash('sha256').update('token of ' + jti)
+    .digest('base64url');
+}
 
 function detail(id) {
   log.debug('Entering detail().');
@@ -107,7 +120,8 @@ async function asked(k, w, named, asker, options) {
       action: { name: o.operation || 'pay' },
       resource: { type: 'api', id: PAY },
       agent: Object.assign({ delegation: w.relationship,
-                             session: w.session }, named) },
+        session: w.session }, named.jti && !('ath' in named)
+        ? { ath: athOf(named.jti) } : {}, named) },
     { kind: 'pep', name: 'a-pep', clientId: '' }, asker);
   };
   const out = o.unread === true && !o.withNone ? ask()
@@ -146,12 +160,15 @@ async function cases(t, k) {
   'A. the spend names the approval the token is minted on',
   JSON.stringify(got));
   const jti = 'tok-' + w.agent.id.slice(0, 8);
-  t.equal(approvals.noteToken(got.spentApprovalId, jti, LIVES), true,
+  t.equal(approvals.noteToken(got.spentApprovalId, jti, LIVES,
+      athOf(jti)), true,
     'A. the token is noted on the approval');
-  t.equal(approvals.noteToken(got.spentApprovalId, jti + '-2', LIVES),
+  t.equal(approvals.noteToken(got.spentApprovalId, jti + '-2', LIVES,
+      athOf(jti + '-2')),
     false,
     'A. and a second token is not');
-  t.equal(approvals.noteToken('no-such-approval', jti, LIVES), false,
+  t.equal(approvals.noteToken('no-such-approval', jti, LIVES,
+      athOf(jti)), false,
     'A. nor is a token on no approval');
   const again = await exchange(w, 'inv-1');
   t.check(again.refused === true && again.error === 'invalid_grant',
@@ -173,10 +190,15 @@ async function cases(t, k) {
     'C. a question that names no jti is not answered on it');
   t.check(!permits(await asked(k, w, { jti: 'tok-unknown' }, asker)),
     'C. nor one naming a jti no approval was spent on');
+  t.check(!permits(await asked(k, w, { jti: jti, ath: undefined }, asker)),
+    'C. nor the token\'s jti without its hash');
+  t.check(!permits(await asked(k, w, { jti: jti, ath: athOf('other') },
+    asker)), 'C. nor with the hash of another token');
   const other = made(k);
   const theirs = await spent(t, other, 'inv-2');
   const theirJti = 'tok-' + other.agent.id.slice(0, 8);
-  approvals.noteToken(theirs.spentApprovalId, theirJti, LIVES);
+  approvals.noteToken(theirs.spentApprovalId, theirJti, LIVES,
+      athOf(theirJti));
   t.check(!permits(await asked(k, w, { jti: theirJti }, asker)),
     'C. nor another agent\'s token, on its own delegation');
   t.check(!permits(await asked(k, w, { jti: jti,
@@ -212,7 +234,8 @@ async function cases(t, k) {
   try {
     await scope.unit('mint-and-fail', async function () {
       inside = await exchange(fourth, 'inv-4');
-      approvals.noteToken(inside.spentApprovalId, fourthJti, LIVES);
+      approvals.noteToken(inside.spentApprovalId, fourthJti, LIVES,
+      athOf(fourthJti));
       throw failing;
     });
   } catch (e) {
@@ -241,7 +264,8 @@ async function cases(t, k) {
   t.equal(tokens.length, 1, 'F. eight token requests at once: one token');
   const noted = racing.map(function (one, i) {
     return one.spentApprovalId
-      ? approvals.noteToken(one.spentApprovalId, 'tok-f-' + i, LIVES)
+      ? approvals.noteToken(one.spentApprovalId, 'tok-f-' + i, LIVES,
+        athOf('tok-f-' + i))
       : false;
   }).filter(Boolean);
   t.equal(noted.length, 1, 'F. and one note');
@@ -278,6 +302,35 @@ async function cases(t, k) {
   world.must(await k.holds.restore({ holdId: hold.id,
     hosts: [{ id: w.agent.host }] }, 'the-admin'), 'restore');
 
+  // ---- I ------------------------------------------------------------------
+  const acting = async function (one, id) {
+    return asked(k, one, { transaction: id }, asker);
+  };
+  const checked = made(k);
+  const checkedGot = await spent(t, checked, 'inv-6');
+  const checkedJti = 'tok-' + checked.agent.id.slice(0, 8);
+  approvals.noteToken(checkedGot.spentApprovalId, checkedJti, LIVES,
+    athOf(checkedJti));
+  let checks = true;
+  for (let i = 0; i < 3; i++) {
+    checks = checks && permits(await asked(k, checked, { jti: checkedJti },
+      asker));
+  }
+  t.check(checks, 'fixture: I. the actor in front checked three times');
+  const unchecked = made(k);
+  const uncheckedGot = await spent(t, unchecked, 'inv-7');
+  approvals.noteToken(uncheckedGot.spentApprovalId,
+    'tok-' + unchecked.agent.id.slice(0, 8), LIVES,
+    athOf('tok-' + unchecked.agent.id.slice(0, 8)));
+  const after = await acting(checked, 'inv-6');
+  const alone = await acting(unchecked, 'inv-7');
+  t.check(!!after && !!alone && after.verdict.permit === alone.verdict.permit &&
+    after.verdict.code === alone.verdict.code &&
+    // Each spends its own row; what matters is whether it spends.
+    (after.spends === null) === (alone.spends === null),
+  'I. the acting party is answered as it would be with nobody in front',
+  JSON.stringify([after && after.verdict, alone && alone.verdict]));
+
   // ---- H ------------------------------------------------------------------
   const plain = world.ask(k, w.agent.urn, { operation: 'pay', resource: PAY,
     named: { delegation: w.relationship, session: w.session },
@@ -291,7 +344,8 @@ async function cases(t, k) {
   const third = made(k);
   const thirdGot = await spent(t, third, 'inv-3');
   const thirdJti = 'tok-' + third.agent.id.slice(0, 8);
-  approvals.noteToken(thirdGot.spentApprovalId, thirdJti, LIVES);
+  approvals.noteToken(thirdGot.spentApprovalId, thirdJti, LIVES,
+      athOf(thirdJti));
   t.check(permits(await asked(k, third, { jti: thirdJti }, asker)),
     'fixture: D. a spent and noted approval permits');
   // Last: the reset gives back every claim, not only this one.

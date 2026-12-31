@@ -770,6 +770,7 @@ class AgentDecision {
       return null;
     }
     const found = this.deps.approvals().byToken({ jti: jti,
+      ath: named && typeof named.ath === 'string' ? named.ath : '',
       agentId: agentId, relationshipId: String(relationship.id),
       sessionId: sessionId });
     const evidence = found ? found.evidence : null;

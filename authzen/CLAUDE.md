@@ -1566,13 +1566,21 @@ of delegations evaluated at runtime is the same (rcbj has not ruled on that).
 
 ## AN APPROVAL ANSWERED BY THE TOKEN IT WAS SPENT ON (#3730, 2026-12-30)
 
-rcbj wanted the gateway, not the service behind it, to be the one place an
-agent's call is asked about, payments included, and the yes to repeat until
-a new identifier arrives. `context.sts_agent.jti` names the token the PEP was
-shown. **The invariant: a permit on a `jti` means exactly one approval was
-spent, its spend is committed in the claim store, the token with that `jti`
-was minted on that spend and lives, and the delegation, agent, session, holds
-and the caller's scope still allow it.** How each part holds:
+**rcbj's ruling, 2026-12-31: a downstream delegation actor CHECKS, and the
+acting party still ASKS for itself**, in one rule general enough for any
+chain: an AI or MCP gateway, or an A2A agent passing a task on, in front; a
+service provider, an MCP tool or an A2A agent doing the work at the end. This
+service never decides which party is which: a question that shows the token
+(`context.sts_agent.jti` and `ath`, RFC 9449's hash of it) is a check, and a
+question that does not is decided exactly as before, spends and all.
+`tests/agent_approval_token_jti.js` I holds that checks in front change
+nothing in the acting party's answer. It replaces the 12-29 wording "never by
+the gateway", which said the same of the gateway's own yes.
+**The invariant: a permit on a `jti` means exactly one approval was spent, its
+spend is committed in the claim store, the token with that `jti` was minted
+on that spend, still lives, and hashes to the `ath` shown, and the
+delegation, agent, session, holds and the caller's scope still allow it.**
+How each part holds:
 
 * **The commit point is the spend's claim** (`AgentApprovals.SPEND_SCOPE`):
   one atomic INSERT on postgres or MariaDB, which every node reads at once
@@ -1602,6 +1610,13 @@ and the caller's scope still allow it.** How each part holds:
 * **Scoped**: the caller has to be able to ask about the one application the
   approved token's audiences are the address of (`applicationAt()`), so
   another PEP cannot borrow a token's yes.
+* **Held, not named** (rcbj, 12-31, after the independent review): a `jti`
+  is an identifier and turns up in logs, so the check also needs `ath`,
+  compared in constant time with the hash noted at the mint
+  (`tokenHash`). Only the hash is kept, never the token. The note also keeps
+  the token's own expiry (`tokenExpiresAt`, from `expires_in`), which can
+  be earlier than the approval's `goodUntil`; and the check answers only for
+  the operation and resource the token was approved for.
 * **Opt-in by the request.** No setting: a PEP that sends no `jti` sees
   exactly what it saw before (rcbj's condition, 12-30: nothing an existing
   demo relies on may change).

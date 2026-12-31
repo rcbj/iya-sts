@@ -243,6 +243,9 @@ interface ApprovalRow extends Bound {
   // When that token expires, in milliseconds (#3730): the answer by its
   // `jti` ends then, even where the approval's `goodUntil` is later.
   tokenExpiresAt?: number;
+  // That token's `ath` (RFC 9449 section 4.2), base64url SHA-256 of it: what
+  // a question has to show beside the `jti` (#3730). Never the token.
+  tokenHash?: string;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -848,14 +851,16 @@ class AgentApprovals {
    * @param approvalId - the row's id, as `settle()` answered it
    * @param jti - the minted token's `jti`
    * @param expiresAt - when the minted token expires, in milliseconds
+   * @param tokenHash - the minted token's `ath`
    * @returns true when the row now names that token
    */
-  noteToken(approvalId: string, jti: string, expiresAt: number): boolean {
+  noteToken(approvalId: string, jti: string, expiresAt: number,
+      tokenHash: string): boolean {
     const { log, store } = this.deps;
     log.debug("Entering AgentApprovals.noteToken().");
     const key = approvalId ? store.keys('id:' + approvalId)[0] : '';
     const row: ApprovalRow | null = key ? store.get(key) : null;
-    if (!row || row.state !== 'spent' || !jti) {
+    if (!row || row.state !== 'spent' || !jti || !tokenHash) {
       log.debug("Leaving AgentApprovals.noteToken(). Not a spent row.");
       return false;
     }
@@ -867,6 +872,7 @@ class AgentApprovals {
       copy.tokenJti = jti;
       // A token whose expiry cannot be read is answered nothing.
       copy.tokenExpiresAt = Number.isFinite(expiresAt) ? expiresAt : 0;
+      copy.tokenHash = String(tokenHash);
     });
     log.debug("Leaving AgentApprovals.noteToken().");
     return true;
@@ -878,7 +884,8 @@ class AgentApprovals {
    * `evidence()` answers, and the row's key for `spendHeld()`. Read on this
    * node: a node that has not heard of it yet answers null, which is a no.
    *
-   * @param query - `jti`, `agentId`, `relationshipId` and `sessionId`
+   * @param query - `jti`, `ath`, `agentId`, `relationshipId` and
+   *   `sessionId`
    * @returns `{ key, evidence }`, or null
    */
   byToken(query: Json): Json {
@@ -892,9 +899,14 @@ class AgentApprovals {
     // approval's `goodUntil`: its lifetime is capped by more than the
     // approval's setting.
     const lives = !!row && Number(row.tokenExpiresAt || 0) > this.deps.now();
-    const evidence = row && lives && row.tokenJti === jti ? this.evidence({
-      approvalId: row.id, agentId: q.agentId,
-      relationshipId: q.relationshipId, sessionId: q.sessionId }) : null;
+    // And only for a caller that shows it holds that token, by its hash: a
+    // `jti` is an identifier, and can be read where the token cannot.
+    const holds = !!row && !!row.tokenHash && typeof q.ath === 'string' &&
+      stsCrypto.constantTimeEquals(q.ath, row.tokenHash);
+    const evidence = row && lives && holds && row.tokenJti === jti
+      ? this.evidence({ approvalId: row.id, agentId: q.agentId,
+        relationshipId: q.relationshipId, sessionId: q.sessionId })
+      : null;
     log.debug("Leaving AgentApprovals.byToken(). " + !!evidence);
     return evidence ? { key: key, evidence: evidence } : null;
   }
