@@ -99,6 +99,10 @@
     "en": "6803d7137bac3178",
     "text": "full para el conjunto de funcionalidades obligatorias: el lenguaje de políticas, los siete valores de decisión incluidos los tres Indeterminate extendidos, la coincidencia de objetivos, las condiciones, las variables, los doce algoritmos de combinación, las obligaciones y los consejos, las referencias a políticas y la biblioteca estándar de funciones sobre los diecisiete tipos de datos. Verificado con la suite de conformidad de OASIS — se superan 454 de los 455 casos obligatorios, y la única excepción se registra con su argumento en xacml/conformance/MANIFEST.js. NO cubierto: AttributeSelector y las funciones XPath (una política que use una es Indeterminate en lugar de quedar vacía en silencio), los perfiles Multiple Decision y Hierarchical Resource, y la delegación administrativa."
   },
+  "stsmetadata.specs.a2a10.coverage": {
+    "en": "d07326cb5e8c36e8",
+    "text": "partial: la Agent Card (sección 4.4) de los agentes registrados de un dominio, con los esquemas de seguridad de la sección 4.5 completados a partir del servidor de autorización de este dominio cuando la tarjeta no nombra ninguno, firmada sobre su forma RFC 8785 (sección 8.4), servida con un ETag y un max-age (sección 8.6), y comprobada cuando la firmó otro emisor; y un registro de las tarjetas (sección 8.2), cuya interfaz es propia de este servicio, porque la especificación no define ninguna. Falta: toda operación sobre mensajes y tareas, que responde un agente y no un proveedor de identidad."
+  },
   "stsmetadata.specs.authzen10.coverage": {
     "en": "73b5afdb5c895b9d",
     "text": "partial: la Access Evaluation API (sección 6), decidida por el motor XACML contra la política raíz del dominio mediante un catálogo de atributos por dominio, con X-Request-ID y el desafío de la sección 11.3, la Access Evaluations API (sección 7) con sus tres semánticas, y los metadatos del PDP (sección 9) en ambas formas, signed_metadata incluido, y el borrador Obligations Profile para un PEP que declara los tipos, y las tres Search APIs (sección 8) sobre las personas, aplicaciones, API, relaciones de delegación y acciones de política de este servicio, paginadas y no transitivas. Falta: obligaciones por resultado en una búsqueda, y el perfil OAuth, todavía un borrador."
@@ -994,6 +998,18 @@
   "stsmetadata.endpoints./xacml/pip.what": {
     "en": "8d15807def09ebea",
     "text": "XML de entrada, XML de salida. Envíe por POST un <PIPRequest> que lleve la <Request> XACML que está decidiendo y un <AttributeDesignator> por cada atributo deseado; recibirá <Attributes> EN LA FORMA EN QUE LOS LLEVA UNA <Request>. EXISTE PORQUE UN PEP REMOTO TIENE EL MOTOR Y NO EL DIRECTORIO: el PIP de este servicio ES ou=users, así que una política que designa un atributo que la solicitud no llevaba se resuelve en una bolsa vacía en otro contenedor y en un valor real aquí; la misma política decidiendo de dos formas en dos puntos de aplicación, que es la divergencia que un repositorio compartido existe para evitar, reapareciendo una capa más abajo. XACML NO DEFINE NINGÚN PROTOCOLO PIP, así que esto inventa lo menos posible: ambas direcciones son el propio XML de XACML, leído y escrito por xacml_xml.js y no por nada nuevo, y la respuesta es un FRAGMENTO DE SOLICITUD que un PEP inserta en su propia solicitud, tras lo cual su motor encuentra los valores donde los busca un designador, sin traducción y sin ramificación. Responde a través del MISMO resolverFor() que se entrega al PDP integrado, así que los dos no pueden discrepar, y resuelve la entrada UNA VEZ por llamada para que un lote de designadores no pueda ver a dos personas distintas. TRES REGLAS: un designador no resuelto es un <Attribute> AUSENTE y nunca uno vacío ni un error, porque así es una solicitud que nunca lo llevó; MustBePresent se lee y NO se aplica, porque lo que significa una bolsa vacía lo determinan el designador y la función a la que se entrega, ambos en el motor del LLAMADOR; y solo se resuelve la categoría access-subject. Los cinco motivos por los que una bolsa puede estar vacía se devuelven en <Unresolved>, en el espacio de nombres PROPIO de este servicio, para que un PEP que solo lea el espacio de nombres del núcleo de XACML nunca lo vea. Requiere REMOTE_PEPS en lugar del XACML_USER que pide el resto de /xacml: el único endpoint de aquí cuyo rol no sigue a su ruta, porque lo que se devuelve son los datos propios de una persona y no una regla que cualquiera pueda comprobar."
+  },
+  "stsmetadata.endpoints./a2a/agents/:id/agent-card.json.what": {
+    "en": "8fd45861d45f847f",
+    "text": "La Agent Card A2A 1.0 que un administrador dio a un agente registrado, firmada con la clave propia de este dominio para tarjetas. El agente responde en las direcciones que nombra la tarjeta; este servicio no responde a ningún mensaje A2A. Una tarjeta mostrada a todos no necesita credencial. Una que está en el registro necesita un token de acceso de este dominio, y cualquier otra es un 404, como lo es la tarjeta de un agente suspendido o retenido."
+  },
+  "stsmetadata.endpoints./a2a/registry/agents.what": {
+    "en": "721ddc8ea37a3d5f",
+    "text": "Los agentes cuyas tarjetas se muestran al llamante, por ?skill=, ?tag= o las palabras de ?q=, una página cada vez con ?limit= y ?cursor=. Cada fila enlaza a la tarjeta firmada. El llamante presenta un token de acceso de este dominio, y agentCardReaders de la política de control de acceso indica qué tipos de llamantes se admiten. Una página puede contener menos filas de las que se leyeron; `next` indica si hay que continuar."
+  },
+  "stsmetadata.endpoints./a2a/jwks.what": {
+    "en": "609d5b0d743c0a48",
+    "text": "Las claves públicas de las firmas de Agent Card de este dominio, el `jku` de cada una. No firman nada más y no están en ningún otro conjunto de claves del dominio."
   },
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
@@ -2562,6 +2578,10 @@
   "stsmetadata.endpoints./admin-api/agents/new.what": {
     "en": "e58ffd5c81572f2e",
     "text": "FUERA DE ESPECIFICACIÓN (#3256). Con qué puede registrarse un agente, en JSON: cada campo de la creación y si la creación se rechaza sin él — el propietario y el patrocinador son obligatorios, el resto no. NO REGISTRA NADA: la creación es POST /admin-api/agents/create. Refleja GET /admin/agents/new."
+  },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Si una Agent Card está firmada con una clave de una plataforma de agentes registrada en este dominio, o con una propia de este dominio. Nunca se descarga una clave a la que apunte la propia tarjeta. No se guarda nada."
   },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
@@ -4774,6 +4794,10 @@
   "stsmetadata.protocols.XACML.what": {
     "en": "67c5a7f56c196939",
     "text": "Un Policy Decision Point, un repositorio de políticas que ES ou=policies en el directorio integrado, un Policy Information Point que lee atributos de la propia entrada del sujeto, y un Policy Enforcement Point integrado. LA ÚNICA FAMILIA DE AQUÍ QUE RESPONDE A UNA PREGUNTA SOBRE LA FRONTERA DE OTRO: todos los demás protocolos de este servicio autentican o aprovisionan a alguien, y a este se le entrega un sujeto que ya se autenticó en otro lugar y se le pregunta si puede. Se somete a la suite de conformidad de OASIS y no a una prueba escrita aquí."
+  },
+  "stsmetadata.protocols.A2A Agent Cards.what": {
+    "en": "0ad1540574b0fca9",
+    "text": "Las Agent Cards de los agentes registrados del dominio, para clientes y agentes que hablan el protocolo Agent2Agent: qué hace un agente, dónde responde y qué token de acceso acepta, firmadas por el dominio. Una tarjeta se guarda en la entrada propia del agente y no se muestra a nadie hasta que un administrador indique otra cosa."
   },
   "stsmetadata.protocols.AuthZEN.what": {
     "en": "fd1e05bdba949f8d",

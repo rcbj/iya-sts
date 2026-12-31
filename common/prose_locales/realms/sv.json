@@ -79,6 +79,14 @@
     "en": "6965ae9cced8a957",
     "text": "Ett eget policyförråd (ou=policies) och ett eget register över fjärr-PEP:er (ou=peps), båda i sfärens katalog. En ny sfärs förråd börjar TOMT och faller aldrig tillbaka på standardsfärens, vilket skulle koppla ihop två sfärer: de två policyer som den här tjänsten fattar beslut om sitt eget utfärdande och sin egen åtkomst med är inbyggda och ANROPAS, så de beslutar i varje sfär, och en förrådspost i en sfär åsidosätter dem endast där. En fjärr-PEP hör till den sfär den är registrerad i, och dess HTTPS-lyssnarcertifikat utfärdas av den sfärens pep-tls Issuing CA."
   },
+  "realms.support.a2a-agent-cards.family": {
+    "en": "87a2ea0b86690300",
+    "text": "A2A Agent Cards"
+  },
+  "realms.support.a2a-agent-cards.note": {
+    "en": "45b773fcaff4dbef",
+    "text": "Ett kort finns på sin agents post i sfärens egen katalog, är signerat med sfärens egen nyckel för kort och anger sfärens egen auktoriseringsserver. Registret tar emot sfärens egna åtkomsttoken, och varje a2a.*-inställning är sfärens."
+  },
   "realms.support.authzen.family": {
     "en": "2986dab4911b3205",
     "text": "AuthZEN"

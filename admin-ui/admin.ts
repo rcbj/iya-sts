@@ -8882,6 +8882,8 @@ const SETTING_HOMES = [
   // page is a static application and draws no settings form, so the
   // option is drawn here with the other process facts.
   { group: 'Agents', pages: ['/admin/config'] },
+  // The Agent Cards of those agents (#3721).
+  { group: 'A2A', pages: ['/admin/config'] },
   // SELF-SERVICE (#1395). The switches live on the registration page.
   // Turning the master on does not turn a child on.
   { group: 'Self-service', pages: ['/admin/registration'] },

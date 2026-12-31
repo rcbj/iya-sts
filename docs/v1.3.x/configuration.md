@@ -3351,6 +3351,17 @@ The page is [Audit export](admin-console.md#audit-export--adminaudit-export). Ex
 | `logout.ldapDisconnect` | `LOGOUT_LDAP_DISCONNECT` | `true` | yes | Whether a logout closes every connection to the embedded directory, 389 and 636 alike, whose bind DN names that person. RFC 4511 section 4.2 makes the bind the authorization state of a CONNECTION, so the connection is the session. Off, they are left alone and listed on `/logout` as untouched rather than hidden. |
 | `logout.maxRows` | `LOGOUT_MAX_ROWS` | `500` | yes | How many live items `/logout` lists for one person. The cap is on what is DRAWN and offered as a checkbox, never on what a termination reaches — a global logout still ends all of them. |
 
+### A2A
+
+[Agent Cards for the A2A protocol](a2a.md#settings) is the guide to these
+settings.
+
+| Appconfig key | Environment variable | Default | Change while running? | What it does |
+|---|---|---|---|---|
+| `a2a.enabled` | `STS_A2A_ENABLED` | `true` | yes | When on, the realm publishes the A2A Agent Cards of its agents under /a2a, each one only to whom an administrator showed it. A new card is shown to nobody. Off, the routes stay registered and answer 404, and the cards are kept. |
+| `a2a.signingAlgorithms` | `STS_A2A_SIGNING_ALGORITHMS` | `ES256` | yes | Which algorithms a published Agent Card is signed with, one signature for each: ES256 and ML-DSA-65. The keys are the realm's own for cards and sign nothing else; they are published at /a2a/jwks. |
+| `a2a.cardMaxAgeS` | `STS_A2A_CARD_MAX_AGE_S` | `300` | yes | The Cache-Control max-age, in seconds, of a published Agent Card. A client may go on using a card for this long after it was changed or taken away. |
+
 ### AuthZEN
 
 [AuthZEN](authzen.md#configuration) is the guide to these settings;

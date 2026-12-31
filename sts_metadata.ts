@@ -653,6 +653,19 @@ const SPECS: Spec[] = [
               'policy using one is Indeterminate rather than silently ' +
               'empty), the Multiple Decision and Hierarchical Resource ' +
               'profiles, and administrative delegation.' },
+  { id: 'a2a10', name: 'Agent2Agent (A2A) Protocol 1.0',
+    where: 'The Linux Foundation, A2A project',
+    url: 'https://a2a-protocol.org/latest/specification/',
+    coverage: 'partial: the Agent Card (section 4.4) of a realm\'s ' +
+              'registered agents, with the security schemes of section 4.5 ' +
+              'filled in from this realm\'s authorization server where the ' +
+              'card names none, signed over its RFC 8785 form (section ' +
+              '8.4), served with an ETag and a max-age (section 8.6), and ' +
+              'checked where another issuer signed it; and a registry of ' +
+              'the cards (section 8.2), whose interface is this ' +
+              'service\'s own, because the specification defines none. ' +
+              'Missing: every operation on messages and tasks, which an ' +
+              'agent answers and an identity provider does not.' },
   { id: 'authzen10', name: 'AuthZEN Authorization API 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/authorization-api-1_0.html',
@@ -4566,6 +4579,33 @@ const ENDPOINTS: EndpointEntry[] = [
           'endpoint here whose role does not follow its path, because what ' +
           'comes back is a person\'s own data rather than a rule anybody may ' +
           'check.' },
+  // --- A2A Agent Cards (#3721). a2a/CLAUDE.md argues them.
+  { path: '/a2a/agents/:id/agent-card.json', group: 'A2A',
+    name: 'An agent\'s signed Agent Card',
+    specs: ['a2a10'],
+    what: 'The A2A 1.0 Agent Card an administrator gave a registered agent, ' +
+          'signed by this realm\'s own key for cards. The agent answers at ' +
+          'the addresses the card names; this service answers no A2A ' +
+          'message. A card shown to everybody needs no credential. One in ' +
+          'the registry needs an access token of this realm, and every ' +
+          'other one is a 404, as is the card of an agent that is suspended ' +
+          'or held.' },
+  { path: '/a2a/registry/agents', group: 'A2A',
+    name: 'The Agent Card registry',
+    specs: ['a2a10'],
+    what: 'The agents whose cards the caller is shown, by ?skill=, ?tag= or ' +
+          'the words of ?q=, a page at a time with ?limit= and ?cursor=. ' +
+          'Each row links to the signed card. The caller presents an access ' +
+          'token of this realm, and the access-control policy\'s ' +
+          'agentCardReaders says which kinds of caller are admitted. A page ' +
+          'may hold fewer rows than were read; `next` says whether to go ' +
+          'on.' },
+  { path: '/a2a/jwks', group: 'A2A',
+    name: 'The keys Agent Cards are checked with',
+    specs: ['a2a10', 'rfc7515'],
+    what: 'The public keys of this realm\'s Agent Card signatures, the ' +
+          '`jku` of each. They sign nothing else and are in no other key ' +
+          'set of the realm.' },
   // --- AuthZEN (#563). authzen/CLAUDE.md argues the adapter.
   { path: '/access/v1/evaluation', group: 'AuthZEN',
     name: 'An access evaluation',
@@ -8065,6 +8105,12 @@ const ENDPOINTS: EndpointEntry[] = [
           'it — the owner and the sponsor are required, the rest are not. ' +
           'IT REGISTERS NOTHING: the create is POST ' +
           '/admin-api/agents/create. Mirrors GET /admin/agents/new.' },
+  { path: '/admin-api/agents/verifyCard', group: 'Management API',
+    name: 'Management API — check an A2A Agent Card',
+    specs: ['a2a10'],
+    what: 'Whether an Agent Card is signed by a key of an agent platform ' +
+          'this realm has registered, or by this realm\'s own. A key the ' +
+          'card itself points at is never fetched. Nothing is stored.' },
   { path: '/admin-api/agents/clientTokens', group: 'Management API',
     name: 'Tokens a client would lose', specs: ['openapi'],
     what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +
@@ -12367,6 +12413,13 @@ const PROTOCOLS: Protocol[] = [
           'and this one is handed a subject that has already been ' +
           'authenticated elsewhere and asked whether they may. Held to the ' +
           'OASIS conformance suite rather than to a test written here.' },
+  { name: 'A2A Agent Cards', groups: ['A2A'],
+    specs: ['a2a10'],
+    what: 'The Agent Cards of the realm\'s registered agents, for clients ' +
+          'and agents that speak the Agent2Agent protocol: what an agent ' +
+          'does, where it answers and which access token it takes, signed ' +
+          'by the realm. A card is kept on the agent\'s own entry and is ' +
+          'shown to nobody until an administrator says otherwise.' },
   { name: 'AuthZEN', groups: ['AuthZEN'],
     specs: ['authzen10', 'authzen-arap', 'authzen-arap-callback',
             'authzen-arap-catalog', 'authzen-arap-actor',

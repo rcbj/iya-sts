@@ -902,6 +902,8 @@
   "stsAgentCounted": 1740,
   "stsAgentUnassessedRisk": 1760,
   "stsAgentCompromised": 1761,
+  "stsAgentCard": 2170,
+  "stsAgentCardVisibility": 2171,
   "stsAgentPlatformName": 1780,
   "stsAgentPlatformProfile": 1781,
   "stsAgentPlatformIssuer": 1782,

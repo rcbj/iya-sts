@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "Das Sync-Token des entfernten PEP, das ein Detektor für Änderungen ist und kein Sicherheitsmechanismus"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "Jede veröffentlichte Agent Card: eine abgetrennte JWS über die RFC 8785-Form der Karte, je eine für jeden Algorithmus von a2a.signingAlgorithms."
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "Eine Agent Card von anderswo, mit den Schlüsseln einer registrierten Agentenplattform; das Zugriffstoken der Registry durch die eigene JWS-Prüfung dieses Vertrauensbereichs (siehe OAuth2 / OIDC)."
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Nichts."
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Nichts."
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "SHA-256 der kanonischen Karte, als ihr ETag."
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "Die eigenen Schlüssel des Vertrauensbereichs für Agent Cards, je einer für jeden Algorithmus. Sie signieren nichts anderes, werden zusammen mit den Credential-Signierern rotiert und unter /a2a/jwks veröffentlicht."
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "Es ruft keinen Schlüssel ab, den eine Karte mit jku nennt: Ein Schlüssel, auf den die Karte selbst verweist, beweist nichts darüber, wer sie erstellt hat."
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "Die Signatur einer Agent Card"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "Der Digest, aus dem ein ETag gebildet wird"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "Nichts. Eine Entscheidung ist ein JSON-Boolean und trägt keine Signatur; das Metadatendokument ist nicht signiert (signed_metadata wird nicht erzeugt)."

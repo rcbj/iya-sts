@@ -260,7 +260,7 @@ function theProtocolListIsHonest(doc, page) {
                     // kind, carded beside XACML because both are families a
                     // client reaches with a credential it already holds.
                     "GNAP",
-                    "XACML", "AuthZEN",
+                    "XACML", "A2A Agent Cards", "AuthZEN",
                     // UMA 2.0 (#1168), carded after the two decision
                     // families its grant asks.
                     "UMA 2.0", "Federation",

@@ -10,7 +10,7 @@
   "reason": "Dahilan",
   "create": "Irehistro",
   "tabs": "{name, select, agents {Mga ahente} hosts {Mga host} delegations {Mga delegasyon} holds {Mga hold} platforms {Mga platform} standing {Mga nakatayong pag-apruba} continuations {Ipinagpatuloy na gawain} risk {Panganib} accountability {Pananagutan} other {{name}}}",
-  "tab": "{name, select, overview {Buod} people {Mga tao} credentials {Mga kredensyal} limits {Ang magagawa nito} schemas {Mga schema} state {Ihinto at suriin} record {Mga session at audit} other {{name}}}",
+  "tab": "{name, select, overview {Buod} people {Mga tao} credentials {Mga kredensyal} limits {Ang magagawa nito} card {Agent Card} schemas {Mga schema} state {Ihinto at suriin} record {Mga session at audit} other {{name}}}",
   "back": "Lahat ng ahente",
   "newAgent": "Bagong ahente",
   "newNote": "Nagsisimulang nakabinbin ang ahente. Walang ibinibigay rito hangga’t walang nag-a-activate nito.",
@@ -156,5 +156,18 @@
   "governance.approvers": "Sino ang nag-aapruba",
   "governance.signed": "Nilagdaan",
   "governance.rowSigned": "Gaya ng nilagdaan",
-  "governance.rowChanged": "Hindi nilagdaan sa kasalukuyang anyo"
+  "governance.rowChanged": "Hindi nilagdaan sa kasalukuyang anyo",
+  "card.lead": "Sinasabi ng Agent Card ng Agent2Agent (A2A) protocol sa mga client at ibang agent kung ano ang ginagawa ng agent na ito, kung saan ito sumasagot at kung aling access token ang tinatanggap nito. Nilalagdaan ng realm na ito ang card at inilalathala.",
+  "card.none": "Walang Agent Card ang agent na ito.",
+  "card.visibility": "Ipinapakita sa",
+  "card.shown": "{to, select, nobody {Walang sinuman} registry {Mga tumatawag sa registry} everybody {Lahat} other {{to}}}",
+  "card.address": "Nakalathala sa",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "Ang card na walang security scheme ay inilalathala kasama ang authorization server ng realm na ito. I-save itong walang laman upang alisin ang card. Nagpapakita ng access token ng realm na ito ang mga tumatawag sa registry.",
+  "card.save": "I-save ang Agent Card",
+  "card.skillsHelp": "Ginagawang permission ng application ng agent ang bawat skill ng card, upang malimitahan ang token sa isang skill. Walang may hawak ng bagong permission hangga’t hindi ito ibinibigay.",
+  "card.skills": "Gawing permission ang mga skill",
+  "card.checkHeading": "Suriin ang isang Agent Card",
+  "card.checkHelp": "Sinusuri ang lagda ng isang Agent Card gamit ang mga key ng platform na ito. Walang sine-save.",
+  "card.check": "Suriin"
 }

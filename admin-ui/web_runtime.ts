@@ -3071,7 +3071,10 @@ class ConsoleRuntime extends SpaClient {
                     (hashAt < 0 ? '' : landing.slice(hashAt)));
       return;
     }
-    const key = json && json.ok ? 'notice' : 'error';
+    // An Agent Card that was read and does not verify (#3721) is an answer,
+    // `ok`, and is not good news: it is drawn as an error is.
+    const bad = action === 'verifyCard' && !!json && json.verified === false;
+    const key = json && json.ok && !bad ? 'notice' : 'error';
     const message = json && json.ok
       ? said
       : ((json && json.errors) || []).join(' ') ||

@@ -2115,6 +2115,33 @@ class CryptoMetadata {
              'than a security mechanism', ['SHA-256']]
           ];
         } },
+      // A2A (#3721): the one signature here that is a card's.
+      { name: 'A2A Agent Cards',
+        signs: 'Each published Agent Card: a detached JWS over the card\'s ' +
+               'RFC 8785 form, one for each algorithm of ' +
+               'a2a.signingAlgorithms.',
+        verifies: 'An Agent Card from elsewhere, with the keys of a ' +
+                  'registered agent platform; the registry\'s access token, ' +
+                  'by this realm\'s own JWS verification (see OAuth2 / ' +
+                  'OIDC).',
+        encrypts: 'Nothing.',
+        decrypts: 'Nothing.',
+        keys: 'The realm\'s own keys for Agent Cards, one for each ' +
+              'algorithm. They sign nothing else, are rotated with the ' +
+              'credential signers, and are published at /a2a/jwks.',
+        hashes: 'SHA-256 of the canonical card, as its ETag.',
+        whatItDoesNot: 'It fetches no key a card names with jku: a key the ' +
+                       'card itself points at proves nothing about who ' +
+                       'made it.',
+        envelopes: [],
+        algorithms: function () {
+          log.debug("Entering algorithms().");
+          log.debug("Leaving algorithms().");
+          return [
+            ['The signature of an Agent Card', ['ES256', 'ML-DSA-65']],
+            ['The digest an ETag is made of', ['SHA-256']]
+          ];
+        } },
       // AUTHZEN (#563): the XACML row's position, and the caller's two
       // credentials are verified by the layers that own them.
       { name: 'AuthZEN',

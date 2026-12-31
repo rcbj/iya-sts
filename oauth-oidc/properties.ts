@@ -22,6 +22,9 @@ class OauthOidcProperties {
   // oauth-oidc/oauth2.ts: the Retry-After of a `temporarily_unavailable`
   // that names no time of its own, in seconds
   static readonly RETRY_AFTER_S = 5;
+  // oauth-oidc/oauth2.ts: how long an agent waits between two requests for a
+  // token a person has not approved yet, in seconds (#3721)
+  static readonly APPROVAL_INTERVAL_S = 5;
   // oauth-oidc/access_token_status.ts
   static readonly LIST_SIZE = 16777216;
   // oauth-oidc/access_token_status.ts

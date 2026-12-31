@@ -18,6 +18,7 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import AgentCardPage = require('./web_agent_card');
 import ReasonField = require('../common/web_reason_field');
 import GovernancePage = require('./web_agent_governance');
 import AgentPeople = require('./web_agent_people');
@@ -283,12 +284,13 @@ class AgentsPage {
    * @param state - the page's state after a search
    * @param places - where it runs, or null where that could not be read
    * @param schemas - the versions of its schemas
+   * @param card - its A2A Agent Card
    * @returns the HTML
    */
   static detail(t: Json, agent: Json, c: Json, live: Json[] = [],
                 sessions: Json[] = [], state: Json = null,
                 places: Json[] | null = null,
-                schemas: Json = {}): string {
+                schemas: Json = {}, card: Json = null): string {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
@@ -357,6 +359,7 @@ class AgentsPage {
         (forms ? forms.change : '') +
         (c.security ? AgentsPage.policyForm(t, agent, state) +
           AgentsPage.riskForm(t, agent) : '')],
+      ['card', AgentCardPage.tab(t, agent, card, !!c.write)],
       ['schemas', WebKit.frame(AgentsPage.schemaTable(t, schemas)) +
         (c.security ? AgentsPage.schemaForm(t, agent, state) : '')],
       ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
@@ -841,7 +844,7 @@ class AgentsPage {
     if (v.agent) {
       return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || [],
                                       v.sessions || [], v.state, v.hosts,
-                                      v.schemas || {});
+                                      v.schemas || {}, v.card);
     }
     if (v.found === false) {
       return lead + WebKit.note(t.html('consoleAgents.notFound'));

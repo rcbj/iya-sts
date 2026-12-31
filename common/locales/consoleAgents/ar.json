@@ -10,7 +10,7 @@
   "reason": "السبب",
   "create": "تسجيل",
   "tabs": "{name, select, agents {الوكلاء} hosts {المضيفون} delegations {التفويضات} holds {الحجوزات} platforms {المنصات} standing {الموافقات الدائمة} continuations {عمل متواصل} risk {المخاطر} accountability {المساءلة} other {{name}}}",
-  "tab": "{name, select, overview {نظرة عامة} people {الأشخاص} credentials {بيانات الاعتماد} limits {ما يمكنه فعله} schemas {المخططات} state {الإيقاف والمراجعة} record {الجلسات والتدقيق} other {{name}}}",
+  "tab": "{name, select, overview {نظرة عامة} people {الأشخاص} credentials {بيانات الاعتماد} limits {ما يمكنه فعله} card {Agent Card} schemas {المخططات} state {الإيقاف والمراجعة} record {الجلسات والتدقيق} other {{name}}}",
   "back": "كل الوكلاء",
   "newAgent": "وكيل جديد",
   "newNote": "يبدأ الوكيل معلّقًا. لا يُصدَر له شيء حتى يفعّله أحد.",
@@ -156,5 +156,18 @@
   "governance.approvers": "من يوافق",
   "governance.signed": "التوقيع",
   "governance.rowSigned": "كما وُقّع",
-  "governance.rowChanged": "غير موقّع بصيغته الحالية"
+  "governance.rowChanged": "غير موقّع بصيغته الحالية",
+  "card.lead": "تخبر بطاقة Agent Card في بروتوكول Agent2Agent (A2A) العملاء والوكلاء الآخرين بما يفعله هذا الوكيل وأين يجيب وأي رمز وصول يقبل. يوقّع هذا النطاق البطاقة وينشرها.",
+  "card.none": "ليس لهذا الوكيل بطاقة Agent Card.",
+  "card.visibility": "تظهر لـ",
+  "card.shown": "{to, select, nobody {لا أحد} registry {المتصلون بالسجل} everybody {الجميع} other {{to}}}",
+  "card.address": "منشورة في",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "تُنشر البطاقة التي لا تذكر مخطط أمان مع خادم التفويض لهذا النطاق. احفظها فارغة لإزالتها. يقدّم المتصلون بالسجل رمز وصول من هذا النطاق.",
+  "card.save": "حفظ Agent Card",
+  "card.skillsHelp": "يجعل كل مهارة في البطاقة إذنًا لتطبيق الوكيل، حتى يمكن قصر الرمز على مهارة واحدة. لا يملك أحد إذنًا جديدًا قبل منحه.",
+  "card.skills": "تحويل المهارات إلى أذونات",
+  "card.checkHeading": "التحقق من Agent Card",
+  "card.checkHelp": "يتحقق من توقيع Agent Card بمفاتيح هذه المنصة. لا يُحفظ شيء.",
+  "card.check": "تحقق"
 }

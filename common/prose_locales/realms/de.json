@@ -79,6 +79,14 @@
     "en": "6965ae9cced8a957",
     "text": "Ein eigenes Richtlinien-Repository (ou=policies) und ein Register entfernter PEPs (ou=peps), beide im Verzeichnis des Bereichs. Das Repository eines neuen Bereichs beginnt LEER und fällt nie auf das des Standardbereichs zurück, was zwei Bereiche koppeln würde: Die zwei Richtlinien, mit denen dieser Dienst seine eigene Ausstellung und seinen eigenen Zugriff entscheidet, sind eingebaut und werden AUFGERUFEN, sodass sie in jedem Bereich entscheiden, und ein Repository-Eintrag in einem Bereich hebt sie nur dort auf. Ein entfernter PEP gehört dem Bereich, in dem er registriert ist, und das Zertifikat seines HTTPS-Listeners stellt die ausstellende CA pep-tls dieses Bereichs aus."
   },
+  "realms.support.a2a-agent-cards.family": {
+    "en": "87a2ea0b86690300",
+    "text": "A2A Agent Cards"
+  },
+  "realms.support.a2a-agent-cards.note": {
+    "en": "45b773fcaff4dbef",
+    "text": "Eine Karte liegt am Eintrag ihres Agenten im eigenen Verzeichnis des Vertrauensbereichs, ist mit dem eigenen Schlüssel des Vertrauensbereichs für Karten signiert und nennt den eigenen Autorisierungsserver des Vertrauensbereichs. Die Registry nimmt die eigenen Zugriffstoken des Vertrauensbereichs an, und jede a2a.*-Einstellung gehört dem Vertrauensbereich."
+  },
   "realms.support.authzen.family": {
     "en": "2986dab4911b3205",
     "text": "AuthZEN"

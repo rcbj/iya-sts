@@ -99,6 +99,10 @@
     "en": "6803d7137bac3178",
     "text": "full：覆盖强制功能集：策略语言、七种决策值（包括三种扩展的 Indeterminate）、目标匹配、条件、变量、十二种组合算法、义务和建议、策略引用，以及覆盖全部十七种数据类型的标准函数库。按 OASIS 一致性测试套件验证——455 个强制用例中通过 454 个，唯一的例外连同其论证记录在 xacml/conformance/MANIFEST.js 中。未覆盖：AttributeSelector 和 XPath 函数（使用它们的策略结果为 Indeterminate，而不是悄无声息地为空）、Multiple Decision 和 Hierarchical Resource 配置文件，以及管理委托。"
   },
+  "stsmetadata.specs.a2a10.coverage": {
+    "en": "d07326cb5e8c36e8",
+    "text": "partial: 领域中已注册代理的 Agent Card（第 4.4 节），在卡片未指明时，第 4.5 节的安全方案由本领域的授权服务器填入，对其 RFC 8785 形式签名（第 8.4 节），提供时带有 ETag 和 max-age（第 8.6 节），对其他颁发者签名的卡片进行验证；以及卡片注册表（第 8.2 节），其接口是本服务自有的，因为规范没有定义任何接口。缺少：对消息和任务的所有操作，这些由代理应答，而身份提供者不应答。"
+  },
   "stsmetadata.specs.authzen10.coverage": {
     "en": "73b5afdb5c895b9d",
     "text": "partial：访问评估 API（第 6 节），由 XACML 引擎依据领域根策略、通过每个领域的属性目录作出决定，支持 X-Request-ID 和第 11.3 节的质询；访问批量评估 API（第 7 节）及其三种语义；PDP 元数据（第 9 节）的两种形式，包括 signed_metadata；面向声明了类型的 PEP 的 Obligations Profile 草案；以及针对本服务自有的人员、应用程序、API、委托关系和策略操作的三个搜索 API（第 8 节），分页且不具传递性。缺失：搜索中逐结果的 obligations，以及仍为草案的 OAuth 配置文件。"
@@ -994,6 +998,18 @@
   "stsmetadata.endpoints./xacml/pip.what": {
     "en": "8d15807def09ebea",
     "text": "XML 输入，XML 输出。POST 一个 <PIPRequest>，携带你正在决策的 XACML <Request>，并为每个所需属性提供一个 <AttributeDesignator>；返回的 <Attributes> 采用 <Request> 携带它们时的形式。它之所以存在，是因为远程 PEP 持有引擎却不持有目录：本服务的 PIP 就是 ou=users，因此一条指定了请求未携带属性的策略，在另一个容器中会解析为空包，而在这里会解析为真实值——同一条策略在两个执行点上作出两种决策，这正是共享存储库所要防止的偏差在下一层重新出现。XACML 没有定义 PIP 协议，因此这里尽量少发明：两个方向都使用 XACML 自己的 XML，由 xacml_xml.js 读写，而不是用任何新东西，响应是一个请求片段，由 PEP 拼接到它自己的请求中——之后它的引擎就会在指示符查找的位置找到这些值，无需转换，也无需分支。它通过与嵌入式 PDP 所获得的同一个 resolverFor() 应答，因此两者不会不一致，并且每次调用只解析一次条目，这样一批指示符就不会看到两个不同的人。三条规则：未解析的指示符是一个缺失的 <Attribute>，绝不是空的 <Attribute> 或错误，因为从未携带它的请求就是这个样子；MustBePresent 会被读取但不会被应用，因为空包意味着什么，由指示符及其所交给的函数决定，而二者都在调用方的引擎中；并且只有 access-subject 类别会被解析。包可能为空的五个原因会在 <Unresolved> 中返回，位于本服务自己的命名空间中，这样只读取 XACML 核心命名空间的 PEP 永远不会看到它。它需要 REMOTE_PEPS，而不是 /xacml 其余部分所需的 XACML_USER——这是此处唯一一个角色不随路径而定的端点，因为返回的是一个人自己的数据，而不是任何人都可以检查的规则。"
+  },
+  "stsmetadata.endpoints./a2a/agents/:id/agent-card.json.what": {
+    "en": "8fd45861d45f847f",
+    "text": "管理员为已注册代理提供的 A2A 1.0 Agent Card，由本领域自有的卡片密钥签名。代理在卡片指名的地址应答；本服务不应答任何 A2A 消息。向所有人展示的卡片无需凭证。注册表中的卡片需要本领域的访问令牌，其他卡片一律返回 404，被暂停或扣留的代理的卡片也是如此。"
+  },
+  "stsmetadata.endpoints./a2a/registry/agents.what": {
+    "en": "721ddc8ea37a3d5f",
+    "text": "向调用方展示其卡片的代理，按 ?skill=、?tag= 或 ?q= 中的词语查找，使用 ?limit= 和 ?cursor= 每次返回一页。每一行链接到已签名的卡片。调用方出示本领域的访问令牌，访问控制策略的 agentCardReaders 规定哪些种类的调用方可被接纳。一页中的行数可能少于读取的行数；`next` 指明是否继续。"
+  },
+  "stsmetadata.endpoints./a2a/jwks.what": {
+    "en": "609d5b0d743c0a48",
+    "text": "本领域 Agent Card 签名的公钥，即每个签名的 `jku`。它们不签署任何其他内容，也不在本领域的任何其他密钥集中。"
   },
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
@@ -2562,6 +2578,10 @@
   "stsmetadata.endpoints./admin-api/agents/new.what": {
     "en": "e58ffd5c81572f2e",
     "text": "非规范（#3256）。以 JSON 说明注册代理可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——所有者和发起人为必填，其余不是。它不注册任何内容：创建是 POST /admin-api/agents/create。对应 GET /admin/agents/new。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Agent Card 是否由本领域已注册的代理平台的密钥签名，或由本领域自己的密钥签名。绝不获取卡片自身指向的密钥。不保存任何内容。"
   },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
@@ -4774,6 +4794,10 @@
   "stsmetadata.protocols.XACML.what": {
     "en": "67c5a7f56c196939",
     "text": "一个策略决策点；一个策略存储库，它就是嵌入式目录中的 ou=policies；一个从主体自身条目读取属性的策略信息点；以及一个嵌入式策略执行点。这是此处唯一一个回答关于别人边界问题的协议族：本服务上的其他每个协议都是对某人进行认证或预配，而这个协议接收的是一个已在别处认证过的主体，被问的是此人是否可以这样做。它以 OASIS 一致性测试套件为准，而不是以此处编写的测试为准。"
+  },
+  "stsmetadata.protocols.A2A Agent Cards.what": {
+    "en": "0ad1540574b0fca9",
+    "text": "本领域已注册代理的 Agent Card，供使用 Agent2Agent 协议的客户端和代理使用：代理做什么、在何处应答以及接受哪种访问令牌，由本领域签名。卡片保存在代理自身的条目上，在管理员另行指定之前不向任何人展示。"
   },
   "stsmetadata.protocols.AuthZEN.what": {
     "en": "fd1e05bdba949f8d",

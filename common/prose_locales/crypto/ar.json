@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "رمز مزامنة PEP البعيد، وهو كاشف تغيير لا آلية أمن"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "كل Agent Card منشورة: JWS منفصل على صيغة البطاقة وفق RFC 8785، واحد لكل خوارزمية من خوارزميات a2a.signingAlgorithms."
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "Agent Card من مكان آخر، بمفاتيح منصة وكلاء مسجَّلة؛ ورمز الوصول الخاص بالسجل، بتحقق JWS الذي يجريه هذا النطاق نفسه (انظر OAuth2 / OIDC)."
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "لا شيء."
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "لا شيء."
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "SHA-256 للبطاقة بصيغتها القانونية، بوصفه ETag الخاص بها."
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "مفاتيح النطاق الخاصة بـ Agent Cards، واحد لكل خوارزمية. لا توقّع أي شيء آخر، وتُدوَّر مع مفاتيح توقيع بيانات الاعتماد، وتُنشر في /a2a/jwks."
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "لا تجلب أي مفتاح تسمّيه البطاقة بواسطة jku: فالمفتاح الذي تشير إليه البطاقة نفسها لا يثبت شيئًا عمّن أنشأها."
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "توقيع Agent Card"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "الملخّص الذي يُصنع منه ETag"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "لا شيء. القرار قيمة JSON منطقية ولا يحمل توقيعًا؛ ومستند البيانات الوصفية غير موقَّع (لا يُنتَج signed_metadata)."

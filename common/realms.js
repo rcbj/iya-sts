@@ -6275,6 +6275,13 @@ function realmSupport() {
             'belongs ' +
             'to the realm it is registered in, and its HTTPS listener ' +
             'certificate is issued by that realm\'s pep-tls Issuing CA.' },
+    { family: 'A2A Agent Cards', state: 'full', by: 'path',
+      cards: ['A2A Agent Cards'],
+      note: 'A card is on its agent\'s entry in the realm\'s own directory, ' +
+            'signed with the realm\'s own key for cards, and names the ' +
+            'realm\'s own authorization server. The registry takes the ' +
+            'realm\'s own access tokens, and every a2a.* setting is the ' +
+            'realm\'s.' },
     { family: 'AuthZEN', state: 'full', by: 'path',
       cards: ['AuthZEN'],
       note: 'The realm is AuthZEN\'s tenant: a caller is looked up in the ' +

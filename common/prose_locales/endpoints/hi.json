@@ -71,6 +71,18 @@
     "en": "b0b1791a44311248",
     "text": "नीति सूचना बिंदु, HTTP पर"
   },
+  "endpoints.route./a2a/agents/:id/agent-card.json.name": {
+    "en": "35b7481ca46f274b",
+    "text": "एक एजेंट का हस्ताक्षरित Agent Card"
+  },
+  "endpoints.route./a2a/registry/agents.name": {
+    "en": "a032a018db7d68f1",
+    "text": "Agent Card रजिस्ट्री"
+  },
+  "endpoints.route./a2a/jwks.name": {
+    "en": "e6c5ca6bad172500",
+    "text": "वे कुंजियाँ जिनसे Agent Card जाँचे जाते हैं"
+  },
   "endpoints.route./access/v1/evaluation.name": {
     "en": "5cd6a5386c4d1353",
     "text": "एक अभिगम मूल्यांकन"
@@ -1442,6 +1454,10 @@
   "endpoints.route./admin-api/agents/new.name": {
     "en": "c3794e3cb2a81806",
     "text": "नए एजेंट का फ़ॉर्म"
+  },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "प्रबंधन API — A2A Agent Card की जाँच"
   },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",

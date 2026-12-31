@@ -10,7 +10,7 @@
   "reason": "原因",
   "create": "注册",
   "tabs": "{name, select, agents {代理} hosts {主机} delegations {委托} holds {限制保留} platforms {平台} standing {长期批准} continuations {延续的工作} risk {风险} accountability {问责} other {{name}}}",
-  "tab": "{name, select, overview {概览} people {人员} credentials {凭证} limits {允许的操作} schemas {架构} state {停止与审查} record {会话与审计} other {{name}}}",
+  "tab": "{name, select, overview {概览} people {人员} credentials {凭证} limits {允许的操作} card {Agent Card} schemas {架构} state {停止与审查} record {会话与审计} other {{name}}}",
   "back": "所有代理",
   "newAgent": "新建代理",
   "newNote": "代理以待处理状态开始。在有人激活它之前，不会向它签发任何内容。",
@@ -156,5 +156,18 @@
   "governance.approvers": "谁批准",
   "governance.signed": "已签署",
   "governance.rowSigned": "与签署时一致",
-  "governance.rowChanged": "当前内容未经签署"
+  "governance.rowChanged": "当前内容未经签署",
+  "card.lead": "Agent2Agent (A2A) 协议的 Agent Card 告诉客户端和其他代理：此代理做什么、在哪里应答以及接受哪种访问令牌。本领域对该卡签名并发布。",
+  "card.none": "此代理没有 Agent Card。",
+  "card.visibility": "可见对象",
+  "card.shown": "{to, select, nobody {无人} registry {注册表的调用方} everybody {所有人} other {{to}}}",
+  "card.address": "发布地址",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "未写明安全方案的卡会附上本领域的授权服务器后发布。以空内容保存即可移除该卡。注册表的调用方须出示本领域的访问令牌。",
+  "card.save": "保存 Agent Card",
+  "card.skillsHelp": "将卡中的每项技能设为代理应用程序的一项权限，使令牌可以限定于一项技能。新权限在授予之前无人持有。",
+  "card.skills": "将技能设为权限",
+  "card.checkHeading": "检查 Agent Card",
+  "card.checkHelp": "用此平台的密钥检查 Agent Card 的签名。不保存任何内容。",
+  "card.check": "检查"
 }

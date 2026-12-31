@@ -10,7 +10,7 @@
   "reason": "Grund",
   "create": "Registrieren",
   "tabs": "{name, select, agents {Agenten} hosts {Hosts} delegations {Delegierungen} holds {Sperren} platforms {Plattformen} standing {Dauerhafte Genehmigungen} continuations {Fortgeführte Arbeit} risk {Risiko} accountability {Verantwortung} other {{name}}}",
-  "tab": "{name, select, overview {Überblick} people {Personen} credentials {Berechtigungsnachweise} limits {Was er darf} schemas {Schemas} state {Anhalten und prüfen} record {Sitzungen und Audit} other {{name}}}",
+  "tab": "{name, select, overview {Überblick} people {Personen} credentials {Berechtigungsnachweise} limits {Was er darf} card {Agent Card} schemas {Schemas} state {Anhalten und prüfen} record {Sitzungen und Audit} other {{name}}}",
   "back": "Alle Agenten",
   "newAgent": "Neuer Agent",
   "newNote": "Der Agent beginnt als ausstehend. Ihm wird nichts ausgestellt, bis ihn jemand aktiviert.",
@@ -156,5 +156,18 @@
   "governance.approvers": "Wer genehmigt",
   "governance.signed": "Unterzeichnet",
   "governance.rowSigned": "Wie unterzeichnet",
-  "governance.rowChanged": "In dieser Form nicht unterzeichnet"
+  "governance.rowChanged": "In dieser Form nicht unterzeichnet",
+  "card.lead": "Die Agent Card des Protokolls Agent2Agent (A2A) sagt Clients und anderen Agenten, was dieser Agent tut, wo er antwortet und welches Zugriffstoken er annimmt. Dieser Realm signiert die Karte und veröffentlicht sie.",
+  "card.none": "Dieser Agent hat keine Agent Card.",
+  "card.visibility": "Sichtbar für",
+  "card.shown": "{to, select, nobody {Niemanden} registry {Aufrufer des Verzeichnisses} everybody {Alle} other {{to}}}",
+  "card.address": "Veröffentlicht unter",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "Eine Karte ohne Sicherheitsschema wird mit dem Autorisierungsserver dieses Realms veröffentlicht. Leer gespeichert wird die Karte entfernt. Aufrufer des Verzeichnisses legen ein Zugriffstoken dieses Realms vor.",
+  "card.save": "Agent Card speichern",
+  "card.skillsHelp": "Macht jede Fähigkeit der Karte zu einer Berechtigung der Anwendung des Agenten, damit ein Token auf eine Fähigkeit beschränkt werden kann. Niemand hat eine neue Berechtigung, bevor sie erteilt wird.",
+  "card.skills": "Fähigkeiten zu Berechtigungen machen",
+  "card.checkHeading": "Eine Agent Card prüfen",
+  "card.checkHelp": "Prüft die Signatur einer Agent Card mit den Schlüsseln dieser Plattform. Nichts wird gespeichert.",
+  "card.check": "Prüfen"
 }

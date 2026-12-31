@@ -10,7 +10,7 @@
   "reason": "原因",
   "create": "註冊",
   "tabs": "{name, select, agents {代理程式} hosts {主機} delegations {委派} holds {限制保留} platforms {平台} standing {長期核准} continuations {延續的工作} risk {風險} accountability {問責} other {{name}}}",
-  "tab": "{name, select, overview {概觀} people {人員} credentials {憑證} limits {允許的操作} schemas {結構描述} state {停止與審查} record {工作階段與稽核} other {{name}}}",
+  "tab": "{name, select, overview {概觀} people {人員} credentials {憑證} limits {允許的操作} card {Agent Card} schemas {結構描述} state {停止與審查} record {工作階段與稽核} other {{name}}}",
   "back": "所有代理程式",
   "newAgent": "新增代理程式",
   "newNote": "代理程式一開始為待處理狀態。在有人啟用它之前，不會向它簽發任何內容。",
@@ -156,5 +156,18 @@
   "governance.approvers": "誰核准",
   "governance.signed": "已簽署",
   "governance.rowSigned": "與簽署時一致",
-  "governance.rowChanged": "目前內容未經簽署"
+  "governance.rowChanged": "目前內容未經簽署",
+  "card.lead": "Agent2Agent (A2A) 協定的 Agent Card 告訴用戶端和其他代理程式：此代理程式做什麼、在哪裡回應以及接受哪種存取權杖。本領域對該卡簽章並發布。",
+  "card.none": "此代理程式沒有 Agent Card。",
+  "card.visibility": "可見對象",
+  "card.shown": "{to, select, nobody {無人} registry {登錄的呼叫方} everybody {所有人} other {{to}}}",
+  "card.address": "發布位址",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "未寫明安全方案的卡會附上本領域的授權伺服器後發布。以空內容儲存即可移除該卡。登錄的呼叫方須出示本領域的存取權杖。",
+  "card.save": "儲存 Agent Card",
+  "card.skillsHelp": "將卡中的每項技能設為代理程式應用程式的一項權限，使權杖可以限定於一項技能。新權限在授予之前無人持有。",
+  "card.skills": "將技能設為權限",
+  "card.checkHeading": "檢查 Agent Card",
+  "card.checkHelp": "用此平台的金鑰檢查 Agent Card 的簽章。不儲存任何內容。",
+  "card.check": "檢查"
 }

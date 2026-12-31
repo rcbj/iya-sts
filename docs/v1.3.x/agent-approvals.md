@@ -59,6 +59,30 @@ action**, with its own client or any other credential bound to it.
 again until 24 hours after its request expired, even when it was denied. An
 agent cannot repeat a question until somebody says yes.
 
+### An approval for an A2A task
+
+An agent that needs an approval while it works on an Agent2Agent (A2A) task
+puts the task's id in the transaction, as the detail `a2a_task_id`:
+
+```json
+[{ "type": "agent_transaction", "transaction_id": "inv-9",
+   "actions": ["pay"], "identifier": "https://pay.example/",
+   "details": { "a2a_task_id": "task-7" } }]
+```
+
+The person sees the task, and the approval is for that task only. While nobody
+has answered, `authorization_pending` has three more members:
+
+| Member | What it is |
+|---|---|
+| `approval_uri` | Where the person answers |
+| `expires_in` | How many seconds they have left |
+| `interval` | How many seconds to wait before asking again |
+
+The agent sets its task to `TASK_STATE_AUTH_REQUIRED` and gives its client the
+address. It repeats its request until it has a token, then goes on with the
+task. A request without `a2a_task_id` is answered as before.
+
 ### Who is asked
 
 The person who made the delegation is asked. When a group, an application or

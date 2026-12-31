@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "Den fjärranslutna PEP:ens synktoken, som är en ändringsdetektor snarare än en säkerhetsmekanism"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "Varje publicerat Agent Card: en fristående JWS över kortets form enligt RFC 8785, en för varje algoritm i a2a.signingAlgorithms."
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "Ett Agent Card från annat håll, med nycklarna för en registrerad agentplattform; registrets åtkomsttoken, genom den här sfärens egen JWS-verifiering (se OAuth2 / OIDC)."
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Ingenting."
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Ingenting."
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "SHA-256 av det kanoniska kortet, som dess ETag."
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "Sfärens egna nycklar för Agent Cards, en för varje algoritm. De signerar inget annat, roteras tillsammans med signeringsnycklarna för intyg och publiceras på /a2a/jwks."
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "Den hämtar ingen nyckel som ett kort anger med jku: en nyckel som kortet självt pekar på bevisar ingenting om vem som har skapat det."
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "Signaturen på ett Agent Card"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "Det kondensat som en ETag består av"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "Ingenting. Ett beslut är ett JSON-booleskt värde och bär ingen signatur; metadatadokumentet är inte signerat (signed_metadata produceras inte)."

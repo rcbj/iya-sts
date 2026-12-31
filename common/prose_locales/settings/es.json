@@ -9999,6 +9999,30 @@
     "en": "b02ca7d48b1cb3f5",
     "text": "Cuánto esperar a que un PEP responda a un aviso. MÁS CORTO QUE LOS DIEZ SEGUNDOS DE SSF A PROPÓSITO, y la razón es lo que hace que un aviso sea un aviso: un push perdido es un evento perdido, así que SSF espera; un aviso perdido cuesta un intervalo de sondeo de latencia y nada más, así que esperar es el error caro. Lo que SÍ espera por él es el formulario de la consola de quien acaba de guardar una política."
   },
+  "a2a.enabled|label": {
+    "en": "b9fe0d1a8c3ee7fc",
+    "text": "Publicar Agent Cards"
+  },
+  "a2a.enabled|description": {
+    "en": "43b1784ad91694c5",
+    "text": "Cuando está activado, el dominio publica las Agent Cards de A2A de sus agentes bajo /a2a, cada una solo a quienes un administrador se la haya mostrado. Una tarjeta nueva no se muestra a nadie. Desactivado, las rutas siguen registradas y responden 404, y las tarjetas se conservan."
+  },
+  "a2a.signingAlgorithms|label": {
+    "en": "21822c178a8c9acc",
+    "text": "Algoritmos de firma de Agent Cards"
+  },
+  "a2a.signingAlgorithms|description": {
+    "en": "1874f4feb5e4d07a",
+    "text": "Con qué algoritmos se firma una Agent Card publicada, una firma por cada uno. ES256 es lo que leen los clientes A2A 1.0. Añadir ML-DSA-65 pone junto a ella una firma poscuántica, unos 4 KB más en cada tarjeta. Las claves son las propias del dominio para tarjetas y no firman nada más; se publican en /a2a/jwks."
+  },
+  "a2a.cardMaxAgeS|label": {
+    "en": "8f8e7771878617d0",
+    "text": "Cuánto tiempo se guarda en caché una Agent Card (s)"
+  },
+  "a2a.cardMaxAgeS|description": {
+    "en": "53f8c4a3bc41c760",
+    "text": "El Cache-Control max-age de una Agent Card publicada. Un cliente puede seguir usando una tarjeta durante este tiempo después de que se haya cambiado o retirado. Una tarjeta del registro nunca se guarda en una caché compartida."
+  },
   "authzen.enabled|label": {
     "en": "82d2f79b7a0ac393",
     "text": "AuthZEN habilitado"

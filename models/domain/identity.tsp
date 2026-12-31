@@ -597,6 +597,12 @@ model Agent {
   @fromAttr(#{attr: "stsAgentCompromised", transform: "first"})
   compromised?: string;
 
+  @fromAttr(#{attr: "stsAgentCard", transform: "first"})
+  card?: string;
+
+  @fromAttr(#{attr: "stsAgentCardVisibility", transform: "first"})
+  cardVisibility?: string;
+
   @fromAttr(#{attr: "stsAgentRequestSchema"})
   requestSchemas?: string[];
 

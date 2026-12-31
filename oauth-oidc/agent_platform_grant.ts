@@ -62,6 +62,8 @@ interface Refused {
   status: number;
   // The page that says what to do about it, or absent.
   help?: string;
+  // Until when a person can answer, for a transaction of an A2A task (#3721).
+  waits?: Json;
 }
 
 const { log } = helpers;
@@ -79,7 +81,8 @@ interface Origin {
 class PlatformRefusal extends Error {
   constructor(readonly code: string, readonly error: string,
               readonly sentence: string,
-              readonly status: number = HttpStatus.BAD_REQUEST) {
+              readonly status: number = HttpStatus.BAD_REQUEST,
+              readonly waits?: Json) {
     super(sentence);
     log.debug("Entering PlatformRefusal.constructor(). " + code);
     log.debug("Leaving PlatformRefusal.constructor().");
@@ -239,7 +242,7 @@ class AgentPlatformGrant {
       }
       const why = known ? e as PlatformRefusal : AgentPlatformGrant.later();
       out = { ok: false, code: why.code, error: why.error,
-              sentence: why.sentence, status: why.status,
+              sentence: why.sentence, status: why.status, waits: why.waits,
               help: AgentPlatformGrant.helpFor(input, why.status) };
     }
     log.debug("Leaving AgentPlatformGrant.redeem(). " + out.ok);
@@ -627,19 +630,7 @@ class AgentPlatformGrant {
         'The assertion is not signed with a public key algorithm. The ' +
         'platform has to sign it with one.');
     }
-    let document: Json = platform.jwks;
-    const jwksUri = platform.issuerMetadata
-      ? await AgentPlatformGrant.published(platform) : platform.jwksUri;
-    if (jwksUri) {
-      const fetched = await require('./client_jwks').ensure(jwksUri, kid);
-      document = fetched && fetched.jwks;
-      if (!document) {
-        log.debug("Leaving AgentPlatformGrant.verified(). No key set.");
-        throw new PlatformRefusal('STS-AGENT-0620', 'temporarily_unavailable',
-          'The platform\'s public keys could not be fetched. Try again.',
-          HttpStatus.SERVICE_UNAVAILABLE);
-      }
-    }
+    const document = await AgentPlatformGrant.keySetOf(platform, kid);
     const claims = await AgentPlatformGrant.signedBy(input.assertion,
                                                      document);
     if (!claims || typeof claims !== 'object') {
@@ -651,6 +642,33 @@ class AgentPlatformGrant {
     }
     log.debug("Leaving AgentPlatformGrant.verified().");
     return claims;
+  }
+
+  /**
+   * The key set of a registration, fetched where it is published at a URL.
+   *
+   * @param platform - the registration
+   * @param kid - the key that is looked for, or ''
+   * @returns a promise of the JWK Set
+   * @throws PlatformRefusal when it cannot be fetched
+   */
+  static async keySetOf(platform: Json, kid: string): Promise<Json> {
+    log.debug("Entering AgentPlatformGrant.keySetOf().");
+    const jwksUri = platform.issuerMetadata
+      ? await AgentPlatformGrant.published(platform) : platform.jwksUri;
+    if (!jwksUri) {
+      log.debug("Leaving AgentPlatformGrant.keySetOf(). Registered.");
+      return platform.jwks;
+    }
+    const fetched = await require('./client_jwks').ensure(jwksUri, kid);
+    if (!fetched || !fetched.jwks) {
+      log.debug("Leaving AgentPlatformGrant.keySetOf(). No key set.");
+      throw new PlatformRefusal('STS-AGENT-0620', 'temporarily_unavailable',
+        'The platform\'s public keys could not be fetched. Try again.',
+        HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    log.debug("Leaving AgentPlatformGrant.keySetOf().");
+    return fetched.jwks;
   }
 
   /**
@@ -1595,7 +1613,7 @@ class AgentPlatformGrant {
       log.debug("Leaving AgentPlatformGrant.approved(). " + settled.error);
       // error-code: none — the approvals' own code
       throw new PlatformRefusal(String(settled.code), String(settled.error),
-        String(settled.sentence));
+        String(settled.sentence), HttpStatus.BAD_REQUEST, settled.waits);
     }
     delete out.asks;
     log.debug("Leaving AgentPlatformGrant.approved().");

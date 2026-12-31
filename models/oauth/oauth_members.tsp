@@ -433,6 +433,18 @@ model ErrorResponse {
 
   @member(#{ cite: "RFC 6749 section 5.2" })
   error_uri?: string;
+
+  /** Where a person answers what an agent waits for, with `authorization_pending` for a transaction that names an A2A task (#3721). */
+  @member(#{ cite: "this service's own (an agent's approval for an A2A task, #3721)", own: true })
+  approval_uri?: string;
+
+  /** How many seconds the person has left to answer (#3721), named as RFC 8628 names it. */
+  @member(#{ cite: "this service's own (an agent's approval for an A2A task, #3721)", own: true })
+  expires_in?: int32;
+
+  /** How many seconds to wait before asking again (#3721), named as RFC 8628 names it. */
+  @member(#{ cite: "this service's own (an agent's approval for an A2A task, #3721)", own: true })
+  interval?: int32;
 }
 
 /** An introspection response; a token's own claims may ride along. */
