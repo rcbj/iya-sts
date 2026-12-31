@@ -3806,6 +3806,20 @@ OID. So a password is asked about under all of them, by
 Development keeps a clear value on an entry that is not a person.
 `tests/ldap_one_password.js`.
 
+**WHICH ATTRIBUTE A NAME MEANS IS ONE FUNCTION, `DirectorySecrets.typeOf()`
+(2026-12-30)**: lower-cased, its options dropped, an `oid.` prefix dropped, and
+an OID of `models/directory/oid_register.json` (or `userPassword`'s,
+`pwdHistory`'s or `pwdChangedTime`'s) turned into the name. `isSecret()` asks
+it, so the search, the filter, the compare and the mask withhold a credential
+attribute under every name; so do the readers that keep a list of their own
+(`withheldValues()` twice, the key tables, a cell's `credentialFree()`,
+`SourcedAttributes`). **A new comparison of an attribute
+a client or a store named goes through it**, and never through
+`toLowerCase()`. `credentialAttributeDoor()` and the pseudonym refusal ask it
+too; `credentialNamesOf()` leaves out a change that only takes such a value
+away. The console's `q` does not look inside a value its page masks.
+`tests/ldap_secret_names.js`.
+
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin

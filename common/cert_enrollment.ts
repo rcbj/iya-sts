@@ -101,6 +101,7 @@ import realms = require('./realms');
 import x509 = require('./crypto_impl/x509');
 import adminRbac = require('../admin-ui/admin_rbac');
 import mtls = require('../oauth-oidc/mtls');
+import DirectorySecrets = require('../ldap/directory_secrets');
 // SEVERAL NODES AGAINST ONE STORE (2026-09-14, #46 section 2): the atomic
 // "once" the two entry-bound credentials below are spent through, and the
 // capability table this file declares its row in. Both LIBRARIES that reach
@@ -4813,7 +4814,7 @@ class CertEnrollment {
   withheldValues(attribute, values) {
     const { log } = this.deps;
     log.debug("Entering CertEnrollment.withheldValues().");
-    const lower = String(attribute || '').toLowerCase();
+    const lower = DirectorySecrets.typeOf(attribute);
     const secret = SECRET_ATTRIBUTES.some(function (one) {
       return one.toLowerCase() === lower;
     });

@@ -126,6 +126,25 @@ class ModelTables {
   }
 
   /**
+   * The object identifiers of this service's own attributes, as
+   * `models/directory/oid_register.json` numbers them.
+   *
+   * @returns by identifier, the attribute's lower-cased name
+   */
+  static attributeOids(): Map<string, string> {
+    log.debug("Entering ModelTables.attributeOids().");
+    const register = JSON.parse(fs.readFileSync(path.join(__dirname, '..',
+      'models', 'directory', 'oid_register.json'), 'utf8'));
+    const out = new Map<string, string>();
+    Object.keys(register.attributes).forEach(function (name) {
+      out.set(register.root + '.1.1.' + register.attributes[name],
+              name.toLowerCase());
+    });
+    log.debug("Leaving ModelTables.attributeOids().");
+    return out;
+  }
+
+  /**
    * One generated file, parsed.
    *
    * @param name - its name under `models/generated`
