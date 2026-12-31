@@ -809,7 +809,8 @@ class WsTrust {
   // `seen()` files the application, as it always was.
   // ---------------------------------------------------------------------------
   private unregisteredApplication(op: string, audience: string,
-                                  stated: boolean, base?: string) {
+                                  stated: boolean, base?: string,
+                                  req?: any) {
     const { mode, log } = this.deps;
     log.debug("Entering WsTrust.unregisteredApplication(). op=" + op);
     if (op === 'validate' || op === 'cancel') {
@@ -840,7 +841,7 @@ class WsTrust {
     // THE IdP ITSELF (#519): a token addressed to this service, which a
     // requester then presents back to it as its credential. Not an
     // application, and not unregistered: it is this realm's own name.
-    if (this.isIdpAudience(wanted, base)) {
+    if (this.isIdpAudience(wanted, base, req)) {
       log.debug("Leaving WsTrust.unregisteredApplication(). This IdP.");
       return null;
     }
@@ -1776,7 +1777,8 @@ class WsTrust {
                    trustFault: checked.trustFault || 'FailedAuthentication' };
         }
         const misaddressed = this.credentialAudienceProblem(
-          this.delegatedAudiences(assertion), checked.subject, base);
+          this.delegatedAudiences(assertion), checked.subject, base,
+          connection && connection.request);
         if (misaddressed) {
           log.info('wstrust: a SAML assertion presented as a credential was ' +
                    'refused: ' + misaddressed);
@@ -1839,7 +1841,7 @@ class WsTrust {
         const aud = read.claims ? read.claims.aud : undefined;
         const misaddressed = this.credentialAudienceProblem(
           [].concat(aud === undefined ? [] : aud).map(String),
-          read.subject, base);
+          read.subject, base, connection && connection.request);
         if (misaddressed) {
           log.info('wstrust: a JWT presented as a credential was refused: ' +
                    misaddressed);
@@ -2657,14 +2659,14 @@ class WsTrust {
   // mode, where a credential token is verified at all; '' when it may be
   // used, else the refusal.
   // ---------------------------------------------------------------------------
-  private credentialAudienceProblem(audiences: string[], subject, base?):
-      string {
+  private credentialAudienceProblem(audiences: string[], subject, base?,
+      req?: any): string {
     const { log } = this.deps;
     log.debug("Entering WsTrust.credentialAudienceProblem(). " + subject);
     const list = (audiences || []).map(function (one) {
       return String(one || '').trim();
     }).filter(function (one) { return !!one; });
-    if (list.some((one) => this.isIdpAudience(one, base))) {
+    if (list.some((one) => this.isIdpAudience(one, base, req))) {
       log.debug("Leaving WsTrust.credentialAudienceProblem(). This IdP.");
       return '';
     }
@@ -2682,37 +2684,71 @@ class WsTrust {
       (list.length ? JSON.stringify(list) : 'nobody') + '. In product mode a ' +
       'token is accepted as a credential only when it is addressed to its ' +
       'holder — an audience the holder\'s application registers — or to ' +
-      'this identity provider (' + JSON.stringify(this.idpAudiences(base)) +
+      'this identity provider (' +
+      JSON.stringify(this.idpAudiences(base, req)) +
       ').';
   }
 
   // THE NAMES THIS IdP ANSWERS TO AS AN AUDIENCE (#519): the realm's one
   // issuer (#523 — what GET /sts reports, every SAML Issuer and every JWT's
   // `iss`), and the WS-Trust endpoint, `<base>/sts`.
-  private idpAudiences(base?: string): string[] {
+  //
+  // WHERE THE BASE WAS READ OFF A REQUEST (the request is on the
+  // connection the route hands over), each that is a URL is kept only where
+  // it is one of this service's own names (`helpers.ownAudiences()`,
+  // 2026-12-30): a pinned base always, development whatever the host, and
+  // product only a host this service names itself by, on one of its ports.
+  // The endpoint is kept only at its own path, so a base that carried a path
+  // of its own names nothing here. A configured name (no base, or an issuer
+  // that is not a URL) is kept, and so is a base a caller with no request
+  // handed over, which is that caller's own.
+  private idpAudiences(base?: string, req?: any): string[] {
     const { log } = this.deps;
     log.debug("Entering WsTrust.idpAudiences().");
+    const prefix = String(require('../common/realms').currentPrefix() || '');
     let at = String(base || '');
     if (!at) {
       at = String(config.managementApiBaseUrl() || '')
-        .replace(/\/admin-api$/, '') +
-        String(require('../common/realms').currentPrefix() || '');
+        .replace(/\/admin-api$/, '') + prefix;
     }
-    const out = [this.oauthIssuer(String(base || '')),
-                 at.replace(/\/+$/, '') + '/sts']
-      .map(function (one) { return String(one || '').trim(); })
-      .filter(function (one, i, all) {
-        return !!one && all.indexOf(one) === i;
+    const issuer = String(this.oauthIssuer(String(base || '')) || '').trim();
+    const endpoint = (at.replace(/\/+$/, '') + '/sts').trim();
+    const listed = [issuer, endpoint].filter(function (one, i, all) {
+      return !!one && all.indexOf(one) === i;
+    });
+    let out = listed;
+    if (base && req) {
+      const own = helpers.ownAudiences(req, listed);
+      const kept = own.ok ? own.audiences : [];
+      out = listed.filter(function (one) {
+        let url: URL | null = null;
+        try {
+          url = new URL(one);
+        } catch (e) {
+          // Not a URL, so not built from a Host: a configured name.
+          log.debug("Caught in WsTrust.idpAudiences(): " +
+                    ((e && (e as Error).message) || e));
+          url = null;
+        }
+        if (!url) {
+          return true;
+        }
+        if (kept.indexOf(one) < 0) {
+          return false;
+        }
+        return one !== endpoint || one === issuer ||
+          url.pathname === prefix + '/sts';
       });
+    }
     log.debug("Leaving WsTrust.idpAudiences(). " + out.length);
     return out;
   }
 
-  private isIdpAudience(value, base?: string): boolean {
+  private isIdpAudience(value, base?: string, req?: any): boolean {
     const { log } = this.deps;
     log.debug("Entering WsTrust.isIdpAudience().");
     const wanted = String(value || '').trim();
-    const yes = !!wanted && this.idpAudiences(base).indexOf(wanted) >= 0;
+    const yes = !!wanted && this.idpAudiences(base, req).indexOf(wanted) >= 0;
     log.debug("Leaving WsTrust.isIdpAudience(). " + yes);
     return yes;
   }
@@ -4772,7 +4808,8 @@ class WsTrust {
     const unregistered = this.unregisteredApplication(op, audience,
                                                       !!appliesToEl,
                                                       String(options.base ||
-                                                             ''));
+                                                             ''),
+      options.connection && options.connection.request);
     if (unregistered) {
       log.info('wstrust: refused an RST in product mode — ' +
                unregistered.why);
@@ -6184,7 +6221,10 @@ class WsTrust {
              // #658: every Kerberos token's verdict, accepted first.
              kerberos: req ? (req.stsKerberosTokens || null) : null,
              // Whom their home confirmed for this request (unasked()).
-             homes: req ? (req.stsHomesConfirmed || null) : null };
+             homes: req ? (req.stsHomesConfirmed || null) : null,
+             // The request the base was read off, for the names this IdP
+             // answers to (idpAudiences()).
+             request: req || null };
   }
 
   private stsEndpointNow(req, res, door?: any, settled?: any) {
@@ -6292,7 +6332,9 @@ class WsTrust {
       if (result.errorCode) {
         errorCodes.mark(res, result.errorCode);
       }
-      res.status(result.status).type(ct).send(result.body);
+      // It may carry a token (ASVS 5.0.0 14.3.2).
+      res.status(result.status).set('Cache-Control', 'no-store').type(ct)
+         .send(result.body);
       log.debug("Leaving the WS-Trust STS endpoint. HTTP " + result.status +
                 ".");
     } catch (e) {

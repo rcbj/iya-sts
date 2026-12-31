@@ -1015,6 +1015,9 @@ class VcOffers {
         // standing this process happens to hold for the person. The stable
         // `sid`, as an authorization code records `session_id`.
         sessionId: String(opts.sessionId || ''),
+        // When it was made: an offer ends with that session when every
+        // session is ended (`Authn.grantEndedWithEverySession()`).
+        madeAt: Date.now(),
         expires: expires
       });
       offer.grants = {

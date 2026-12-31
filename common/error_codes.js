@@ -12183,6 +12183,20 @@ const CODES = [
       'token register does not say whom the token is about and its sign-on ' +
       'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-OAUTH-1132',
+    summary: 'A request that authenticates or is granted with an assertion ' +
+      '(a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 ' +
+      'assertion) arrived with a Host, or a trusted proxy\'s ' +
+      'X-Forwarded-Host, that is not a bare host[:port] (or a scheme that ' +
+      'is not http or https), so nothing built ' +
+      'from it can name this service as the assertion\'s audience.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-OAUTH-1135',
+    summary: 'An authorization code, a device code, a CIBA request or ' +
+      'a credential offer was granted on a sign-on session that ended when ' +
+      'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
+      'it was not redeemed.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -14714,6 +14728,18 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0276',
+    summary: 'A partner\'s answer at an assertion consumer service, or ' +
+      'its SAML sign-out message, was refused because the request did not ' +
+      'arrive under one of this service\'s own names: its Host (or a ' +
+      'trusted proxy\'s X-Forwarded-Host) is not a bare host[:port], or, in ' +
+      'product with no public base URL pinned, its host is not one of ' +
+      'tls.hostnames or tls.ips. A SAML or WS-Federation response to a ' +
+      'relationship with a fedLocalEntityId is checked against that ' +
+      'instead; a sign-out message and an OAuth 2.0, OpenID Connect, ' +
+      'OpenID 2.0, Discourse or AT Protocol answer are not.',
+    spec: 'HTTP 401 page at an assertion consumer service; HTTP 403 at ' +
+      'the single logout service' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -17236,6 +17262,13 @@ const CODES = [
       'and the group; add the person to the group where the membership ' +
       'was real.',
     spec: 'none — a logged warning' },
+  { code: 'STS-LDAP-0313',
+    summary: 'An LDAP add, modify or rename was refused because it gives an ' +
+      'attribute a name this directory does not take: "constructor" or ' +
+      '"__proto__", in any case and with or without an option, which name a ' +
+      'member of every object. Nothing was stored. Use another name; one an ' +
+      'entry already holds can be deleted.',
+    spec: 'RFC 4511 resultCode undefinedAttributeType (17)' },
   { code: 'STS-LDAP-0314',
     summary: 'An entry was not written because its userPassword is not ' +
       'hashed, where passwords are verified (product mode). Over LDAP, a ' +
@@ -23209,6 +23242,11 @@ const CODES = [
       'from, because its resource owner is nobody the directory holds now, ' +
       'or could not be read.',
     spec: 'HTTP 401, or 503 where they could not be read' },
+  { code: 'STS-GNAP-0915',
+    summary: 'A GNAP grant or token was not used, because the sign-on ' +
+      'session it was approved on ended when every session in the realm was ' +
+      'ended (authn.sessionsEndedBefore).',
+    spec: 'HTTP 400 invalid_continuation; at introspection, inactive' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -28236,6 +28274,16 @@ const CODES = [
       'not every token could be read. Those that could be are revoked, and ' +
       'the answer says how many; do it again.',
     spec: 'HTTP 400 { ok: false, errors } (API)' },
+  { code: 'STS-ADMIN-1162',
+    summary: 'A token was not restored: it ended when every session in the ' +
+      'realm was ended (authn.sessionsEndedBefore), and stays refused.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
+  { code: 'STS-ADMIN-1163',
+    summary: 'Every session was ended and this service refuses the tokens ' +
+      'that ended with them, but not every one could be read to be put on ' +
+      'the status list, which another cell and a resource server read. ' +
+      'Revoke every token on the Tokens page as well.',
+    spec: 'an error log line, and the act\'s message' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -30500,6 +30548,23 @@ const CODES = [
       'which bounds only the writes a remote party drives. Raise the ' +
       'setting if this recurs.',
     spec: 'none — audited; the write is taken' },
+  { code: 'STS-REG-0395',
+    summary: 'An LDAP add or modify of an application\'s oauthSubjectType, ' +
+      'oauthStepUpAcrValues or oauthStepUpMaxAge was refused: the value is ' +
+      'not one the console takes, or it would have been a second one. The ' +
+      'refusal says what the attribute takes. Replace the value held, or ' +
+      'clear the attribute.',
+    spec: 'LDAP constraintViolation (19)' },
+  { code: 'STS-REG-0396',
+    summary: 'An application holds an oauthSubjectType that is not public, ' +
+      'pairwise or ephemeral, or several that mean different types; the line ' +
+      'names them. The client is served as public, or as the first of ' +
+      'several. Said once per application and value in each process, and ' +
+      'again where a corrected value comes back. ' +
+      'Correct it before moving to 1.3, which issues nothing about a ' +
+      'person to such a client. Correcting the value to ' +
+      'pairwise or ephemeral changes the sub the client is told.',
+    spec: 'none — a log line' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

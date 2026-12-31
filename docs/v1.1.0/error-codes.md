@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5893** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5902** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -64,14 +64,14 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 769
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 771
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 90
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
-* [Federation (`STS-FED`)](#sts-fed) — 232
+* [Federation (`STS-FED`)](#sts-fed) — 233
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 68
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 183
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 184
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
@@ -83,7 +83,7 @@ is an ordinary outcome.
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 15
-* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 364
+* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 365
 * [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 234
@@ -91,13 +91,13 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 101
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 305
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 307
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 24
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 15
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
-* [Registries (`STS-REG`)](#sts-reg) — 199
+* [Registries (`STS-REG`)](#sts-reg) — 201
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 60
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 16
@@ -2602,6 +2602,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
 | `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
+| `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 
 ## STS-SAML
 
@@ -3114,6 +3116,7 @@ Raised from: federation/.
 | `STS-FED-0273` | A plain OAuth 2.0 partner's JWT access token verified, and its aud does not contain the relationship's fedAccessTokenAudience: RFC 9068 section 4 step 4. The partner minted it for another resource (#2980). Refused in every mode. | HTTP 401 page |
 | `STS-FED-0274` | A plain OAuth 2.0 partner's JWT access token arrived at a relationship with no fedAccessTokenAudience, so RFC 9068 section 4 step 4 has nothing to hold its aud to (#2980). readinessOf() names the field once fedJwks or fedJwksUri is set; this is the sign-in that began before it was cleared. | HTTP 401 page |
 | `STS-FED-0275` | An address a relationship would send a person's browser to (fedSsoUrl, fedSloUrl, or one a partner's document names) is not an absolute http or https URL. It is not written, and not followed. | refused; HTTP 502 at a sign-in |
+| `STS-FED-0276` | A partner's answer at an assertion consumer service, or its SAML sign-out message, was refused because the request did not arrive under one of this service's own names: its Host (or a trusted proxy's X-Forwarded-Host) is not a bare host[:port], or, in product with no public base URL pinned, its host is not one of tls.hostnames or tls.ips. A SAML or WS-Federation response to a relationship with a fedLocalEntityId is checked against that instead; a sign-out message and an OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse or AT Protocol answer are not. | HTTP 401 page at an assertion consumer service; HTTP 403 at the single logout service |
 
 ## STS-OIDFED
 
@@ -3659,6 +3662,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), it used the indefinite length LDAP does not allow, or it was not an LDAP message. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 | `STS-LDAP-0306` | The memberOf drop (the ldap.memberof-drop scheduler job, #1622) failed in a realm: the memberOf values an entry wrote for itself are still stored there, and grant nothing. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
 | `STS-LDAP-0307` | The memberOf drop (#1622) took out memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
+| `STS-LDAP-0313` | An LDAP add, modify or rename was refused because it gives an attribute a name this directory does not take: "constructor" or "__proto__", in any case and with or without an option, which name a member of every object. Nothing was stored. Use another name; one an entry already holds can be deleted. | RFC 4511 resultCode undefinedAttributeType (17) |
 | `STS-LDAP-0314` | An entry was not written because its userPassword is not hashed, where passwords are verified (product mode). Over LDAP, a password was given to an entry that is not a person under ou=users, or an entry holding one unhashed was moved there. At any other door it is a fault in this service, which hashes every password first. | LDAP constraintViolation (19); the door's own refusal elsewhere |
 | `STS-LDAP-0315` | An LDAP modifyDN gave a new RDN that is not exactly one RDN (RFC 4511 section 4.9). Nothing was renamed. | LDAP invalidDNSyntax (34) |
 
@@ -4966,6 +4970,7 @@ Raised from: gnap/.
 | `STS-GNAP-0911` | A GNAP error response carried an error code models/gnap/gnap.tsp does not declare (#1579). The response is sent as it was built; the code is to be declared, with the document that defines it. | none (recorded only; the response is unchanged) |
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 | `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
+| `STS-GNAP-0915` | A GNAP grant or token was not used, because the sign-on session it was approved on ended when every session in the realm was ended (authn.sessionsEndedBefore). | HTTP 400 invalid_continuation; at introspection, inactive |
 
 ## STS-DEVICE
 
@@ -6029,6 +6034,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1162` | A token was not restored: it ended when every session in the realm was ended (authn.sessionsEndedBefore), and stays refused. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1163` | Every session was ended and this service refuses the tokens that ended with them, but not every one could be read to be put on the status list, which another cell and a resource server read. Revoke every token on the Tokens page as well. | an error log line, and the act's message |
 
 ## STS-API
 
@@ -6548,6 +6555,8 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0391` | A write of an application entry was refused: it gives up a name the entry answered to (its identifier, a client_id, its SAML entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the end of what was issued under that name could not be recorded. Nothing was changed. | the door's own refusal; LDAP unavailable (52) |
 | `STS-REG-0392` | A write of an application entry was refused: it gives up a name no record of ended tokens holds yet, and the realm already holds applications.tokenEndsMax of them. A deletion is still taken. Nothing was changed. | the door's own refusal; LDAP adminLimitExceeded (11) |
 | `STS-REG-0393` | An administrator's write of an application entry gave up a name while the realm held applications.tokenEndsMax records of ended tokens. It was taken, and the record written over the bound, which bounds only the writes a remote party drives. Raise the setting if this recurs. | none — audited; the write is taken |
+| `STS-REG-0395` | An LDAP add or modify of an application's oauthSubjectType, oauthStepUpAcrValues or oauthStepUpMaxAge was refused: the value is not one the console takes, or it would have been a second one. The refusal says what the attribute takes. Replace the value held, or clear the attribute. | LDAP constraintViolation (19) |
+| `STS-REG-0396` | An application holds an oauthSubjectType that is not public, pairwise or ephemeral, or several that mean different types; the line names them. The client is served as public, or as the first of several. Said once per application and value in each process, and again where a corrected value comes back. Correct it before moving to 1.3, which issues nothing about a person to such a client. Correcting the value to pairwise or ephemeral changes the sub the client is told. | none — a log line |
 
 ## STS-DBG
 

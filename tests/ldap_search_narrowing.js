@@ -72,6 +72,10 @@ function sectionFilters(t) {
           'A10. an equality on an attribute the store does not index walks');
   t.equal(lookups('(uid= alice)'), null,
           'A11. a value with surrounding space walks (the query trims)');
+  t.equal(JSON.stringify([lookups('(constructor=alice)'),
+                          lookups('(__proto__=alice)')]),
+          JSON.stringify([null, null]),
+          'A13. so does a name every object answers to');
   const wide = '(|' + Array.from({ length: 17 }, function (x, i) {
     return '(uid=u' + i + ')';
   }).join('') + ')';

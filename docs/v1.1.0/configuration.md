@@ -132,6 +132,36 @@ base URL, so **pin `global.publicBaseUrl` in a deployment**: an unpinned
 service names itself by whatever host a request arrived on, and a relying
 party configured from one name refuses tokens issued under another.
 
+**An assertion another party signed is accepted only when it names this
+service.** That is the audience of an RFC 7523 or RFC 7522 grant (and the RFC
+7522 `Recipient`), of an RFC 8693 assertion or actor token, of a client
+assertion at the token endpoint, PAR, introspection, revocation, device
+authorization and backchannel authentication, of a Client Attestation PoP, and
+of an OpenID Federation registration request or proof; the `Audience`,
+`Recipient` and `Destination` of a partner's SAML or WS-Federation response at
+`/federation/acs/{id}`, for a relationship with no `fedLocalEntityId`; the
+`Destination` of a partner's signed sign-out message, and the address an
+answer to an OAuth 2.0, OpenID Connect, OpenID 2.0 (Steam), Discourse or AT
+Protocol relationship returns to, whatever the relationship holds; and the
+names WS-Trust answers to as an audience. A pinned base
+(`global.publicBaseUrl`, a listener's `publicBaseUrl`) and a pinned
+`oauth2.issuer` name this service. With none pinned, product mode counts the
+address a request arrived at only when its host is one `tls.hostnames` or
+`tls.ips` names, or a pinned base's host, on one of this service's ports, and
+an address with no port only where the service, or the trusted proxy that
+named the host, listens on the scheme's default port (a port a trusted proxy
+names counts only where `X-Forwarded-Host` holds one value; with several, only
+this service's own ports and, where the first value names none, the default
+port); development mode counts it whatever the host. A wildcard in
+`tls.hostnames` makes every host one label below it an own name:
+`*.example.org` names `a.example.org` and every other sibling, so list only
+the names this service is reached by where its siblings are other servers.
+Where no base is pinned, a `Host` or a trusted proxy's `X-Forwarded-Host` that
+is not a bare host and port is refused at those doors: `invalid_request`
+(`STS-OAUTH-1132`), and a 401 or 403 page at `/federation/acs/{id}` and
+`/federation/slo/{id}` (`STS-FED-0276`), as is a federated message in product
+that arrived under a name that is not this service's.
+
 `STS_ISSUER`, `saml.issuer`, `saml2.entityId`, `saml2.perApplicationEntityId`,
 `saml11.providerId`, `saml11.perApplicationProviderId`, `wstrust.issuer` and
 `wsfed.entityId` were retired with it. A start that still names one of them,
@@ -1722,9 +1752,9 @@ passwords.
 | `security.passwordContextWords` | `STS_SECURITY_PASSWORD_CONTEXT_WORDS` | *(empty)* | yes | Extra words a new password may not contain, such as your organization, product, project or department names. Comma separated. The service name and the realm's name and domain are always refused. A word needs at least four letters, and the check ignores case and common letter swaps such as 0 for o. |
 | `oauth2.refreshTokenMaxChainS` | `STS_OAUTH2_REFRESH_TOKEN_MAX_CHAIN_S` | *(0; 2592000 in product)* | yes | The absolute limit on a grant renewed by refresh tokens, counted from the first one. Once it passes the person signs in again, however often the client refreshed. 0 means no limit, which is the development default. Product mode defaults to 30 days. |
 | `federation.allowUntypedLogoutToken` | `STS_FEDERATION_ALLOW_UNTYPED_LOGOUT_TOKEN` | `false` | yes | Off, the default, product mode accepts a partner's Logout Token only if it is typed logout+jwt. On, a token typed jwt or carrying no type is accepted too, for a partner that does not send the type. The OpenID specification only recommends it. |
-| `account.recentAuthMinutes` | `STS_ACCOUNT_RECENT_AUTH_MINUTES` | *(0; 15 in product)* | yes | How recently somebody must have signed in to change how a person signs in. On the portal: their second factors, recovery codes, passkeys, app passwords, certificates, signing keys, self-issued IDs, email address or a wallet credential offer, and ending their other sessions; they are sent to sign in again first. For an administrator: changing a person's password, second factor, passkey, recovery codes, email address or app passwords through the console or `/admin-api`, which answers RFC 9470's `insufficient_user_authentication`. 0 means it is not asked, which is the development default. Product mode defaults to 15. |
+| `account.recentAuthMinutes` | `STS_ACCOUNT_RECENT_AUTH_MINUTES` | *(0; 15 in product)* | yes | How recently somebody must have signed in to change how a person signs in. On the portal: their second factors, recovery codes, passkeys, app passwords, certificates, signing keys, self-issued IDs, email address or a wallet credential offer, and ending their other sessions; they are sent to sign in again first. For an administrator: changing a person's password, second factor, passkey, recovery codes, email address or app passwords through the console or `/admin-api`, which answers RFC 9470's `insufficient_user_authentication`. The same applies to an administrator granting or removing a role, creating, changing or removing a trust realm, acting on the PKI, the signing keys, the key-encryption key or the secret push destinations, and changing any setting; and to changing an application, a federation relationship, a SAML service provider, an access policy, a group, a named policy, the claims a token carries, or anything else that decides who can sign in, what they are issued or where it goes. 0 means it is not asked, which is the development default. Product mode defaults to 15. |
 | `persistence.allowDefaultDatabasePassword` | `STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD` | `false` | yes | Off, the default, product mode will not start with a well-known database password, such as the shipped compose file's sts_app, or a password equal to the user name. On, it starts anyway. Use it only for a test stack. |
-| `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by End every session on the Sessions page. A sign-on session started before this instant, in milliseconds since 1970, has ended. 0 means none has. |
+| `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by End every session on the Sessions page. A sign-on session started before this instant, in milliseconds since 1970, has ended. 0 means none has. The default realm's value counts in every realm. |
 | `oauth2.consentAlwaysForPublicClients` | `STS_OAUTH2_CONSENT_ALWAYS_FOR_PUBLIC_CLIENTS` | `false` (`true` in product) | yes | A public client cannot prove who it is, so a person is asked every time it requests access, whatever they answered before. This service's own applications are not asked. On by default in product mode. |
 | `federation.maxPartnerAuthAgeS` | `STS_FEDERATION_MAX_PARTNER_AUTH_AGE_S` | `0` | yes | Refuses a federated sign-in whose partner says the person authenticated longer ago than this, using auth_time or AuthnInstant. While a limit is set, a partner that does not say when is refused. 0, the default, does not ask. |
 | `security.requestsPerAddressPerMinute` | `STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE` | *(0; 6000 in product)* | yes | A ceiling on all requests from one address, per process. It is a brake on abuse, separate from the limits on credential attempts. 0 means no ceiling, which is the development default. Product mode defaults to 6000. Behind a proxy, set global.trustedProxies so that addresses are read correctly. |

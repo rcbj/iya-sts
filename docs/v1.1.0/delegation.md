@@ -438,8 +438,12 @@ token of this service, bound to the same DPoP key or client certificate as
 the access token. `scope` names what the access token carries and is left out
 when it carries nothing; an `id_token` comes back only when `openid`
 survives, which it does not on a token for another resource server
-(RFC 9068 section 2.2.3). `token_type` is `DPoP` when the exchange was made
-with a DPoP proof and `Bearer` otherwise.
+(RFC 9068 section 2.2.3), and only when the token is about a person: a token
+a client got for itself is exchanged with no ID Token. Nor does an ID Token
+come with an exchange, or a refresh of one, whose subject is nobody the service
+knows: known is a person in the realm's directory, or one a declared issuer
+vouches for. `token_type` is `DPoP` when the exchange was made with a DPoP
+proof and `Bearer` otherwise.
 
 ### WS-Trust
 

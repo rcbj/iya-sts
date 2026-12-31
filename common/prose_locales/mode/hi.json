@@ -1379,6 +1379,18 @@
     "en": "3c64430130525f3e",
     "text": "जो publicBaseUrl https नहीं है वह अस्वीकृत होता है (STS-XACML-0188): सत्र तंत्र का साइन इन वहाँ प्राधिकरण कोड लौटाता है और उसका सत्र कुकी Secure होता है।"
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "किसी दूसरे पक्ष द्वारा हस्ताक्षरित assertion तभी स्वीकार किया जाता है जब वह इस सेवा का नाम लेता है"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "कोई सार्वजनिक base URL तय न होने पर, अनुरोध जिस base के तहत पहुँचा वह इस सेवा का अपना माना जाता है, चाहे उसका host कुछ भी हो, ताकि एक प्रोसेस हर उस नाम से उत्तर दे जिससे उस तक पहुँचा जाता है। जहाँ कोई base तय नहीं है, वहाँ ऐसा Host जो केवल host[:port] नहीं है, इन द्वारों पर अस्वीकार किया जाता है (STS-OAUTH-1132, STS-FED-0276)।"
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "8f9c0f5c0c8fd655",
+    "text": "तय किया गया base (global.publicBaseUrl, किसी listener का publicBaseUrl) और तय किया गया oauth2.issuer इस सेवा के अपने नाम हैं। जब कोई तय न हो, तो अनुरोध का base तभी गिना जाता है जब उसका host ऐसा हो जिसे tls.hostnames (एक *. प्रविष्टि एक स्तर को ढकती है) या tls.ips ढकता है, या किसी तय base का host हो, और इस सेवा के किसी पोर्ट पर हो। यह RFC 7523 या RFC 7522 grant (और Recipient), RFC 8693 assertion या actor token, client assertion, Client Attestation PoP और OpenID Federation पंजीकरण का audience है; बिना fedLocalEntityId वाले संबंध को किसी साझेदार के SAML या WS-Federation उत्तर का Audience, Recipient और Destination, और संबंध में जो भी हो, उसके साइन-आउट संदेश का Destination और वह पता जिस पर OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse या AT Protocol का उत्तर लौटता है (STS-FED-0276); तथा वे नाम जिनके लिए WS-Trust audience के रूप में उत्तर देता है।"
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "प्रस्तुत प्रमाणपत्र के लिए निरस्तीकरण देखा जाता है (ऊपर की आवश्यकता देखें) और पंजीकृत प्रमाणपत्र के लिए जब वह कुछ सत्यापित करे — रजिस्ट्री, OCSP रिस्पॉन्डर (प्रत्यायोजित रिस्पॉन्डर की अपनी स्थिति सहित) और विदेशी प्रमाणपत्र द्वारा नामित CRL, http, https and ldaps पर, डेल्टा CRL मिलाकर, अप्रत्यक्ष CRL प्रति जारीकर्ता पढ़कर और उनका हस्ताक्षरकर्ता सूची के caIssuers पते से लाकर जहाँ यहाँ कुछ भी उसे न रखे। जो शेष है वह काम के बजाय सीमाएँ हैं: बिना प्रमाणपत्र पंजीकृत एक नंगी कुंजी (x5c के बिना JWK) कोई जारीकर्ता और कोई सूची नामित नहीं करती, इसलिए केवल उसे प्रविष्टि से हटाना सत्यापन रोकता है; सादा ldap: केवल तब डायल होता है जब pki.revocationLdap अनुमति दे; अपने CRL जारीकर्ता के सापेक्ष नामित वितरण बिंदु केवल pki.revocationLdapDirectory सेट होने और हर RDN एकल-मान होने पर उपयोग होता है; और LDAPS 636 कोई क्लाइंट प्रमाणपत्र नहीं माँगता, इसलिए वहाँ कुछ भी नहीं देखा जाता।"

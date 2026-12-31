@@ -2394,7 +2394,7 @@ Scope: `account:manage`.
 
 **Links or unlinks a Claims Provider**
 
-`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link.
+`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link. `link` needs a sign-in within `account.recentAuthMinutes`, and answers `stepUp` otherwise; `unlink` does not.
 
 The door of the portal's `POST /portal/claim-sources`.
 
@@ -2422,6 +2422,10 @@ Scope: `account:manage`.
 | `location` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

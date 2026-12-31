@@ -184,6 +184,13 @@ class ProtocolStack {
                       'revoked: oauth-oidc/grant_management.ts did not fill ' +
                       'admin_stats.js\'s setEndedGrantCheck()');
     }
+    // The same for the tokens of the sessions "End every session" ended.
+    if (!require('./admin_stats').hasEndedSessionCheck()) {
+      helpers.log.debug("Leaving ProtocolStack.checkOrigins(). A slot.");
+      throw new Error('nothing answers whether a token\'s session was ended ' +
+                      'with every other: authn/authn.ts did not fill ' +
+                      'admin_stats.js\'s setEndedSessionCheck()');
+    }
     // And whether a token's client's tokens ended (#3426): unfilled, every
     // resource server refuses in product and none asks in development.
     if (!require('../oauth-oidc/dpop').hasEndedCheck()) {

@@ -74,6 +74,8 @@ const CLIENT = "tx-client";
 const REDIRECT = "https://" + CLIENT + ".example/callback";
 // R: another resource server, registered so product's policy knows it.
 const API = "tx-api";
+// A client that acts as itself.
+const SERVICE = "tx-service";
 const API_URL = "https://" + API + ".example";
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS = "urn:ietf:params:oauth:token-type:access_token";
@@ -225,6 +227,96 @@ async function exchanges() {
   log.debug("Leaving exchanges().");
 }
 
+// A token about a client and no person comes with no ID Token (#3705).
+async function clientsOwn() {
+  log.debug("Entering clientsOwn().");
+  log.info("=== C. a client acting as itself is given no ID Token ===");
+  const asService = { client_id: SERVICE, client_secret: SECRET };
+  let own = "";
+  for (const scope of ["openid", "openid profile"]) {
+    const r = await token(Object.assign({ grant_type: "client_credentials",
+                                          scope: scope }, asService));
+    check("C1. client_credentials for `" + scope + "`: the access token " +
+          "with that scope, and no id_token", function () {
+      assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+      const claims = claimsOf(r.json.access_token);
+      assert.ok([SERVICE, "urn:sts:client:" + SERVICE]
+        .indexOf(claims.sub) >= 0, JSON.stringify(claims));
+      assert.strictEqual(r.json.scope, claims.scope, r.text.slice(0, 400));
+      assert.ok(/\bopenid\b/.test(claims.scope), JSON.stringify(claims));
+      assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+    });
+    own = own || r.json.access_token;
+  }
+  const r = await token(Object.assign({ grant_type: EXCHANGE,
+    subject_token: own, subject_token_type: ACCESS, scope: "openid",
+    requested_token_type: "urn:ietf:params:oauth:token-type:id_token" },
+  asService));
+  check("C2. that token exchanged with an ID Token asked for: an access " +
+        "token, and no id_token", function () {
+    assertIssued(r, "C2");
+    assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+  });
+  const told = await call("GET", realmBase + "/oauth2/userinfo", undefined,
+                          { Authorization: "Bearer " + own });
+  check("C3. UserInfo answers the client's token with its subject",
+        function () {
+          assert.strictEqual(told.status, 200, told.text.slice(0, 400));
+          assert.strictEqual(told.json.sub, claimsOf(own).sub);
+        });
+  log.debug("Leaving clientsOwn().");
+}
+
+// An exchange about nobody this service knows comes with no ID Token (#3711).
+// Product refuses the token, which it cannot verify.
+async function aboutNobody() {
+  log.debug("Entering aboutNobody().");
+  log.info("=== N. an exchange about nobody known is given no ID Token ===");
+  const part = function (o) {
+    return Buffer.from(JSON.stringify(o), "utf8").toString("base64url");
+  };
+  const elsewhere = part({ alg: "none", typ: "JWT" }) + "." + part({
+    iss: "https://elsewhere.example", sub: "nobody-" + REALM,
+    username: "stranger-" + REALM, scope: "openid",
+    exp: Math.floor(Date.now() / 1000) + 600 }) + ".";
+  const none = function (r) {
+    if (r.status === 400) {
+      assert.strictEqual(r.json.error, "invalid_request", r.text);
+      assert.ok(/cannot verify|can verify/.test(r.json.error_description),
+                r.text.slice(0, 400));
+      return;
+    }
+    assertIssued(r, "N");
+    assert.strictEqual(claimsOf(r.json.access_token).sub, "nobody-" + REALM);
+    assert.ok(/\bopenid\b/.test(r.json.scope), r.text.slice(0, 400));
+    assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+  };
+  const answers = [];
+  for (const extra of [{}, { scope: "openid" }, { requested_token_type:
+    "urn:ietf:params:oauth:token-type:id_token" }]) {
+    answers.push(await exchange(elsewhere, extra));
+  }
+  check("N1. by its own scope, by openid and by requested_token_type: no " +
+        "id_token", function () {
+    answers.forEach(none);
+  });
+  const kept = await exchange(elsewhere, { requested_token_type:
+    "urn:ietf:params:oauth:token-type:refresh_token" });
+  const renewed = kept.status === 200 && kept.json.refresh_token
+    ? await token({ grant_type: "refresh_token", client_id: CLIENT,
+      client_secret: SECRET, refresh_token: kept.json.refresh_token }) : null;
+  check("N2. nor with a refresh token, nor from its refresh", function () {
+    none(kept);
+    if (kept.status === 200) {
+      assert.ok(renewed, "a refresh token: " + kept.text.slice(0, 400));
+      assert.strictEqual(renewed.status, 200, renewed.text);
+      assert.ok(renewed.json.access_token && !renewed.json.id_token,
+                "no id_token: " + renewed.text.slice(0, 400));
+    }
+  });
+  log.debug("Leaving aboutNobody().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving token exchange responses at " + realmBase);
@@ -253,15 +345,25 @@ async function test() {
               oauthAllowedScope: ["openid", "profile"],
               oauthRedirectUri: [REDIRECT],
               oauthResponseType: ["code"],
-              oauthGrantType: ["authorization_code", EXCHANGE],
+              oauthGrantType: ["authorization_code", "refresh_token",
+                               EXCHANGE],
               oauthAudience: ["https://" + CLIENT + ".example"],
               appAllowedToDelegateTo: [API] } }, "the client " + CLIENT);
+  await ok(realmApi + "/applications/create", { identifier: SERVICE,
+    protocols: ["oauth2", "oidc"],
+    fields: { oauthClientId: [SERVICE], oauthClientSecret: SECRET,
+              oauthTokenEndpointAuthMethod: "client_secret_post",
+              oauthAllowedScope: ["openid", "profile"],
+              oauthGrantType: ["client_credentials", EXCHANGE] } },
+           "the client " + SERVICE);
   for (const one of ["openid", "profile"]) {
     await ok(realmApi + "/consent/grant-global-consent",
              { client: CLIENT, scope: one }, "consented " + one);
   }
   await exchanges();
-  assert.ok(checks >= 3, "only " + checks + " of 3 checks ran; a section " +
+  await clientsOwn();
+  await aboutNobody();
+  assert.ok(checks >= 9, "only " + checks + " of 9 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

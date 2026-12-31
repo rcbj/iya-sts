@@ -45,7 +45,8 @@ class SessionsPage {
         ? '<form method="post" action="/admin/sessions">' +
           '<input type="hidden" name="action" value="end-all">' +
           '<div class="formrow"><button class="danger">' +
-          t.html('consoleSessions.endAll') + '</button></div></form>'
+          t.html(ctx.everyRealm
+            ? 'consoleSessions.endAllRealms' : 'consoleSessions.endAll') + '</button></div></form>'
         : '');
   }
 
