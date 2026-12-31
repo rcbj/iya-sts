@@ -6188,32 +6188,6 @@ function personNamed(text) {
   return stored && isPersonEntry(stored) ? stored : null;
 }
 
-// What the entry says that was made because an unverified token named somebody
-// (#3711). In development a token exchange reads such a token, and the name in
-// it gets an entry as any other does; the sentence is what tells that entry
-// from a person's, until something else is written beside it.
-const TOLD_ONLY_NOTE = 'named by a token presented to a token exchange that ' +
-  'this service could not verify; nobody has signed in';
-
-// Whether nothing but an unverified token stands behind an entry.
-function isToldOnly(stored) {
-  log.debug('Entering isToldOnly().');
-  const said = (stored && stored.attributes.description) || [];
-  log.debug('Leaving isToldOnly().');
-  return said.length > 0 && said.every(function (one) {
-    return one === TOLD_ONLY_NOTE;
-  });
-}
-
-// Whether a name is a person's this realm knows, behind
-// `helpers.personIsEstablished()`.
-function personEstablished(name) {
-  log.debug('Entering personEstablished().');
-  const stored = personNamed(withoutLegacyPrefix(name));
-  log.debug('Leaving personEstablished().');
-  return !!stored && !isToldOnly(stored);
-}
-
 // ---------------------------------------------------------------------------
 // WHICH PERSON A NAME IS (#3215): the one resolver, behind
 // `helpers.personKeyOf()`, whose header says who asks it. Handed a name with
@@ -6534,7 +6508,6 @@ helpers.setSubjectResolver({ subjectFor: subjectForName,
                              subjectsForAsync: subjectsForNamesAsync,
                              warmNames: warmNamesAsync,
                              keyFor: personKeyFor,
-                             establishedFor: personEstablished,
                              signInFor: signInNameFor });
 
 // An RFC 4514 DN split into its RDNs, leaf first. The split is on commas that
@@ -8401,8 +8374,7 @@ function autoCreateUser(detail) {
   // enrolment is also reachable WITHOUT a sign-in — an administrator
   // registering a key on somebody's behalf — and that is the case the separate
   // event exists for.
-  const note = info.toldOnly ? TOLD_ONLY_NOTE : plan.note ||
-    (String(info.event || '') === 'enrolment'
+  const note = plan.note || (String(info.event || '') === 'enrolment'
     ? 'a security key was enrolled for them (' +
       String(info.protocol || 'WebAuthn') + ') — a credential being GIVEN ' +
       'rather than presented, which is a different act from signing in even ' +
@@ -8415,9 +8387,7 @@ function autoCreateUser(detail) {
     // already say, without growing without bound — and, for a certificate, any
     // fact this one carries that the last one did not: a renewal is a new
     // serial and a new validity for the same person.
-    // An unverified token says nothing about an entry already here.
-    let changed = info.toldOnly ? false
-      : addValues(existing, 'description', [note]);
+    let changed = addValues(existing, 'description', [note]);
     Object.keys(plan.merge).forEach(function (attribute) {
       if (plan.merge[attribute] &&
           addValues(existing, attribute, [String(plan.merge[attribute])])) {

@@ -183,6 +183,7 @@ function assertIssued(r, what) {
   log.debug("Leaving assertIssued().");
 }
 
+// Answers Alice's subject.
 async function exchanges() {
   log.debug("Entering exchanges().");
   log.info("=== E. RFC 8693 token exchange responses ===");
@@ -225,6 +226,7 @@ async function exchanges() {
     assert.ok(r.json.id_token, "an id_token: " + r.text.slice(0, 400));
   });
   log.debug("Leaving exchanges().");
+  return claimsOf(subjectToken).sub;
 }
 
 // A token about a client and no person comes with no ID Token (#3705).
@@ -267,54 +269,65 @@ async function clientsOwn() {
   log.debug("Leaving clientsOwn().");
 }
 
-// An exchange about nobody this service knows comes with no ID Token (#3711).
-// Product refuses the token, which it cannot verify.
-async function aboutNobody() {
-  log.debug("Entering aboutNobody().");
-  log.info("=== N. an exchange about nobody known is given no ID Token ===");
+// An exchange comes with an ID Token only where this service verified the
+// subject token, whether that names nobody known (#3711) or Alice, and a
+// refresh keeps its subject. Product refuses the token, which it cannot verify.
+async function notVerified(aliceSub) {
+  log.debug("Entering notVerified().");
+  log.info("=== N. a token not verified brings no ID Token ===");
   const part = function (o) {
     return Buffer.from(JSON.stringify(o), "utf8").toString("base64url");
   };
-  const elsewhere = part({ alg: "none", typ: "JWT" }) + "." + part({
-    iss: "https://elsewhere.example", sub: "nobody-" + REALM,
-    username: "stranger-" + REALM, scope: "openid",
-    exp: Math.floor(Date.now() / 1000) + 600 }) + ".";
-  const none = function (r) {
-    if (r.status === 400) {
-      assert.strictEqual(r.json.error, "invalid_request", r.text);
-      assert.ok(/cannot verify|can verify/.test(r.json.error_description),
-                r.text.slice(0, 400));
-      return;
+  const stranger = "nobody-" + REALM;
+  for (const [whom, sub, username] of [
+    ["nobody known", stranger, "stranger-" + REALM],
+    ["Alice, by subject", aliceSub, undefined],
+    ["Alice, by name", stranger + "-2", ALICE]]) {
+    const elsewhere = part({ alg: "none", typ: "JWT" }) + "." + part({
+      iss: "https://elsewhere.example", sub: sub, username: username,
+      scope: "openid", exp: Math.floor(Date.now() / 1000) + 600 }) + ".";
+    const none = function (r) {
+      if (r.status === 400) {
+        assert.strictEqual(r.json.error, "invalid_request", r.text);
+        assert.ok(/can verify/.test(r.json.error_description),
+                  r.text.slice(0, 400));
+        return;
+      }
+      assertIssued(r, "N");
+      assert.strictEqual(claimsOf(r.json.access_token).sub, sub);
+      assert.ok(/\bopenid\b/.test(r.json.scope), r.text.slice(0, 400));
+      assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+    };
+    const answers = [];
+    for (const extra of [{}, { scope: "openid" }, { requested_token_type:
+      "urn:ietf:params:oauth:token-type:id_token" }]) {
+      answers.push(await exchange(elsewhere, extra));
     }
-    assertIssued(r, "N");
-    assert.strictEqual(claimsOf(r.json.access_token).sub, "nobody-" + REALM);
-    assert.ok(/\bopenid\b/.test(r.json.scope), r.text.slice(0, 400));
-    assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
-  };
-  const answers = [];
-  for (const extra of [{}, { scope: "openid" }, { requested_token_type:
-    "urn:ietf:params:oauth:token-type:id_token" }]) {
-    answers.push(await exchange(elsewhere, extra));
+    check("N1. " + whom + ", by its own scope, by openid and by " +
+          "requested_token_type: no id_token", function () {
+      answers.forEach(none);
+    });
+    const kept = await exchange(elsewhere, { requested_token_type:
+      "urn:ietf:params:oauth:token-type:refresh_token" });
+    const issued = kept.status === 200;
+    const renewed = issued ? await token({ grant_type: "refresh_token",
+      client_id: CLIENT, client_secret: SECRET,
+      refresh_token: String(kept.json.refresh_token) }) : null;
+    const onward = issued ? await exchange(renewed.json.access_token) : null;
+    check("N2. " + whom + ", nor with a refresh token, nor from its refresh, " +
+          "which keeps the subject, nor from an exchange of that",
+          function () {
+      none(kept);
+      if (issued) {
+        assert.strictEqual(renewed.status, 200, renewed.text);
+        assert.strictEqual(claimsOf(renewed.json.access_token).sub, sub);
+        assert.ok(!renewed.json.id_token, "no id_token: " +
+                  renewed.text.slice(0, 400));
+        none(onward);
+      }
+    });
   }
-  check("N1. by its own scope, by openid and by requested_token_type: no " +
-        "id_token", function () {
-    answers.forEach(none);
-  });
-  const kept = await exchange(elsewhere, { requested_token_type:
-    "urn:ietf:params:oauth:token-type:refresh_token" });
-  const renewed = kept.status === 200 && kept.json.refresh_token
-    ? await token({ grant_type: "refresh_token", client_id: CLIENT,
-      client_secret: SECRET, refresh_token: kept.json.refresh_token }) : null;
-  check("N2. nor with a refresh token, nor from its refresh", function () {
-    none(kept);
-    if (kept.status === 200) {
-      assert.ok(renewed, "a refresh token: " + kept.text.slice(0, 400));
-      assert.strictEqual(renewed.status, 200, renewed.text);
-      assert.ok(renewed.json.access_token && !renewed.json.id_token,
-                "no id_token: " + renewed.text.slice(0, 400));
-    }
-  });
-  log.debug("Leaving aboutNobody().");
+  log.debug("Leaving notVerified().");
 }
 
 async function test() {
@@ -360,10 +373,10 @@ async function test() {
     await ok(realmApi + "/consent/grant-global-consent",
              { client: CLIENT, scope: one }, "consented " + one);
   }
-  await exchanges();
+  const aliceSub = await exchanges();
   await clientsOwn();
-  await aboutNobody();
-  assert.ok(checks >= 9, "only " + checks + " of 9 checks ran; a section " +
+  await notVerified(aliceSub);
+  assert.ok(checks >= 13, "only " + checks + " of 13 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
