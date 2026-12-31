@@ -6605,6 +6605,31 @@ class Agents {
   }
 
   /**
+   * What the ambient request proved about a client it authenticated as
+   * (`agent_proof.ts`'s `onRequest()`), or null. Required when asked: that
+   * module reads this one, lazily too, and neither loads the other.
+   *
+   * @param clientId - the client
+   * @returns the request's answer, or null
+   */
+  private provedOnRequest(clientId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.provedOnRequest().");
+    let out: Json = null;
+    try {
+      out = require('./agent_proof').onRequest(clientId);
+    } catch (e) {
+      // The proof could not be read: not "no proof", which would let the
+      // count stand for an agent the request may have named otherwise.
+      log.debug("Caught in Agents.provedOnRequest(): " +
+        ((e && (e as Error).message) || e));
+      out = { ok: false, code: 'STS-AGENT-1044' };
+    }
+    log.debug("Leaving Agents.provedOnRequest().");
+    return out;
+  }
+
+  /**
    * The one agent that stores this OAuth client, or none.
    *
    * An empty id, and a client urn, are not looked up: the urn is
@@ -6662,6 +6687,22 @@ class Agents {
         ids.push(held.identifier);
       }
     });
+    // WHICH OF THEM THIS REQUEST PROVED (#3597): where the door that
+    // authenticated this client told `agent_proof.ts` so, the agent the
+    // request's own credential names is the client's agent, one of these
+    // or a refusal; with no proof the count below answers as it always did.
+    const proved = this.provedOnRequest(ref);
+    if (proved) {
+      const id = proved.ok === true && proved.agent
+        ? String(proved.agent.agent || '').replace(/^urn:uuid:/i, '') : '';
+      const match = id ? ids.filter((one) =>
+        one.toLowerCase() === id.toLowerCase())[0] : '';
+      const answer = match ? { ok: true, agentId: 'urn:uuid:' + match,
+        via: String(proved.agent.via) }
+        : { ok: false, code: String(proved.code || 'STS-AGENT-1038') };
+      log.debug("Leaving Agents.agentForOauthClient(). Proved.");
+      return answer;
+    }
     if (ids.length === 0) {
       const none = { ok: true, agentId: '' };
       log.debug("Leaving Agents.agentForOauthClient(). None.");

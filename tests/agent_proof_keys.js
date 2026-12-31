@@ -40,7 +40,9 @@
 //     issuer: 1045.
 //  4. 1081: `sub` another agent's, `iss` not `sub`, an `act`.
 //  5. 1084: a key nobody recorded; E's credential suspended (and taken
-//     again once activated), F suspended, M's credential revoked.
+//     again once activated), F suspended. Resuming F leaves its key
+//     suspended, and activating that key makes it F again. M's
+//     credential revoked.
 //  6. 1083: a history that answers full, and one that throws.
 //  7. DPoP: E's verified answer is E (`dpop`, `reference`); not accepted,
 //     a `jkt` the `jwk` does not thumbprint to, a malformed `jkt`, a private
@@ -54,6 +56,16 @@
 //     with that client is 1038.
 // 10. With the register wrapped: one that throws is 1044; a credential the
 //     check passed that the entry no longer holds is 1084.
+// 11. `ofRequest` with E's actor token and F's refuses 1087 and spends
+//     neither: each is taken afterwards with H's client.
+// 12. `ofRequest` with no proof is ok and names no agent. `onRequest` for
+//     that client is null, so `agentForOauthClient` keeps the count: one
+//     agent on a host, and no proof, is still that agent.
+// 13. A DPoP proof and a certificate are read off the request
+//     (`stsDpopProof`, the connection) only when that key or certificate
+//     is an agent's credential. The client's own prove nothing.
+//     `stsDpopProof` is the door's answer: `verifyProof` is not called
+//     again.
 //
 // The revert passes are in this file's row of `tests/CLAUDE.md`.
 // ===========================================================================
@@ -442,6 +454,17 @@ async function notUsable(t, w) {
   refusedWith(t, await proofs.agentOf(asActor(actorToken(w, w.kF, w.f)),
     w.client), 'STS-AGENT-1084', '5. F suspended');
   world.must(k.agents.act('resume', { id: w.f.id }, ADMIN), 'resume F');
+  // Suspending the agent suspends its credentials. Resuming the agent
+  // leaves those credentials suspended until each one is activated.
+  refusedWith(t, await proofs.agentOf(asActor(actorToken(w, w.kF, w.f)),
+    w.client), 'STS-AGENT-1084',
+  '5. F resumed, its key still suspended');
+  world.must(k.agents.act('activateCredential', { id: w.f.id,
+    credential: w.credF.id }, ADMIN), 'activate F\'s key');
+  const fAgain = await proofs.agentOf(asActor(actorToken(w, w.kF, w.f)),
+    w.client);
+  t.check(fAgain.ok === true && fAgain.agent === w.f.urn,
+    '5. F\'s key activated, it is F again', JSON.stringify(fAgain));
   log.debug('Leaving notUsable().');
 }
 
@@ -586,6 +609,124 @@ async function wrapped(t, w) {
   log.debug('Leaving wrapped().');
 }
 
+// 11.
+async function twoAgents(t, w) {
+  log.debug('Entering twoAgents().');
+  // Section 5 suspends F, resumes it and activates its key again.
+  const tokenE = actorToken(w, w.kE, w.e);
+  const tokenF = actorToken(w, w.kF, w.f);
+  const req = { headers: {} };
+  refusedWith(t, await proofs.ofRequest({ client: w.client, request: req,
+    proofs: [asActor(tokenE), asActor(tokenF)] }), 'STS-AGENT-1087',
+  '11. two actor tokens name two agents');
+  const laterE = await proofs.agentOf(asActor(tokenE), w.client);
+  const laterF = await proofs.agentOf(asActor(tokenF), w.client);
+  t.check(laterE.ok === true && laterE.agent === w.e.urn &&
+    laterF.ok === true && laterF.agent === w.f.urn,
+  '11. neither token was spent: each is taken afterwards',
+  JSON.stringify([laterE, laterF]));
+  log.debug('Leaving twoAgents().');
+}
+
+// 12. One agent on its own host, so the count has an answer to keep.
+async function noProof(t, w) {
+  log.debug('Entering noProof().');
+  const k = w.k;
+  const app = 'apk-one-' + stamp();
+  world.must(k.applications.createApplication({ identifier: app,
+    kind: 'oauth2-client', name: app, fields: { oauthClientId: [app] } }),
+  'one host\'s application');
+  const host = world.must(k.hosts.create(CALLER, { displayName: app,
+    owners: [w.owner.dn], application: app }), 'one host').host.id;
+  const one = namer(k, w.owner, [host]);
+  const before = k.agents.agentForOauthClient(app);
+  t.check(before.ok === true && before.agentId === one.urn && !before.via,
+    '12. before any request, the host\'s one agent is the count',
+    JSON.stringify(before));
+  const req = { headers: {} };
+  const header = require('../common/jose_certificate_header');
+  // ofRequest stores its answer before it yields when nothing is claimed.
+  // Read onRequest in this turn, while this request is still the ambient
+  // one: that is what agentForOauthClient asks.
+  await header.enterRequest(req, async function () {
+    const pending = proofs.ofRequest({ client: app, request: req });
+    t.check(proofs.onRequest(app) === null,
+      '12. onRequest for that client is null');
+    const whose = k.agents.agentForOauthClient(app);
+    t.check(whose.ok === true && whose.agentId === one.urn && !whose.via,
+      '12. so the count stands: one agent on a host, no proof, is still ' +
+      'that agent', JSON.stringify(whose));
+    const got = await pending;
+    t.check(got.ok === true && got.agent === null,
+      '12. ofRequest with no proof names no agent', JSON.stringify(got));
+  });
+  log.debug('Leaving noProof().');
+}
+
+// 13. The token endpoint's path: the door's DPoP answer, and the connection.
+async function fromRequest(t, w) {
+  log.debug('Entering fromRequest().');
+  const dpop = require('../oauth-oidc/dpop');
+  const was = dpop.verifyProof;
+  let calls = 0;
+  // The door already verified it. A second call would spend the proof's
+  // jti, so this stands in and the count has to stay zero.
+  dpop.verifyProof = function () {
+    calls += 1;
+    throw new Error('ofRequest verified a DPoP proof again');
+  };
+  try {
+    const jkt = thumbprintUri(w.kE.jwk).slice(URI.length);
+    const agentKey = { ok: true, jkt: jkt, jwk: w.kE.jwk, claims: {} };
+    const own = keyPair('ES256');
+    const ownProof = { ok: true,
+      jkt: thumbprintUri(own.jwk).slice(URI.length), jwk: own.jwk,
+      claims: {} };
+    const named = await proofs.ofRequest({ client: w.client,
+      request: { headers: {}, stsDpopProof: agentKey } });
+    t.check(named.ok === true && !!named.agent &&
+      named.agent.agent === w.e.urn && named.agent.via === 'dpop' &&
+      named.agent.reference === w.credE.ref && calls === 0,
+    '13. stsDpopProof is read as the door left it, and not verified again',
+    JSON.stringify(named) + ' calls=' + calls);
+    const byCert = await proofs.ofRequest({ client: w.client,
+      request: connection(w.certE) });
+    t.check(byCert.ok === true && !!byCert.agent &&
+      byCert.agent.agent === w.e.urn && byCert.agent.via === 'mtls' &&
+      byCert.agent.credential === w.credCertE.id && calls === 0,
+    '13. the connection\'s certificate is read when it is an agent\'s',
+    JSON.stringify(byCert));
+    const clientsOwn = connection(w.certStranger);
+    clientsOwn.stsDpopProof = ownProof;
+    const none = await proofs.ofRequest({ client: w.client,
+      request: clientsOwn });
+    t.check(none.ok === true && none.agent === null && calls === 0,
+      '13. a client\'s own key and its own certificate prove nothing',
+      JSON.stringify(none));
+    const keyOnly = connection(w.certStranger);
+    keyOnly.stsDpopProof = agentKey;
+    const fromKey = await proofs.ofRequest({ client: w.client,
+      request: keyOnly });
+    t.check(fromKey.ok === true && !!fromKey.agent &&
+      fromKey.agent.agent === w.e.urn && fromKey.agent.via === 'dpop' &&
+      calls === 0,
+    '13. the client\'s certificate proves nothing beside the agent\'s key',
+    JSON.stringify(fromKey));
+    const certOnly = connection(w.certE);
+    certOnly.stsDpopProof = ownProof;
+    const fromCert = await proofs.ofRequest({ client: w.client,
+      request: certOnly });
+    t.check(fromCert.ok === true && !!fromCert.agent &&
+      fromCert.agent.agent === w.e.urn && fromCert.agent.via === 'mtls' &&
+      calls === 0,
+    '13. the client\'s key proves nothing beside the agent\'s certificate',
+    JSON.stringify(fromCert));
+  } finally {
+    dpop.verifyProof = was;
+  }
+  log.debug('Leaving fromRequest().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -628,6 +769,9 @@ async function run(t) {
     await mutualTls(t, w);
     await ownClient(t, w);
     await wrapped(t, w);
+    await twoAgents(t, w);
+    await noProof(t, w);
+    await fromRequest(t, w);
     await revoked(t, w);
   });
 }

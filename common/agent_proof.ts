@@ -186,9 +186,11 @@
 // `spiffe/spiffe_ca.ts`, `oauth-oidc/jwt_access_token.ts`, `crypto.js`,
 // `config.js`, `used_assertions.js`, `oauth-oidc/mtls.js`) is required when
 // first asked, and none of them requires this module, so it closes no cycle
-// and its place in the require order is not a place. Nothing calls it yet
-// but its tests (`tests/agent_proof.js`, `tests/agent_names_host.js`,
-// `tests/agent_proof_keys.js`); the doors move onto it in later rounds.
+// and its place in the require order is not a place. The token endpoint
+// calls `ofRequest()` (`oauth-oidc/oauth2.ts`, `tokenGrant()`), and
+// `Agents.agentForOauthClient()` reads `onRequest()`. The tests are
+// `tests/agent_proof.js`, `tests/agent_names_host.js` and
+// `tests/agent_proof_keys.js`.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
@@ -287,6 +289,23 @@ type Named = { ok: true, agent: string, view: Json, credential: string } |
  *  claim still to make, neither of them enumerable. */
 type Proved = ProvedAgent & { view?: Json, claim?: Json };
 
+/** Where a client's agents are: its host, or the agent whose own client it
+ *  is and the hosts that agent names (`placeOf()`). */
+interface Place {
+  ok: true;
+  own: boolean;
+  clientId: string;
+  hostId: string;
+  host: Json | null;
+  view: Json | null;
+  hosts: string[];
+  usable: Json[];
+}
+
+/** What a request's proofs make of the client it authenticated as: the
+ *  agent, or null where no proof applies to it. */
+type RequestAnswer = { ok: true, agent: ProvedAgent | null } | ProofRefusal;
+
 /** The parts of the agent register this module reads. */
 interface AgentsReader {
   agentForReference(kind: string, ref: string): Json;
@@ -340,6 +359,8 @@ interface ProofDeps {
   peerCertificate(request: Json): Json | null;
   /** Now, in seconds since the epoch. */
   nowS(): number;
+  /** The ambient request `app.js` entered, or null outside one. */
+  currentRequest(): Json | null;
 }
 
 /** The parts of `crypto.js` this module uses. */
@@ -386,6 +407,7 @@ const MALFORMED = 'Name the client, and give the agent\'s proof as a kind ' +
 const UNREADABLE = 'Which agent this is could not be read.';
 const NO_AUDIENCE = 'This realm pins neither its public base URL nor its ' +
   'issuer, so no JWT-SVID or actor token can be addressed to it.';
+const DISAGREE = 'The request carries proofs of two different agents.';
 const OTHER_REALM = 'An agent\'s proof is checked only in the realm the ' +
   'request came to.';
 
@@ -401,6 +423,11 @@ const MAX_ACTOR_TOKEN = 32768;
 
 /** An RFC 7638 SHA-256 thumbprint, unpadded base64url. */
 const JKT = /^[A-Za-z0-9_-]{43}$/;
+
+/** What each request's proofs made of the clients it authenticated as,
+ *  for the life of the request object: never a store, never shared. */
+const REQUESTS = new WeakMap<object, { clients: Set<string>,
+  answers: Map<string, RequestAnswer> }>();
 
 /** Lifecycles that have ended: an agent in one is on no host. */
 const ENDED = ['expired', 'revoked', 'terminated'];
@@ -463,6 +490,9 @@ class AgentProof {
       },
       nowS: function (): number {
         return Math.floor(Date.now() / 1000);
+      },
+      currentRequest: function (): Json | null {
+        return require('./jose_certificate_header').currentRequest();
       }
     };
     helpers.log.debug("Leaving AgentProof.defaultDeps().");
@@ -522,30 +552,19 @@ class AgentProof {
     }
     let out: ProofAnswer;
     try {
-      // A client no host's application registers may be an agent's own,
-      // and that agent's hosts are those it names (#3695).
-      if (!this.deps.hosts().applicationHostsOf(clientId).length) {
-        out = await this.ownClient(proof, clientId);
-        log.debug("Leaving AgentProof.ofClient(). Its own client.");
-        return out;
-      }
-      const hostId = String(this.deps.hosts().hostForClient(clientId) || '');
-      const host = hostId ? this.liveHost(hostId) : null;
-      if (!proof) {
-        out = host ? this.alone(hostId, host) :
-          this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
+      const at = this.placeOf(clientId);
+      if (at.ok !== true) {
+        out = at;
+      } else if (!proof) {
+        out = this.unproved(at);
       } else {
-        // Placed against the client's host below, not against every host.
+        // Placed against the client's host (or the agent's own client's
+        // hosts) below, not against every host.
         const proved = await this.byProof(proof);
-        // The same rule as the count with no proof: an ACTIVE binding of
-        // this agent to one of the host's client ids, read from the one
-        // entry the proof was decided on.
-        out = proved.ok !== true ? proved
-          : !host ? this.refuse('STS-AGENT-1040', NO_AGENT_HERE)
-            : !proved.view || !this.bindingsTo(proved.view, host)
-              .some((one: Json) => one.usable === true)
-              ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
-              : await this.spent(proved, this.answer(proved, hostId));
+        out = proved.ok !== true ? proved : this.place(proved, at);
+        if (out.ok === true) {
+          out = await this.spent(proved as Proved, out);
+        }
       }
     } catch (e) {
       // A register that cannot say is not "no agent": refused.
@@ -558,21 +577,28 @@ class AgentProof {
   }
 
   /**
-   * The agent whose OWN OAuth client this is, on the hosts it names (#3695):
-   * an application of its own, which no host names. The client is the
-   * agent's alone, so with no proof it is that agent (`via: 'own-client'`)
-   * while that credential is usable; a proof has to name the same agent. An
-   * agent that names no host is on none here, as an agent was before.
+   * Where the agents a client may stand for are: the host whose
+   * application registers it, or, for a client no host's application
+   * registers, THE AGENT WHOSE OWN OAUTH CLIENT IT IS (#3695), on the hosts
+   * it names. That client is the agent's alone, an application of its own
+   * which no host names; an agent that names no host is on none here, as an
+   * agent was before.
    *
-   * @param proof - `{ kind, ... }`, or null for none
    * @param clientId - the client the request authenticated as
-   * @returns the agent and its hosts, or a refusal
+   * @returns the place, or a refusal
    * @throws where a register cannot say
    */
-  private async ownClient(proof: AgentProofInput | null, clientId: string):
-      Promise<ProofAnswer> {
+  private placeOf(clientId: string): Place | ProofRefusal {
     const { log } = this.deps;
-    log.debug("Entering AgentProof.ownClient().");
+    log.debug("Entering AgentProof.placeOf().");
+    if (this.deps.hosts().applicationHostsOf(clientId).length) {
+      const hostId = String(this.deps.hosts().hostForClient(clientId) || '');
+      const place: Place = { ok: true, own: false, clientId: clientId,
+        hostId: hostId, host: hostId ? this.liveHost(hostId) : null,
+        view: null, hosts: [], usable: [] };
+      log.debug("Leaving AgentProof.placeOf(). The host's.");
+      return place;
+    }
     const agents = this.deps.agents();
     const held = agents.holders('oauth-client', clientId).filter(
       (one: Json): boolean => {
@@ -583,34 +609,326 @@ class AgentProof {
           0;
       });
     if (held.length > 1) {
-      log.debug("Leaving AgentProof.ownClient(). Several.");
+      log.debug("Leaving AgentProof.placeOf(). Several.");
       return this.refuse('STS-AGENT-1039', SEVERAL);
     }
     const view = held.length ? agents.viewOf(held[0]) : null;
     const hosts = view ? ((view.host || []) as string[]).filter((id) =>
       !!this.liveHost(String(id))) : [];
     if (!view || !hosts.length) {
-      log.debug("Leaving AgentProof.ownClient(). On no host.");
+      log.debug("Leaving AgentProof.placeOf(). On no host.");
       return this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
     }
     const usable = (view.credentials as Json[]).filter((one: Json) =>
       one.kind === 'oauth-client' && one.ref === clientId &&
       one.usable === true);
+    log.debug("Leaving AgentProof.placeOf(). Its own client.");
+    return { ok: true, own: true, clientId: clientId, hostId: '',
+             host: null, view: view, hosts: hosts, usable: usable };
+  }
+
+  /**
+   * The agent a client is with NO proof: the one on its host (`alone`), or
+   * the agent whose own client it is (`own-client`) while that credential
+   * is usable.
+   *
+   * @param at - `placeOf()`'s answer
+   * @returns the agent, or a refusal
+   * @throws where a register cannot say
+   */
+  private unproved(at: Place): ProofAnswer {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.unproved().");
     let out: ProofAnswer;
-    if (proof) {
-      const proved = await this.byProof(proof);
-      out = proved.ok !== true ? proved
-        : proved.agent !== 'urn:uuid:' + String(view.id) || !usable.length
-          ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
-          : await this.spent(proved, this.answerOn(proved, hosts));
+    if (at.own) {
+      out = !at.usable.length ? this.refuse('STS-AGENT-1061', OWN_UNUSABLE)
+        : { ok: true, agent: 'urn:uuid:' + String(at.view.id),
+            host: at.hosts.length === 1 ? at.hosts[0] : '',
+            hosts: at.hosts.slice(), via: 'own-client',
+            credential: String(at.usable[0].id) };
     } else {
-      out = !usable.length ? this.refuse('STS-AGENT-1061', OWN_UNUSABLE)
-        : { ok: true, agent: 'urn:uuid:' + String(view.id),
-            host: hosts.length === 1 ? hosts[0] : '', hosts: hosts,
-            via: 'own-client', credential: String(usable[0].id) };
+      out = at.host ? this.alone(at.hostId, at.host) :
+        this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
     }
-    log.debug("Leaving AgentProof.ownClient().");
+    log.debug("Leaving AgentProof.unproved().");
     return out;
+  }
+
+  /**
+   * A proved agent placed: on the client's host by an ACTIVE binding of
+   * this agent to one of the host's client ids, read from the one entry the
+   * proof was decided on (the same rule as the count with no proof); or, for
+   * an agent's own client, the same agent, its client usable. Nothing is
+   * claimed here.
+   *
+   * @param proved - `byProof()`'s agent
+   * @param at - `placeOf()`'s answer
+   * @returns the agent on the place, or a refusal
+   * @throws where a register cannot say
+   */
+  private place(proved: Proved, at: Place): ProofAnswer {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.place().");
+    let out: ProofAnswer;
+    if (at.own) {
+      out = proved.agent !== 'urn:uuid:' + String(at.view.id) ||
+        !at.usable.length ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
+        : this.answerOn(proved, at.hosts);
+    } else {
+      out = !at.host ? this.refuse('STS-AGENT-1040', NO_AGENT_HERE)
+        : !proved.view || !this.bindingsTo(proved.view, at.host)
+          .some((one: Json) => one.usable === true)
+          ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
+          : this.answer(proved, at.hostId);
+    }
+    log.debug("Leaving AgentProof.place(). " + this.outcome(out));
+    return out;
+  }
+
+  /**
+   * Whether a JWT is this service's agent actor token by its shape, read
+   * without verifying: a `jwk` in its header, and `iss` and `sub` one
+   * `urn:uuid:`. It only chooses the path; `agentOf()` decides.
+   *
+   * @param token - the actor token
+   * @returns true where it claims to be one
+   */
+  static isActorToken(token: string): boolean {
+    helpers.log.debug("Entering AgentProof.isActorToken().");
+    let out = false;
+    try {
+      const parts = String(token || '').split('.');
+      const header = parts.length === 3 ? helpers.jsonFromB64u(parts[0])
+        : null;
+      const claims = header ? helpers.jsonFromB64u(parts[1]) : null;
+      out = !!header && typeof header === 'object' && !!header.jwk &&
+        typeof header.jwk === 'object' && !!claims &&
+        typeof claims.sub === 'string' && /^urn:uuid:/i.test(claims.sub) &&
+        typeof claims.iss === 'string' &&
+        claims.iss.toLowerCase() === claims.sub.toLowerCase();
+    } catch (e) {
+      helpers.log.debug("Caught in AgentProof.isActorToken(): " +
+        ((e && (e as Error).message) || e));
+      out = false;
+    }
+    helpers.log.debug("Leaving AgentProof.isActorToken(). " + out);
+    return out;
+  }
+
+  /**
+   * THE DOORS (#3597): a door says which client the ambient request
+   * authenticated as, so that the proofs the request itself carries (THE
+   * REQUEST'S OWN PROOFS, in the header) say which of that client's agents
+   * is asking wherever `Agents.agentForOauthClient()` is asked about it.
+   * No other client is touched by them.
+   *
+   * @param clientId - the client the door authenticated
+   */
+  authenticated(clientId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.authenticated().");
+    const req = this.deps.currentRequest();
+    const id = String(clientId || '').trim();
+    if (req && typeof req === 'object' && id) {
+      this.seen(req).clients.add(id);
+    }
+    log.debug("Leaving AgentProof.authenticated().");
+  }
+
+  /**
+   * The token endpoint's question for a request (#3597): the client it
+   * authenticated as, its own proofs (a verified DPoP proof, `dpopProof` on
+   * the request, and a certificate on the connection) and those the door
+   * hands in (an actor token, a JWT-SVID). A key or certificate that is no
+   * agent's credential is the client's own and proves nothing; any other
+   * proof given has to name, and place, ONE agent, and two naming different
+   * agents are refused. An actor token is spent only once the rest agrees.
+   * The answer is kept for the request, for `onRequest()`.
+   *
+   * @param input - `client`, `request` and the door's `proofs`
+   * @returns the agent, null for none, or a refusal
+   */
+  async ofRequest(input: { client: string, request: Json,
+      proofs?: AgentProofInput[] }): Promise<RequestAnswer> {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.ofRequest().");
+    const req = input && input.request;
+    const clientId = String((input && input.client) || '').trim();
+    const none: RequestAnswer = { ok: true, agent: null };
+    if (!req || typeof req !== 'object' || !clientId) {
+      log.debug("Leaving AgentProof.ofRequest(). No client.");
+      return none;
+    }
+    const seen = this.seen(req);
+    seen.clients.add(clientId);
+    let out: RequestAnswer = none;
+    try {
+      const given: Array<Proved | ProofRefusal> = [];
+      for (const proof of (input.proofs || [])) {
+        given.push(await this.byProof(proof));
+      }
+      const decided = this.decided(clientId,
+        given.concat(this.requestProofs(req)));
+      out = decided.ok !== true ? decided : !decided.proved.length ? none
+        : { ok: true, agent: decided.answer };
+      for (const one of (decided.ok === true ? decided.proved : [])) {
+        if (out.ok === true && out.agent) {
+          const spent = await this.spent(one, out.agent);
+          out = spent.ok === true ? out : spent;
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in AgentProof.ofRequest(): " +
+        ((e && (e as Error).message) || e));
+      out = this.refuse('STS-AGENT-1044', UNREADABLE);
+    }
+    seen.answers.set(clientId, out);
+    log.debug("Leaving AgentProof.ofRequest(). " +
+      (out.ok === true ? (out.agent ? out.agent.via : 'none') : out.code));
+    return out;
+  }
+
+  /**
+   * What the ambient request's proofs make of the client it authenticated
+   * as, for `Agents.agentForOauthClient()`: null where the request did not
+   * authenticate as this client or no proof applies to it, so the register
+   * answers as it always did. Synchronous: only the request's own proofs,
+   * which claim nothing, are read here; the token endpoint's actor token
+   * was decided by `ofRequest()`, and is kept.
+   *
+   * @param clientId - the client asked about
+   * @returns the request's answer, or null
+   */
+  onRequest(clientId: string): RequestAnswer | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.onRequest().");
+    const req = this.deps.currentRequest();
+    const id = String(clientId || '').trim();
+    const seen = req && typeof req === 'object' ? REQUESTS.get(req) : null;
+    if (!seen || !id || !seen.clients.has(id)) {
+      log.debug("Leaving AgentProof.onRequest(). Not this request's.");
+      return null;
+    }
+    let out = seen.answers.get(id) || null;
+    if (!out) {
+      // Asked once per client per request, so it cannot ask itself again.
+      seen.answers.set(id, { ok: true, agent: null });
+      try {
+        const decided = this.decided(id, this.requestProofs(req));
+        out = decided.ok !== true ? decided : { ok: true,
+          agent: decided.proved.length ? decided.answer : null };
+      } catch (e) {
+        log.debug("Caught in AgentProof.onRequest(): " +
+          ((e && (e as Error).message) || e));
+        out = this.refuse('STS-AGENT-1044', UNREADABLE);
+      }
+      seen.answers.set(id, out);
+    }
+    log.debug("Leaving AgentProof.onRequest().");
+    return out.ok === true && !out.agent ? null : out;
+  }
+
+  // This request's record, made on first use.
+  private seen(req: object): { clients: Set<string>,
+      answers: Map<string, RequestAnswer> } {
+    this.deps.log.debug("Entering AgentProof.seen().");
+    let out = REQUESTS.get(req);
+    if (!out) {
+      out = { clients: new Set<string>(), answers: new Map() };
+      REQUESTS.set(req, out);
+    }
+    this.deps.log.debug("Leaving AgentProof.seen().");
+    return out;
+  }
+
+  /**
+   * THE REQUEST'S OWN PROOFS: the DPoP proof the door verified for it
+   * (`req.stsDpopProof`, never verified again) and the certificate its
+   * connection presented, each only where its key or certificate is filed
+   * as some agent's credential. A key or certificate nobody recorded is the
+   * client's own, not an agent's, and proves nothing.
+   *
+   * @param req - the request
+   * @returns each proof, verified and named but not placed
+   * @throws where a register cannot say
+   */
+  private requestProofs(req: Json): Array<Proved | ProofRefusal> {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.requestProofs().");
+    const crypto = this.deps.crypto();
+    const out: Array<Proved | ProofRefusal> = [];
+    const dpop = req.stsDpopProof;
+    if (dpop && dpop.ok === true && !crypto.publicJwkProblem(dpop.jwk) &&
+        this.filed('public-key', crypto.jwkThumbprintUri(dpop.jwk))) {
+      out.push(this.byDpopKey({ kind: 'dpop', proof: dpop }));
+    }
+    const peer = this.deps.peerCertificate(req);
+    if (peer && peer.raw && this.filed('certificate', 'certificate-sha256:' +
+        crypto.certificateThumbprint(peer.raw, { format: 'hex' }))) {
+      out.push(this.byCertificate({ kind: 'mtls', request: req }));
+    }
+    log.debug("Leaving AgentProof.requestProofs(). " + out.length);
+    return out;
+  }
+
+  // Whether the index files a reference under any agent (or under several,
+  // which `byReference()` then refuses).
+  private filed(kind: string, ref: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.filed(). " + kind);
+    const found = this.deps.agents().agentForReference(kind, ref);
+    const out = !!found && (found.ok !== true || !!found.agentId);
+    log.debug("Leaving AgentProof.filed(). " + out);
+    return out;
+  }
+
+  /**
+   * Every proof placed on the client, and one agent for all of them: the
+   * first refusal, or STS-AGENT-1087 where two name different agents. Two
+   * naming the same agent are that agent. Nothing is claimed.
+   *
+   * @param clientId - the client
+   * @param given - the proofs, verified and named
+   * @returns the agent and the proofs that placed it, or a refusal
+   * @throws where a register cannot say
+   */
+  private decided(clientId: string, given: Array<Proved | ProofRefusal>):
+      { ok: true, answer: ProvedAgent | null, proved: Proved[] } |
+      ProofRefusal {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.decided(). " + given.length);
+    if (!given.length) {
+      log.debug("Leaving AgentProof.decided(). No proof.");
+      return { ok: true, answer: null, proved: [] };
+    }
+    const at = this.placeOf(clientId);
+    if (at.ok !== true) {
+      // A client no agent is on stays an ordinary one whatever it carries:
+      // an agent's key or token proves nothing about it, and the door goes
+      // on as it always did.
+      const out = at.code === 'STS-AGENT-1040'
+        ? { ok: true as const, answer: null, proved: [] } : at;
+      log.debug("Leaving AgentProof.decided(). No place.");
+      return out;
+    }
+    let answer: ProvedAgent | null = null;
+    const proved: Proved[] = [];
+    for (const one of given) {
+      const placed = one.ok !== true ? one : this.place(one, at);
+      if (placed.ok !== true) {
+        log.debug("Leaving AgentProof.decided(). Refused.");
+        return placed;
+      }
+      if (answer && answer.agent.toLowerCase() !==
+          placed.agent.toLowerCase()) {
+        log.debug("Leaving AgentProof.decided(). Two agents.");
+        return this.refuse('STS-AGENT-1087', DISAGREE);
+      }
+      answer = answer || placed;
+      proved.push(one as Proved);
+    }
+    log.debug("Leaving AgentProof.decided(). " + (answer && answer.via));
+    return { ok: true, answer: answer, proved: proved };
   }
 
   // A proved agent on the hosts it names: the answer without its entry.
@@ -1311,5 +1629,9 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   svidAgent: slot.forward('svidAgent'),
-  agentOf: slot.forward('agentOf')
+  agentOf: slot.forward('agentOf'),
+  ofRequest: slot.forward('ofRequest'),
+  onRequest: slot.forward('onRequest'),
+  authenticated: slot.forward('authenticated'),
+  isActorToken: AgentProof.isActorToken
 };

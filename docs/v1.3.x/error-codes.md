@@ -6065,6 +6065,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1084` | An agent's key or certificate names no active credential of exactly one active agent: none holds it, it is not active, the agent may not act, two agents are filed under it, or it changed between the register's check and the read (#3597). | refused at the door that asked |
 | `STS-AGENT-1085` | An agent's mutual TLS proof was refused: the connection presented no client certificate, or one outside its validity, or one refused on revocation (#3597). | refused at the door that asked |
 | `STS-AGENT-1086` | An agent's DPoP proof was refused: what the door handed on is not an accepted verification of a DPoP proof, or its key does not thumbprint to its jkt (#3597). | refused at the door that asked |
+| `STS-AGENT-1087` | Two proofs on one client name different agents, so the request is refused (#3597, common/agent_proof.ts). | refused at the door that asked |
 
 ## STS-HWTOKEN
 

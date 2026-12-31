@@ -21,9 +21,11 @@ agent it is when several agents share one host's client:
 
 Each must match an active credential of exactly one active agent on the
 client's host. The checks are the same in development and product mode, and
-the refusals are STS-AGENT-1080 to STS-AGENT-1086. A token exchange still
-takes a JWT-SVID as its actor token; the other proofs are not yet accepted
-at a door.
+the refusals are STS-AGENT-1080 to STS-AGENT-1087. The token endpoint reads
+an actor token or a JWT-SVID on a token exchange, a DPoP proof it has already
+verified, and the connection's certificate. Two proofs that name different
+agents are refused, and neither actor token is spent. A key or a certificate
+that is not an agent's credential proves nothing.
 
 **After upgrading:** nothing changes until an administrator records a
 public key or a certificate on an agent.

@@ -641,11 +641,14 @@ have to chain to the realm's truststore. It must be within its validity
 period, and a certificate refused on revocation is refused.
 
 These checks are the same in development and product mode. The refusals are
-STS-AGENT-1080 to STS-AGENT-1086 in the [error codes](error-codes.md).
+STS-AGENT-1080 to STS-AGENT-1087 in the [error codes](error-codes.md).
 
-Today, a token exchange takes the JWT-SVID as its `actor_token`, as described
-above. The other three proofs are checked by Iya-STS and are not yet accepted
-at a door.
+The token endpoint takes them. An actor token or a JWT-SVID on a token
+exchange, a DPoP proof the endpoint has already verified, and the
+connection's certificate each name the agent. Two proofs that name different
+agents are refused (STS-AGENT-1087), and neither actor token is spent. A key
+or a certificate that is not an agent's credential proves nothing. With no
+such proof, one agent on the host is still that agent.
 
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.

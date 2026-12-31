@@ -29373,6 +29373,10 @@ const CODES = [
       'is not an accepted verification of a DPoP proof, or its key does ' +
       'not thumbprint to its jkt (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1087',
+    summary: 'Two proofs on one client name different agents, so the ' +
+      'request is refused (#3597, common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

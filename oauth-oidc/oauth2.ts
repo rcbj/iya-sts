@@ -149,6 +149,7 @@ import clientAuth = require('./client_auth');
 // and never the reverse.
 import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
+import AgentProof = require('../common/agent_proof');
 import DpopAssertionGrant = require('./dpop_assertion_grant');
 import AgentPlatformGrant = require('./agent_platform_grant');
 import WorkloadGrantIssue = require('./workload_grant_issue');
@@ -21342,6 +21343,9 @@ class OAuth2Server {
       // which compares this key with the attested one: the proof is verified
       // ONCE, here, and its `jti` spent, so the verifier reads the answer.
       req.stsDpopJkt = dpopJkt;
+      // And for the agent proof below (#3597), which reads the answer and
+      // never verifies the proof again.
+      req.stsDpopProof = checked;
       dpopProof = checked;
       log.debug("This Token Request carries a valid DPoP proof. jkt=" +
                 dpopJkt);
@@ -21849,6 +21853,49 @@ class OAuth2Server {
                   "the limit.");
         return self.secretLockout(res, client.client_id, racedOut);
       }
+    }
+
+    // WHICH AGENT ON A HOST THIS IS (#3597). Several agents on one host share
+    // its application's client, and each proves itself with a credential of
+    // its own: its key as this request's DPoP key, its certificate on the
+    // connection, or, at a token exchange, an actor token it signed or its
+    // JWT-SVID (`common/agent_proof.ts`). What they prove is the client's
+    // agent for the rest of this request, at every door that asks
+    // `agentForOauthClient()` about it; two proofs of two agents are
+    // refused. A client none of them applies to goes on exactly as before,
+    // the one agent on a host included.
+    const agentActor = grant ===
+      'urn:ietf:params:oauth:grant-type:token-exchange' && !!body.actor_token &&
+      String(body.actor_token_type || '').trim() ===
+        exchangeAssertions.TYPES.jwt ? String(body.actor_token) : '';
+    const agentProofs: Json[] = [];
+    if (agentActor && AgentProof.isActorToken(agentActor)) {
+      agentProofs.push({ kind: 'actor-token', token: agentActor,
+        tokenType: exchangeAssertions.TYPES.jwt, request: req });
+    } else if (agentActor && require('./agent_workload_actor')
+      .claimed(agentActor) && self.exchangeClientAgent(
+      String(client.client_id || '')).ok !== true) {
+      // Where the client alone cannot say which agent this is, an SVID
+      // does; where it can, the SVID is checked against it below, as always.
+      agentProofs.push({ kind: 'jwt-svid', svid: agentActor });
+    }
+    const agentProved = await AgentProof.ofRequest({
+      client: String(client.client_id || ''), request: req,
+      proofs: agentProofs });
+    if (agentProved.ok !== true) {
+      errorCodes.mark(res, agentProved.code);
+      log.debug("Leaving OAuth2Server.tokenGrant(). The agent's proof.");
+      // error-code: none — marked above: the proof's own code.
+      return self.oauthError(res, 400, 'invalid_request',
+                             agentProved.sentence);
+    }
+    if (agentProved.agent && agentProofs.length &&
+        agentProofs[0].kind === 'actor-token') {
+      // The actor token said which agent the client is, and nothing else: it
+      // is not an actor of its own, so the exchange is decided as the
+      // client's, the way an SVID's is (`agent_workload_actor.ts`).
+      delete body.actor_token;
+      delete body.actor_token_type;
     }
 
     // FAPI (#138): a confidential client authenticates with mTLS,
