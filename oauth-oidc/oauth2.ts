@@ -17798,8 +17798,10 @@ class OAuth2Server {
           scopes: decision.outstanding,
           resources: self.parseResourceIndicators(q.resource, req)
             .resources || [],
-          // The address the answer goes to, shown for what it is (#3716).
-          redirectUri: String(q.redirect_uri || ''),
+          // The address the answer goes to, shown for what it is (#3716):
+          // the vetted one, which is the client's one registered redirect
+          // URI where the request named none (OAuth 2.1 section 4.1.1).
+          redirectUri: String(redirectUri || q.redirect_uri || ''),
           authorizationDetails: detailsOutstanding
             ? richAuthorization.describe(consentDetails.details,
                 { clientId: String(q.client_id || '') }) : [],
