@@ -1601,8 +1601,15 @@ How each part holds:
   evaluation door goes through `numbered()`; a decision made anywhere else
   (ext_authz, which calls `decide()` itself) reads no spends, so
   `approvalByToken()` answers nothing there and it is decided as before.
-* **Read-only and idempotent**: `spends` is null, so `claimed()` claims
-  nothing. Exactly-once of the EFFECT is the receiver's (RFC 7523 section 3,
+* **Read-only and idempotent**: `spends` is null, and `claimed()` evaluates
+  each body under the same held spends as the run (`withHeldSpends()` around
+  `wouldSpend()`), so a check claims nothing. Without that, `claimed()` saw
+  no spends, took the old path, and could claim the acting party's once and
+  give it back (the second review, 12-31; `tests/agent_approval_token_jti.js`
+  K compares the acting party's answers with and without checks around them).
+  A party that shows the token gets a check whether or not it is the one that
+  acts: Iya-STS never classifies parties, and a party that does the work and
+  only checks skips its once as one that never asks would. Exactly-once of the EFFECT is the receiver's (RFC 7523 section 3,
   ID-JAG section 4.4.4): the approved token's exchange is answered with the
   same `jti` every time (`approvedJtiOf()`), and the service refuses a `jti`
   it acted on. The companion keeps that in one process's memory; a service of

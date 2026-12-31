@@ -802,7 +802,8 @@ class AuthzenSurface {
    *   external authorization, which leaves the service's own to it
    * @returns a promise of what became of each, by the approval's id
    */
-  private async claimed(bodies: unknown[], caller: any, scope: string):
+  private async claimed(bodies: unknown[], caller: any, scope: string,
+      checks?: Map<string, boolean> | null):
       Promise<Map<string, OnceClaim>> {
     const self = this;
     const { log } = this.deps;
@@ -811,7 +812,12 @@ class AuthzenSurface {
     for (const body of bodies) {
       let spends: any = null;
       try {
-        spends = self.wouldSpend(body, caller);
+        // Under the same spends the evaluation reads (#3730), so a check by
+        // the approved token, which spends nothing, claims nothing either.
+        spends = checks ? agentDecision.withHeldSpends(checks,
+          function (): any {
+            return self.wouldSpend(body, caller);
+          }) : self.wouldSpend(body, caller);
       } catch (e) {
         // The evaluation meets the same fault, and answers it.
         log.debug("Caught in AuthzenSurface.claimed(): " +
@@ -934,9 +940,10 @@ class AuthzenSurface {
     }).map(function (one: any): string {
       return String(one.context.sts_agent.jti);
     });
-    const start = function (inner: () => unknown): unknown {
+    const start = function (inner: () => unknown,
+        checks: Map<string, boolean> | null): unknown {
       return !naming.length ? inner()
-        : self.claimed(naming, caller, scope).then(
+        : self.claimed(naming, caller, scope, checks).then(
           async function (claims): Promise<unknown> {
             try {
               return await self.withClaims(claims, inner);
@@ -947,12 +954,12 @@ class AuthzenSurface {
     };
     const once = function (): unknown {
       if (!tokened.length) {
-        return start(run);
+        return start(run, null);
       }
       return self.heldSpends(tokened).then(function (spends): unknown {
         return start(function (): unknown {
           return agentDecision.withHeldSpends(spends, run);
-        });
+        }, spends);
       });
     };
     const store = require('../xacml/xacml_store');

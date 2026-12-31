@@ -241,6 +241,10 @@ What makes it sound:
   on does the approved work once. RFC 7523 and the ID-JAG draft leave this
   check to the receiver in the same way. An acting party that runs as several
   instances keeps that record where all of them can see it.
+* **The acting party asks without the token.** Showing the token makes a
+  question a check, and a check spends nothing. A party that does the work and
+  only checks therefore skips its own once, just as a party that does not ask
+  at all would, so an acting party sends neither `jti` nor `ath`.
 
 ## A recurring activity
 

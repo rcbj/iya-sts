@@ -33,6 +33,9 @@
 //   H  a question that names no jti is decided exactly as before
 //   I  the party that acts still asks for itself: checks by the token
 //      before it change nothing in its answer (rcbj, 2026-12-31)
+//   K  at the door, through the claims: checks before, between and after
+//      the acting party's questions leave its answers as they are with
+//      nobody checking (the second review's finding)
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -358,11 +361,93 @@ async function cases(t, k) {
   log.debug('Leaving cases().');
 }
 
+// The AuthZEN door, with the policy's own answer a permit, so what is
+// decided is the agent's part: its approval, and the claim of its once.
+function surfaceOf(application) {
+  log.debug('Entering surfaceOf().');
+  const authzen = require('../authzen/authzen');
+  const deps = authzen.AuthzenSurface.defaultDeps();
+  const surface = new authzen.AuthzenSurface(Object.assign({}, deps, {
+    caller: Object.assign(Object.create(deps.caller), {
+      applicationOf: function () {
+        return { application: application };
+      } }) }));
+  surface.decideEvaluation = function () {
+    return { outcome: { fault: false, decision: true, why: '',
+      xacmlDecision: 'Permit', discharged: [], undischargeable: [],
+      obligations: [], obligationProblems: [], advice: [] },
+    faultCode: '', decidedBy: null };
+  };
+  log.debug('Leaving surfaceOf().');
+  return surface;
+}
+
+// One agent's approval, spent and noted, and the door's questions about it:
+// `ask(true)` is a check by the token, `ask(false)` the acting party's own.
+async function doorWorld(t, k, actor, id) {
+  log.debug('Entering doorWorld(). ' + id);
+  const approvals = require('../common/agent_approvals');
+  const w = made(k);
+  const got = await spent(t, w, id);
+  const jti = 'tok-' + w.agent.id.slice(0, 8);
+  t.equal(approvals.noteToken(got.spentApprovalId, jti, LIVES, athOf(jti)),
+    true, 'fixture: K. the token is noted for ' + id);
+  const surface = surfaceOf(actor);
+  const caller = { kind: 'application', name: actor, door: 'bearer',
+    identifier: actor, clientId: actor, roles: ['AUTHZEN_PEPS'] };
+  const ask = async function (check) {
+    const one = { subject: { type: 'agent', id: w.agent.urn },
+      action: { name: 'pay' }, resource: { type: 'api', id: PAY },
+      context: { sts_agent: Object.assign({ delegation: w.relationship,
+        session: w.session, transaction: detail(id),
+        scopes: ['openid'], audiences: [PAY] },
+      check ? { jti: jti, ath: athOf(jti) } : {}) } };
+    const out = await surface.numbered([one], caller, function () {
+      return [surface.evaluateOne(one, caller, surface.rows(), 'request-1',
+        'the test')];
+    });
+    return !!out[0] && out[0].decision === true;
+  };
+  log.debug('Leaving doorWorld().');
+  return ask;
+}
+
+async function atTheDoor(t, k, actor) {
+  log.debug('Entering atTheDoor().');
+  // With nobody in front.
+  const alone = await doorWorld(t, k, actor, 'inv-10');
+  const unchecked = [await alone(false), await alone(false)];
+  // And with checks before, between and after.
+  const ask = await doorWorld(t, k, actor, 'inv-11');
+  const checks = [await ask(true), await ask(true)];
+  const first = await ask(false);
+  checks.push(await ask(true));
+  const second = await ask(false);
+  checks.push(await ask(true));
+  t.check(checks.every(Boolean), 'K. every check by the token is yes',
+    JSON.stringify(checks));
+  t.equal(JSON.stringify([first, second]), JSON.stringify(unchecked),
+    'K. the acting party\'s answers at the door are those it gets with ' +
+    'nobody checking');
+  log.debug('Leaving atTheDoor().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
   await world.inRealm(k, 'token-jti', function () {
     return cases(t, k);
+  });
+  await world.inRealm(k, 'token-jti-door', async function () {
+    const { AgentDecision } = require('../authzen/agent_decision');
+    let actor = AgentDecision.applicationAt([PAY]);
+    if (!actor) {
+      actor = 'actor-' + Date.now().toString(36);
+      world.must(require('../common/applications').createApplication({
+        identifier: actor, protocols: ['oauth2'], fields: {
+          oauthClientId: [actor], oauthAudience: [PAY] } }), 'actor');
+    }
+    return atTheDoor(t, k, actor);
   });
   log.debug('Leaving run().');
 }
