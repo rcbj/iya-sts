@@ -4370,6 +4370,19 @@ has say what was granted. The issuance policy is still asked about the ID
 Token for that scope (`issuanceKindsOf()`), so who is refused an access token
 did not change. `tests/client_no_id_token.js`.
 
+**Nor has an exchange about nobody this service knows (#3711).** Development
+exchanges a token it cannot verify, and it may name anybody. The exchange asks
+`exchangeAboutNobody()` before it records the subject, and `about_nobody` goes
+to `aboutPerson()` and into the refresh token (inside the JWE), so no refresh
+brings an ID Token either. **Known** is a person with an entry in the realm, a
+client's own subject resolved to one (`personBehind()`), and whoever a declared
+issuer's assertion or a Kerberos ticket names. Recording the subject makes an
+entry in development, as every accepted name does; it says it was made for
+such a token (`TOLD_ONLY_NOTE` in `ldap/ldap_server.js`), and until something
+else is written beside that it is nobody known, so the same token presented
+twice is answered alike. The access token is the same.
+`tests/unknown_subject_no_id_token.js`.
+
 ## THERE ARE EXACTLY TWO PLACES THIS MODULE HANDS BACK SEVERAL CREDENTIALS AT ONCE, AND BOTH NOW SAY SO (2026-09-05)
 
 `/admin/tokens` lists one row per REPLY rather than one per credential, and what

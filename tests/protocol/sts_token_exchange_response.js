@@ -267,6 +267,56 @@ async function clientsOwn() {
   log.debug("Leaving clientsOwn().");
 }
 
+// An exchange about nobody this service knows comes with no ID Token (#3711).
+// Product refuses the token, which it cannot verify.
+async function aboutNobody() {
+  log.debug("Entering aboutNobody().");
+  log.info("=== N. an exchange about nobody known is given no ID Token ===");
+  const part = function (o) {
+    return Buffer.from(JSON.stringify(o), "utf8").toString("base64url");
+  };
+  const elsewhere = part({ alg: "none", typ: "JWT" }) + "." + part({
+    iss: "https://elsewhere.example", sub: "nobody-" + REALM,
+    username: "stranger-" + REALM, scope: "openid",
+    exp: Math.floor(Date.now() / 1000) + 600 }) + ".";
+  const none = function (r) {
+    if (r.status === 400) {
+      assert.strictEqual(r.json.error, "invalid_request", r.text);
+      assert.ok(/cannot verify|can verify/.test(r.json.error_description),
+                r.text.slice(0, 400));
+      return;
+    }
+    assertIssued(r, "N");
+    assert.strictEqual(claimsOf(r.json.access_token).sub, "nobody-" + REALM);
+    assert.ok(/\bopenid\b/.test(r.json.scope), r.text.slice(0, 400));
+    assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+  };
+  const answers = [];
+  for (const extra of [{}, { scope: "openid" }, { requested_token_type:
+    "urn:ietf:params:oauth:token-type:id_token" }]) {
+    answers.push(await exchange(elsewhere, extra));
+  }
+  check("N1. by its own scope, by openid and by requested_token_type: no " +
+        "id_token", function () {
+    answers.forEach(none);
+  });
+  const kept = await exchange(elsewhere, { requested_token_type:
+    "urn:ietf:params:oauth:token-type:refresh_token" });
+  const renewed = kept.status === 200 && kept.json.refresh_token
+    ? await token({ grant_type: "refresh_token", client_id: CLIENT,
+      client_secret: SECRET, refresh_token: kept.json.refresh_token }) : null;
+  check("N2. nor with a refresh token, nor from its refresh", function () {
+    none(kept);
+    if (kept.status === 200) {
+      assert.ok(renewed, "a refresh token: " + kept.text.slice(0, 400));
+      assert.strictEqual(renewed.status, 200, renewed.text);
+      assert.ok(renewed.json.access_token && !renewed.json.id_token,
+                "no id_token: " + renewed.text.slice(0, 400));
+    }
+  });
+  log.debug("Leaving aboutNobody().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving token exchange responses at " + realmBase);
@@ -295,7 +345,8 @@ async function test() {
               oauthAllowedScope: ["openid", "profile"],
               oauthRedirectUri: [REDIRECT],
               oauthResponseType: ["code"],
-              oauthGrantType: ["authorization_code", EXCHANGE],
+              oauthGrantType: ["authorization_code", "refresh_token",
+                               EXCHANGE],
               oauthAudience: ["https://" + CLIENT + ".example"],
               appAllowedToDelegateTo: [API] } }, "the client " + CLIENT);
   await ok(realmApi + "/applications/create", { identifier: SERVICE,
@@ -311,7 +362,8 @@ async function test() {
   }
   await exchanges();
   await clientsOwn();
-  assert.ok(checks >= 7, "only " + checks + " of 7 checks ran; a section " +
+  await aboutNobody();
+  assert.ok(checks >= 9, "only " + checks + " of 9 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
