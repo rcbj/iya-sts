@@ -240,6 +240,7 @@ agent, and how a person passes it a limited authority.
 [Agent use cases](agent-use-cases.md) ·
 [Agents that register themselves](agent-registration.md) ·
 [Agent delegation](agent-delegation.md) ·
+[Delegation versus impersonation, classic and agentic](delegation-vs-impersonation.md) ·
 [Agent sessions and tokens](agent-tokens.md) ·
 [Agent approvals](agent-approvals.md) ·
 [Cross-domain agent delegation](cross-domain-agents.md) ·

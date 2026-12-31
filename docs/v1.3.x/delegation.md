@@ -1727,6 +1727,8 @@ describes the page's tables and
 
 * [Delegation and impersonation, token by token](delegation-videos.md):
   six videos, one configuration, every protocol above.
+* [Delegation versus impersonation, classic and agentic](delegation-vs-impersonation.md):
+  what each semantics leaves in the token, for applications and for agents.
 * [Authorization overview](authorization.md): every authorization decision
   this service makes, and where each is documented.
 * [XACML 3.0 and ALFA](xacml.md): the issuance policy these rules are part of.

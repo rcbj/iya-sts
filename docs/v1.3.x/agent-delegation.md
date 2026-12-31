@@ -290,3 +290,7 @@ agent is not one of these, even when the client that presents it is no
 agent: such a client cannot exchange it (`STS-AGENT-0110`) unless the agent's
 application names it in `oauthAgentGateway` and the token is addressed to it.
 It then [stands in for the agent](agent-tokens.md) on this delegation.
+
+What delegation and impersonation each mean for an agent's token, beside what
+they mean for an application's, is on
+[Delegation versus impersonation, classic and agentic](delegation-vs-impersonation.md).
