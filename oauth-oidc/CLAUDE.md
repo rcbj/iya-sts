@@ -4655,6 +4655,31 @@ rather than passed by each grant, for the reason that closure already gives
 about the client certificate: every grant mints through it, so a seventh added
 later inherits the decision without its author having to know it exists.
 
+## A TOKEN ABOUT A CLIENT COMES WITH NO ID TOKEN (#3705, 2026-12-30)
+
+**rcbj: "We must NOT issue an ID Token for client_credentials grant."** No
+setting, neither mode, whatever scope was asked for. `idToken()` asks
+`aboutPerson()` and answers `''` for a subject that is a client or a
+workload, and `tokenSet()` and GNAP's assertions leave the member out, so an
+exchange or a refresh of a client's own token has none either. `openid` stays
+on the access token and in the answer's `scope`, which RFC 6749 section 5.1
+has say what was granted. The issuance policy is still asked about the ID
+Token for that scope (`issuanceKindsOf()`), so who is refused an access token
+did not change. `tests/client_no_id_token.js`.
+
+**Nor has an exchange about nobody this service knows (#3711).** Development
+exchanges a token it cannot verify, and it may name anybody. The exchange asks
+`exchangeAboutNobody()` before it records the subject, and `about_nobody` goes
+to `aboutPerson()` and into the refresh token (inside the JWE), so no refresh
+brings an ID Token either. **Known** is a person with an entry in the realm, a
+client's own subject resolved to one (`personBehind()`), and whoever a declared
+issuer's assertion or a Kerberos ticket names. Recording the subject makes an
+entry in development, as every accepted name does; it says it was made for
+such a token (`TOLD_ONLY_NOTE` in `ldap/ldap_server.js`), and until something
+else is written beside that it is nobody known, so the same token presented
+twice is answered alike. The access token is the same.
+`tests/unknown_subject_no_id_token.js`.
+
 ## THERE ARE EXACTLY TWO PLACES THIS MODULE HANDS BACK SEVERAL CREDENTIALS AT ONCE, AND BOTH NOW SAY SO (2026-09-05)
 
 `/admin/tokens` lists one row per REPLY rather than one per credential, and what
@@ -6340,6 +6365,31 @@ the decisions rcbj made on #118:
   * The ID Token, UserInfo and the Logout Tokens (`noteClient()`) all name the
     pairwise `sub`. The access token keeps the public one, because UserInfo
     looks the person up by it.
+* **A stored `oauthSubjectType` has ONE reading**, `subjectTypeReading()` in
+  `common/applications.js`, which `clientConfigOf()` answers as `subject_type`
+  and `subject_type_known`. No reader looks at the attribute itself.
+  * Nothing or white space is `public`; `public` is taken in any case, since a
+    client that spells it so is served correctly; `pairwise` and `ephemeral` are
+    taken as they are spelt. Anything else is NOT KNOWN, and `subject_type` is
+    then the value held, so nothing takes it for `pairwise`: that would change
+    the `sub` its people are known by.
+  * **Several values are judged by what they MEAN** (`meantTypes()`): `public`
+    beside `Public` or an empty one is `public`, known and not warned of.
+    Values that mean different types are NOT KNOWN: `recordFromAttributes()`
+    keeps them all on the record, `subject_type` is what the FIRST says, and a
+    write of another attribute writes them back.
+  * **A value under an attribute option (`oauthSubjectType;binary`) counts as
+    one**, after the attribute's own (`optionedSubjectTypes()`), for the
+    warning alone: `subject_type` is what the attribute itself says.
+    No write stores one, and the registry's next write of the entry drops it.
+  * `STS-REG-0396` names the application once per value, realm and process, and
+    again if the value comes back after the client was read as known
+    (`common/said_once.ts`). It is bounded (`MAX_SUBJECT_TYPE_WARNINGS`) and has
+    no timer.
+  * **A client whose type is not known is served as `public` on this release
+    line**, or as the first of several: nothing is refused and no `sub`
+    changes.
+  * `tests/application_subject_type_read.js`.
 * **UserInfo takes the token in a form body** (RFC 6750 section 2.2,
   `presentedAccessToken(…, { formBody: true })`). Both places at once is refused.
 

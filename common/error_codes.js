@@ -13971,6 +13971,12 @@ const CODES = [
       'is not http or https), so nothing built ' +
       'from it can name this service as the assertion\'s audience.',
     spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-OAUTH-1135',
+    summary: 'An authorization code, a device code, a CIBA request or ' +
+      'a credential offer was granted on a sign-on session that ended when ' +
+      'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
+      'it was not redeemed.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -19416,6 +19422,13 @@ const CODES = [
       'role\'s group or entry first (#3279).',
     spec: 'the door\'s own refusal (HTTP 400, or 403 for a federated ' +
       'sign-in)' },
+  { code: 'STS-LDAP-0313',
+    summary: 'An LDAP add, modify or rename was refused because it gives an ' +
+      'attribute a name this directory does not take: "constructor" or ' +
+      '"__proto__", in any case and with or without an option, which name a ' +
+      'member of every object. Nothing was stored. Use another name; one an ' +
+      'entry already holds can be deleted.',
+    spec: 'RFC 4511 resultCode undefinedAttributeType (17)' },
   { code: 'STS-LDAP-0314',
     summary: 'An entry was not written because its userPassword is not ' +
       'hashed, where passwords are verified (product mode). Over LDAP, a ' +
@@ -25938,6 +25951,11 @@ const CODES = [
       'from, because its resource owner is nobody the directory holds now, ' +
       'or could not be read.',
     spec: 'HTTP 401, or 503 where they could not be read' },
+  { code: 'STS-GNAP-0915',
+    summary: 'A GNAP grant or token was not used, because the sign-on ' +
+      'session it was approved on ended when every session in the realm was ' +
+      'ended (authn.sessionsEndedBefore).',
+    spec: 'HTTP 400 invalid_continuation; at introspection, inactive' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -32886,6 +32904,16 @@ const CODES = [
       'it, and each member is added by an act of its own, which a second ' +
       'administrator approves (#3279).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1162',
+    summary: 'A token was not restored: it ended when every session in the ' +
+      'realm was ended (authn.sessionsEndedBefore), and stays refused.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
+  { code: 'STS-ADMIN-1163',
+    summary: 'Every session was ended and this service refuses the tokens ' +
+      'that ended with them, but not every one could be read to be put on ' +
+      'the status list, which another cell and a resource server read. ' +
+      'Revoke every token on the Tokens page as well.',
+    spec: 'an error log line, and the act\'s message' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -35358,6 +35386,23 @@ const CODES = [
       'which bounds only the writes a remote party drives. Raise the ' +
       'setting if this recurs.',
     spec: 'none — audited; the write is taken' },
+  { code: 'STS-REG-0395',
+    summary: 'An LDAP add or modify of an application\'s oauthSubjectType, ' +
+      'oauthStepUpAcrValues or oauthStepUpMaxAge was refused: the value is ' +
+      'not one the console takes, or it would have been a second one. The ' +
+      'refusal says what the attribute takes. Replace the value held, or ' +
+      'clear the attribute.',
+    spec: 'LDAP constraintViolation (19)' },
+  { code: 'STS-REG-0396',
+    summary: 'An application holds an oauthSubjectType that is not public, ' +
+      'pairwise or ephemeral, or several that mean different types; the line ' +
+      'names them. The client is served as public, or as the first of ' +
+      'several. Said once per application and value in each process, and ' +
+      'again where a corrected value comes back. ' +
+      'Correct it before moving to 1.3, which issues nothing about a ' +
+      'person to such a client. Correcting the value to ' +
+      'pairwise or ephemeral changes the sub the client is told.',
+    spec: 'none — a log line' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

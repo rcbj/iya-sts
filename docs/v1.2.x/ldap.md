@@ -268,7 +268,7 @@ administrators as well.
 
 The directory is **schemaless on purpose**. No object class is enforced, no
 attribute syntax is checked, and no `must`/`may` is consulted.
-`/admin/ldap/service` says so. Five rules are enforced anyway:
+`/admin/ldap/service` says so. Seven rules are enforced anyway:
 
 * an add whose parent does not exist is `noSuchObject` (32) — a directory is a
   tree, and a client that has never seen this refusal will write its first
@@ -279,7 +279,16 @@ attribute syntax is checked, and no `must`/`may` is consulted.
   attribute always has at least one value (RFC 4511 section 4.1.7) — which is
   why a second delete of the same attribute is a 16 rather than a no-op;
 * an add under `ou=users` whose username is already taken is
-  `entryAlreadyExists` (68). This rule is the service's own, not the protocol's.
+  `entryAlreadyExists` (68). This rule is the service's own, not the protocol's;
+* an add or a modify that gives an application's `oauthSubjectType`,
+  `oauthStepUpAcrValues` or `oauthStepUpMaxAge` a value the console does not
+  take, or a second one, is `constraintViolation` (19). See
+  [Applications](applications.md#the-directory-is-the-source-of-truth);
+* an add, a modify or a rename that gives an attribute the name `constructor`
+  or `__proto__`, in any case and with or without an option, is
+  `undefinedAttributeType` (17, recorded as `STS-LDAP-0313`). Every object
+  answers to those two names, and an entry is one. An attribute already held
+  under one can be deleted.
 
 A schema-enforcing directory would refuse most of what this one accepts;
 where that matters it is a difference a client developer should be told
@@ -909,9 +918,9 @@ bug. So the directory keeps a table of conventional spellings and puts them back
 on the way out.
 
 The table covers about a hundred and fifty names, far more than this service
-writes, and that is the point: a client can `add` any attribute it likes, and a
-verified client certificate's subject becomes attributes RDN by RDN, so which
-types arrive is decided by whoever issued the certificate. The reader who most
+writes, and that is the point: a client can `add` almost any attribute it
+likes, and a verified client certificate's subject becomes attributes RDN by
+RDN, so which types arrive is decided by whoever issued the certificate. The reader who most
 needs the conventional spelling is the one looking at an attribute this service
 did not write (`seeAlso`, an ordinary RFC 4519 type, is the example that made
 the case).

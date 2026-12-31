@@ -5185,6 +5185,9 @@ class OAuth2Server {
       // THE GRANT LIMITS ARE COUNTED AGAINST (#432 phase 5), inside the JWE,
       // carried unchanged through every refresh — see accessToken().
       limits_grant: opts.limits_grant ? String(opts.limits_grant) : undefined,
+      // Exchanged from a token about nobody this service knows (#3711),
+      // inside the JWE: no refresh of it comes with an ID Token either.
+      about_nobody: opts.about_nobody ? true : undefined,
       // THE CLIENT INSTANCE (#229, draft-ietf-oauth-attestation-based-
       // client-auth section 10.3): where the Token Request carried a verified
       // client attestation, the refresh token is bound to the attested key,
@@ -5535,6 +5538,56 @@ class OAuth2Server {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // AN ID TOKEN IS ABOUT A PERSON, SO A CLIENT NEVER GETS ONE ABOUT ITSELF
+  // (#3705). OpenID Connect Core section 2: it says that an End-User
+  // authenticated. `client_credentials` has none, whatever scope was asked
+  // for, and nor has a token exchanged or refreshed from such a token. rcbj's
+  // rule, with no setting and no mode in it.
+  //
+  // DECIDED ON THE SUBJECT, NEVER ON THE GRANT ALONE OR THE SCOPE, and asked by
+  // `idToken()` itself, so a grant added later cannot forget it. A subject
+  // this service knows as a client's is one; so is a SPIFFE ID, which names a
+  // workload. A subject told to one client only is the person behind it
+  // (`personBehind()`).
+  //
+  // NOR IS SOMEBODY THIS SERVICE DOES NOT KNOW (#3711). In development a token
+  // nobody can verify may be exchanged, and it may name anybody. The exchange
+  // says so (`about_nobody`, from `exchangeAboutNobody()`), and the refresh
+  // token of one carries it on.
+  //
+  // The `openid` scope stays on the access token and in the answer's `scope`:
+  // it is what was granted (RFC 6749 section 5.1), and it opens UserInfo,
+  // which answers such a token with its `sub` alone.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether what a grant issues is about somebody an ID Token may be about.
+   *
+   * @param opts - the grant's facts, as `idToken()` is given them
+   * @returns false for a client or a workload acting as itself, and for a
+   *   subject that is nobody this service knows
+   */
+  private aboutPerson(opts: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.aboutPerson().");
+    if (opts.about_nobody) {
+      log.debug("Leaving OAuth2Server.aboutPerson(). Nobody known.");
+      return false;
+    }
+    if (opts.about_person) {
+      log.debug("Leaving OAuth2Server.aboutPerson(). Told apart.");
+      return true;
+    }
+    const subject = String(opts.sub || (opts.user && opts.user.sub) || '');
+    const client = opts.grant === 'client_credentials' ||
+      subject.indexOf(CLIENT_SUBJECT_PREFIX) === 0 ||
+      !!this.clientNamedBy(subject);
+    const workload = /^spiffe:\/\//i.test(subject);
+    const person = !client && !workload;
+    log.debug("Leaving OAuth2Server.aboutPerson(). " + person);
+    return person;
+  }
+
   // ASYNCHRONOUS, AND THIS IS THE SECOND OF THE TWO SIGNING CALL SITES A CLIENT
   // CAN POINT AT A POST-QUANTUM ALGORITHM. `id_token_signed_response_alg` is
   // chosen out of `id_token_signing_alg_values_supported`, which is the WHOLE
@@ -5554,7 +5607,8 @@ class OAuth2Server {
    * @param opts - the grant's facts: `client_id`, `username` or `user`,
    *   `nonce`, `scope`, `claims`, `acr`, `amr`, `auth_time`, `session_id`,
    *   `code`, `access_token`, `state` and the rest
-   * @returns a promise of the ID Token
+   * @returns a promise of the ID Token, or of '' where the subject is no
+   *   person (`aboutPerson()`)
    */
   async idToken(base: Json, opts: Json): Promise<Json> {
     const { log, nowSec, randomId, signJwtAsAsync, userFor, stats,
@@ -5568,6 +5622,10 @@ class OAuth2Server {
     // entry, and `definedOnly()` then keeps an absent one ABSENT — see
     // both, beside PERSONA_CLAIMS.
     const user = self.personFromDirectory(opts.user || userFor(opts.username));
+    if (!self.aboutPerson(Object.assign({}, opts, { user: user }))) {
+      log.debug("Leaving OAuth2Server.idToken(). About no person.");
+      return '';
+    }
     // THE ALGORITHM FIRST (#118): at_hash and c_hash below are hashed with the
     // hash of the algorithm this token is SIGNED with (OIDC Core 3.1.3.6 and
     // 3.3.2.11), so it has to be known before they are. The refusal of an
@@ -5928,6 +5986,10 @@ class OAuth2Server {
   // from the SAME expressions `tokenSet()` uses to decide — `withRefresh` and
   // the `openid` scope — rather than from a list kept beside them, because two
   // lists that had to agree would eventually not.
+  //
+  // THE `openid` SCOPE IS ASKED ABOUT EVEN WHERE NO ID TOKEN FOLLOWS (#3705,
+  // `aboutPerson()`): an application not declared for OpenID Connect goes on
+  // being refused that scope, so who is issued an access token is unchanged.
   private issuanceKindsOf(opts: Json): Json {
     const { log, hasScope, gate } = this.deps;
     log.debug("Entering OAuth2Server.issuanceKindsOf().");
@@ -6782,10 +6844,14 @@ class OAuth2Server {
       // applies to it. Passing the derived audience here would readdress it to
       // the resource server and every relying party would refuse its own ID
       // Token.
-      body.id_token = await self.idToken(base,
+      const idToken = await self.idToken(base,
         Object.assign({}, opts, { access_token: access,
                                   device_secret: deviceSecret || undefined,
                                   refresh_token: body.refresh_token }));
+      // '' where the token is about a client and no person (#3705).
+      if (idToken) {
+        body.id_token = idToken;
+      }
     }
     log.debug("Leaving OAuth2Server.tokenSet(). Issued: " +
               Object.keys(body).join(', '));
@@ -7774,6 +7840,34 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.exchangedUser().");
     return Object.assign(userFor(claims.username), sub ? { sub: sub } : {});
+  }
+
+  // WHETHER AN EXCHANGE IS ABOUT NOBODY THIS SERVICE KNOWS (#3711). Known is:
+  //   * a person with an entry in this realm, by the token's subject or by the
+  //     name beside it. An entry made only because an unverified token named
+  //     somebody is no such person (`helpers.personIsEstablished()`), so the
+  //     same token presented twice is answered alike;
+  //   * the person behind a subject only one client is told, and whoever a
+  //     declared issuer's assertion or a Kerberos ticket names. The caller has
+  //     found those and does not ask.
+  // A client, an agent or a workload is `aboutPerson()`'s, and not this one's.
+  // In a process with no directory a token of its own is taken at its word.
+  private exchangeAboutNobody(claims: Json, verified: boolean): boolean {
+    const { log, hasSubjectResolver } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeAboutNobody().");
+    const sub = String((claims && claims.sub) || '');
+    const username = String((claims && claims.username) || '');
+    if (!this.aboutPerson({ sub: sub, username: username })) {
+      log.debug("Leaving OAuth2Server.exchangeAboutNobody(). No person.");
+      return false;
+    }
+    const known = hasSubjectResolver()
+      ? [username, sub].some(function (one: string): boolean {
+        return helpers.personIsEstablished(one);
+      })
+      : verified && !!username;
+    log.debug("Leaving OAuth2Server.exchangeAboutNobody(). " + !known);
+    return !known;
   }
 
   // WHAT THE PERSON A TOKEN OF THIS REALM NAMES IS CALLED NOW, off its
@@ -18480,6 +18574,15 @@ class OAuth2Server {
           'its client was withdrawn or its entry deleted, and that ended ' +
           'it.');
       }
+      // A CODE GRANTED BEFORE EVERY SESSION WAS ENDED ended with its own.
+      if (authn.grantEndedWithEverySession(record.session_id,
+                                           record.granted_at)) {
+        errorCodes.mark(res, 'STS-OAUTH-1135');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Every session ended.");
+        return self.oauthError(res, 400, 'invalid_grant',
+          'This authorization code was issued on a sign-on session that has ' +
+          'ended.');
+      }
       // GRANT MANAGEMENT (#142): a merge or replace whose grant was revoked
       // since the code was issued has nothing left to change.
       const grantGone = self.deps.grantManagement.redemptionRefusal(
@@ -18704,6 +18807,13 @@ class OAuth2Server {
       // be a client nobody registered being judged as one.
       const tokenClientId = String(client.client_id || '') ||
         ANONYMOUS_WALLET_CLIENT_ID;
+      if (authn.grantEndedWithEverySession(record.sessionId, record.madeAt)) {
+        errorCodes.mark(res, 'STS-OAUTH-1135');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Every session ended.");
+        return self.oauthError(res, 400, 'invalid_grant',
+          'This Credential Offer was made on a sign-on session that has ' +
+          'ended.');
+      }
       // The End-User was identified out of band, so there is a subject and no
       // sign-on session — and the users page has to be able to say that
       // difference rather than report a missing session as an unknown one.
@@ -19379,7 +19489,8 @@ class OAuth2Server {
         grant_gen: claims.grant_id ? claims.grant_gen : undefined,
         // The grant its details' limits are counted against (#432 phase 5),
         // so a renewed token is the same budget.
-        limits_grant: claims.limits_grant || undefined
+        limits_grant: claims.limits_grant || undefined,
+        about_nobody: claims.about_nobody === true || undefined
       });
       // And the grant lives as long as what was just minted under it.
       if (claims.grant_id) {
@@ -20221,6 +20332,13 @@ class OAuth2Server {
                           'was withdrawn or its entry deleted, and that ' +
                           'ended it.');
       }
+      if (record.approval && authn.grantEndedWithEverySession(
+        record.approval.sessionId, record.finishedAt)) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: every session " +
+                  "ended.");
+        return cibaRefuse('STS-OAUTH-1135', 'invalid_grant', 'This request ' +
+                          'was approved on a sign-on session that has ended.');
+      }
       const person = self.provisionedPerson(asked.user.username);
       const cibaGrantGone = self.deps.grantManagement.redemptionRefusal(
         record.grantManagement || null);
@@ -20315,6 +20433,14 @@ class OAuth2Server {
                             'code was issued before the registration of its ' +
                             'client was withdrawn or its entry deleted, and ' +
                             'that ended it.');
+      }
+      if (record.approval && authn.grantEndedWithEverySession(
+        record.approval.sessionId, record.finishedAt)) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Device: every session " +
+                  "ended.");
+        return deviceRefuse('STS-OAUTH-1135', 'invalid_grant', 'This device ' +
+                            'code was approved on a sign-on session that ' +
+                            'has ended.');
       }
       // A device code bound to a DPoP key at the device authorization
       // request is redeemed only by that key (Key Binding section 3).
@@ -21138,8 +21264,12 @@ class OAuth2Server {
       // An assertion's subject was recorded where it was verified (#114,
       // `assertionSubject()`), with what vouched for it.
       // A Kerberos subject was recorded where it was accepted (#658).
+      // Asked before it is recorded, which makes an entry in development.
+      const aboutNobody = !subjectAssertion && !subjectKerberos &&
+        !behind.person && self.exchangeAboutNobody(subject, subjectVerified);
       if (!subjectAssertion && !subjectKerberos) {
         stats.recordAuthentication({
+          toldOnly: aboutNobody,
           presented: subject.username || subject.sub || 'urn:sts:exchanged',
           protocol: 'OAuth 2.0', method: 'token exchange (RFC 8693)',
           sub: subject.sub || '', client_id: client.client_id,
@@ -21708,6 +21838,7 @@ class OAuth2Server {
         exchanged = await issue({
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
+          about_nobody: aboutNobody || undefined,
           about_person: behind.person || undefined,
           about_username: behind.username || undefined,
           user: self.exchangedUser(subject),
