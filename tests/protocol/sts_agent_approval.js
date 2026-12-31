@@ -300,6 +300,50 @@ async function askedAndSpent(w, alice, bob, agent) {
   log.debug('Leaving askedAndSpent().');
 }
 
+// AN A2A TASK (#3721): a transaction that names one is asked about as any
+// other, and the agent is told where and until when the person can answer.
+async function forATask(w, alice, agent) {
+  log.debug('Entering forATask().');
+  const subject = await w.signIn();
+  const go = function (task) {
+    return w.exchange(agent.client, subject, detailsOf(payment('task',
+      task ? { details: { a2a_task_id: task } } : {})));
+  };
+  const plain = await w.exchange(agent.client, subject,
+    detailsOf(payment('no-task')));
+  const asked = await go('task-7');
+  const row = await waiting(alice, 'task');
+  job.check('A2A. a request that names no task is answered as before',
+    function () {
+      assert.deepStrictEqual(Object.keys(plain.json).sort(),
+        ['error', 'error_description'], plain.text);
+    });
+  job.check('A2A. one that names a task is told where and until when',
+    function () {
+      assert.strictEqual(asked.status, HttpStatus.BAD_REQUEST, asked.text);
+      assert.strictEqual(asked.json.error, 'authorization_pending');
+      assert.strictEqual(asked.json.approval_uri,
+        BASE + '/portal/agent-approvals');
+      assert.ok(asked.json.expires_in > 0, asked.text);
+      assert.ok(asked.json.interval > 0, asked.text);
+    });
+  job.check('A2A. the person is shown the task', function () {
+    assert.ok(row && JSON.stringify(row).indexOf('task-7') >= 0,
+      JSON.stringify(row));
+  });
+  const said = await answer(alice, 'approve', row.id);
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  const other = await go('task-8');
+  const none = await go('');
+  const good = await go('task-7');
+  job.check('A2A. the approval is for that task and no other', function () {
+    assert.ok(!other.json.access_token, other.text);
+    assert.ok(!none.json.access_token, none.text);
+    assert.ok(exchangeKit.issued(good), good.text.slice(0, 300));
+  });
+  log.debug('Leaving forATask().');
+}
+
 async function bound(w, alice, agent) {
   log.debug('Entering bound().');
   const two = await approved(w, alice, agent, 'two');
@@ -821,6 +865,7 @@ async function main() {
     assert.deepStrictEqual(types, plain.concat(['agent_transaction']));
   });
   await askedAndSpent(w, alice, bob, agent);
+  await forATask(w, alice, agent);
   await bound(w, alice, agent);
   await stopped(w, alice, agent);
   await notAPayment(w, alice);

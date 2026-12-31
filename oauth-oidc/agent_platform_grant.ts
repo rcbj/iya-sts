@@ -62,6 +62,8 @@ interface Refused {
   status: number;
   // The page that says what to do about it, or absent.
   help?: string;
+  // Until when a person can answer, for a transaction of an A2A task (#3721).
+  waits?: Json;
 }
 
 const { log } = helpers;
@@ -79,7 +81,8 @@ interface Origin {
 class PlatformRefusal extends Error {
   constructor(readonly code: string, readonly error: string,
               readonly sentence: string,
-              readonly status: number = HttpStatus.BAD_REQUEST) {
+              readonly status: number = HttpStatus.BAD_REQUEST,
+              readonly waits?: Json) {
     super(sentence);
     log.debug("Entering PlatformRefusal.constructor(). " + code);
     log.debug("Leaving PlatformRefusal.constructor().");
@@ -239,7 +242,7 @@ class AgentPlatformGrant {
       }
       const why = known ? e as PlatformRefusal : AgentPlatformGrant.later();
       out = { ok: false, code: why.code, error: why.error,
-              sentence: why.sentence, status: why.status,
+              sentence: why.sentence, status: why.status, waits: why.waits,
               help: AgentPlatformGrant.helpFor(input, why.status) };
     }
     log.debug("Leaving AgentPlatformGrant.redeem(). " + out.ok);
@@ -1610,7 +1613,7 @@ class AgentPlatformGrant {
       log.debug("Leaving AgentPlatformGrant.approved(). " + settled.error);
       // error-code: none — the approvals' own code
       throw new PlatformRefusal(String(settled.code), String(settled.error),
-        String(settled.sentence));
+        String(settled.sentence), HttpStatus.BAD_REQUEST, settled.waits);
     }
     delete out.asks;
     log.debug("Leaving AgentPlatformGrant.approved().");

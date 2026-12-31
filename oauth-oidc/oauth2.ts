@@ -1770,6 +1770,33 @@ class OAuth2Server {
   }
 
   /**
+   * `authorization_pending` for a transaction that names an A2A task (#3721):
+   * with where the person answers, how long they can, and how long to wait
+   * before asking again. The last two are RFC 8628's own names. A request
+   * that names no task is answered as it always was.
+   *
+   * @param res - the response, its error code marked
+   * @param base - the realm's base address
+   * @param refused - the refusal: `error`, `sentence` and `waits`
+   * @returns what the response's `send()` returns
+   */
+  waitsError(res: Res, base: string, refused: Json): unknown {
+    const { log, oauth21 } = this.deps;
+    log.debug("Entering OAuth2Server.waitsError().");
+    const answer = { error: String(refused.error),
+      error_description: oauth21.sanitizeDescription(refused.sentence),
+      approval_uri: base + '/portal/agent-approvals',
+      expires_in: Math.max(0, Math.floor(
+        (Number(refused.waits.expiresAt) - Date.now()) / 1000)),
+      interval: OauthOidcProperties.APPROVAL_INTERVAL_S };
+    this.holdToModel('error-response', answer);
+    log.debug("Leaving OAuth2Server.waitsError().");
+    // error-code: none — the caller marked the approval's own.
+    return res.status(HttpStatus.BAD_REQUEST).type('application/json')
+      .set('Cache-Control', 'no-store').send(JSON.stringify(answer));
+  }
+
+  /**
    * Holds an answer to its member set in the model (#1579) and records what
    * the set does not allow. The answer is not changed: the model describes
    * the wire and does not reshape it, so a problem here is a model gap.
@@ -12227,7 +12254,8 @@ class OAuth2Server {
     if (settled.ok !== true) {
       log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). No.");
       return { skip: false, refused: true, code: settled.code,
-               error: settled.error, sentence: settled.sentence };
+               error: settled.error, sentence: settled.sentence,
+               waits: settled.waits };
     }
     log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). Spent.");
     // The token names the operation that was approved, and no other of the
@@ -23471,6 +23499,10 @@ class OAuth2Server {
         errorCodes.mark(res, String(agentItself.code));
         log.debug("Leaving OAuth2Server.tokenGrant(). An agent may not act " +
                   "with nobody present.");
+        if (agentItself.waits) {
+          log.debug("Leaving OAuth2Server.tokenGrant(). For a task.");
+          return self.waitsError(res, base, agentItself);
+        }
         // error-code: none — the policy's code was marked above
         return self.oauthError(res, 400, String(agentItself.error),
                                String(agentItself.sentence));
@@ -23712,6 +23744,10 @@ class OAuth2Server {
           errorCodes.mark(res, redeemed.code);
           log.debug("Leaving OAuth2Server.tokenGrant(). A platform's " +
                     "assertion.");
+          if (redeemed.waits) {
+            log.debug("Leaving OAuth2Server.tokenGrant(). For a task.");
+            return self.waitsError(res, base, redeemed);
+          }
           // error-code: none — marked above.
           return self.oauthError(res, redeemed.status, redeemed.error,
                                  redeemed.sentence, redeemed.help);
@@ -26114,6 +26150,10 @@ class OAuth2Server {
           }
           log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
                     "projection refused the exchange.");
+          if (projected.waits) {
+            log.debug("Leaving OAuth2Server.tokenGrant(). For a task.");
+            return self.waitsError(res, base, projected);
+          }
           // error-code: none — the projection's code was marked above
           return self.oauthError(res, projected.error ===
             'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
@@ -26336,6 +26376,10 @@ class OAuth2Server {
           errorCodes.mark(res, String(projected.code || 'STS-AGENT-0105'));
           log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
                     "projection refused the exchange.");
+          if (projected.waits) {
+            log.debug("Leaving OAuth2Server.tokenGrant(). For a task.");
+            return self.waitsError(res, base, projected);
+          }
           // error-code: none — the projection's code was marked above
           return self.oauthError(res, projected.error ===
             'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,

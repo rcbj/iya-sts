@@ -84,6 +84,11 @@ const MAILED_CHARS = 80;
 const MEMBERS = ['type', 'transaction_id', 'actions', 'identifier',
                  'details', 'payee', 'amount', 'currency'];
 
+// The detail that names the A2A task a transaction is for (#3721, A2A 1.0
+// section 7.6). It is a detail like any other: the hash binds it and the
+// person is shown it. What it adds is where and until when the person can
+// answer, which the agent tells its client in TASK_STATE_AUTH_REQUIRED.
+const TASK = 'a2a_task_id';
 const PAYMENT = ['payee', 'amount', 'currency'];
 
 const DETAIL_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -1273,7 +1278,9 @@ class AgentApprovals {
       error: String((settled || { error: 'temporarily_unavailable' })
         .error || 'invalid_request'),
       sentence: String((settled && settled.errors && settled.errors[0]) ||
-                       UNCONFIRMED)
+                       UNCONFIRMED),
+      // Only of a request that names an A2A task and waits for a person.
+      waits: (settled && settled.waits) || undefined
     };
     log.debug("Leaving AgentApprovals.settleIssuance(). " + out.ok);
     return out;
@@ -1294,6 +1301,9 @@ class AgentApprovals {
     } else if (row.state === 'pending') {
       out = this.refuse(AgentApprovals.CODE_PENDING, PENDING,
                         'authorization_pending');
+      if ((row.transaction.details || {})[TASK]) {
+        out.waits = { expiresAt: row.expiresAt };
+      }
     }
     log.debug("Leaving AgentApprovals.stateRefusal(). " + !!out);
     return out;
