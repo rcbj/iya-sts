@@ -2,6 +2,7 @@
 title: "The agent identity pages list their protocols, and the authorization pages link to the agent decisions"
 kind: added
 issue: 3731
+pr: 3732
 ---
 [Agent identity: supported protocols](agent-protocols.md) lists every
 specification the agent features use, grouped by what it is for, with its
