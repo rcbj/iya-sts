@@ -248,6 +248,7 @@ agent, and how a person passes it a limited authority.
 [Governance of agents](agent-governance.md) ·
 [Video: agentgateway, end to end](agentgateway-tutorial-video.md) ·
 [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) ·
+[Videos: ContextForge registered as an agent](contextforge-videos.md) ·
 [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md).
 
 **Configuration recipes** — what to register, which settings to change and

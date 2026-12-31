@@ -478,7 +478,9 @@ takes you through it on your own machine.
 {% include video.html file="iya-sts-contextforge-as-agent-tutorial-v4.mp4" length="42 min 31 s" %}
 [Watch on YouTube](https://www.youtube.com/watch?v=bR_AA0ikItY)
 
-How it was made is on
+Both films, with their chapters, are on
+[Iya-STS and ContextForge, in two videos](contextforge-videos.md). How they
+were made is on
 [How the videos are made](how-the-videos-are-made.md#contextforge-diagram-video).
 
 - Add the realm as an SSO provider with `trusted_for_api_auth` and the
