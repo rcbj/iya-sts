@@ -4378,7 +4378,13 @@ says `sts_unverified_subject`, as the refresh token does inside its JWE. That
 claim is what carries it on: `aboutPerson()` is told by whatever is refreshed
 or exchanged from either. A claim rather than the token register, which may no
 longer hold the row; a claim set and an assertion cannot state it
-(`withoutAgentClaims()`, `PROTOCOL_CLAIMS`). Of a verified token
+(`withoutAgentClaims()`, `PROTOCOL_CLAIMS`). **It is read off whatever is
+presented here**: a JWT or an assertion of this service's own `/sts` says it
+too, and so may a declared issuer's, which the RFC 7523 and RFC 7522 grants
+and an exchange (`exchange_assertions.ts`, `unverified`) carry on. **A
+Kerberos ticket cannot say it, so `kerberosExchangeToken()` issues none**
+(`STS-OAUTH-1139`). `ws-trust/CLAUDE.md` argues the other doors. Of a verified
+token
 `exchangeAboutNobody()` asks whether anybody is known: a person with an entry
 in the realm, a client's own subject resolved to one (`personBehind()`), or
 whoever a declared issuer's assertion or a Kerberos ticket names. **A refresh

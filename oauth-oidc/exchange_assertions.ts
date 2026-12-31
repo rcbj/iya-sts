@@ -122,7 +122,8 @@ class ExchangeAssertions {
    *   encrypted to it) and the request (so it is spent only if tokens are
    *   issued)
    * @returns a promise of `{ ok, format, issuer, subject, claims, audience,
-   *   forwarded, relyingParty, id, issuerKind, application, issueInstant,
+   *   unverified, forwarded, relyingParty, id, issuerKind, application,
+   *   issueInstant,
    *   certificateThumbprint, certificateKeyThumbprint }` or `{ ok:
    *   false, errorCode, error, description }`
    */
@@ -221,6 +222,10 @@ class ExchangeAssertions {
       issuer: String(checked.issuer || ''),
       subject: String(checked.subject || ''),
       claims: checked.claims || {},
+      // Its issuer says that it did not verify the subject: a realm of this
+      // service says so of a token its /sts issued.
+      unverified: (checked.claims || {}).sts_unverified_subject === true ||
+        !!(checked.attributes || {}).sts_unverified_subject,
       audience: audience,
       // TOKEN FORWARDING: the assertion was addressed to a relying party
       // registered here rather than to this server — recorded on the act.

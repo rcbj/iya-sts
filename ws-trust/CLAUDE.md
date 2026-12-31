@@ -1505,3 +1505,32 @@ and the person's (`websecurity.ts`) is read before a guess and counted after.
 password has (`STS-WSTRUST-0070`). It is synchronous from the question to the
 count, so guesses sent together each see the last.
 `tests/wstrust_client_secret_limit.js`.
+
+## A subject nothing here verified, and the tokens issued about it (2026-12-30)
+
+**A token issued about somebody no verified token or credential names says so**,
+because this realm's signature is what every other door believes. Development
+takes a token inside `OnBehalfOf`, `ActAs` or `RenewTarget`, or as the
+requester's own credential, that did not verify. `unverified` travels from
+where it was read (`delegatedSubject()`, `readOwnJwt()`, `authenticate()`) to
+the builders:
+
+* **a JWT** has the claim `sts_unverified_subject`, the token endpoint's own;
+* **a SAML 2.0 or 1.1 assertion** has an attribute of that name, value `true`,
+  as an ActAs chain has `delegates` (#522). An attribute, because a relying
+  party ignores one it does not know. A Condition must be refused by whoever
+  does not know it, and `<Advice>` this service neither writes nor reads.
+  `saml/assertion_subject.ts` `unverified()` is the one reader;
+* **a Kerberos ticket** has nowhere to say it, so none is issued
+  (`STS-WSTRUST-0095`).
+
+**A token that verifies and carries the mark is unverified too**, so a further
+hop keeps it. A name read beside a signed assertion and not from it is
+unverified. **No browser session starts** on such a credential. A
+UsernameToken is the development password check, and is as it was.
+
+**Who reads it**: the token endpoint's grants and exchange, GNAP's user
+assertion, UMA's claim token, the wallet sign-in's issued credentials
+(`vc_issued.ts`), and a federation's assertion consumer (`STS-FED-0301`). A
+new door that takes an assertion or a JWT of this service owes the question.
+`tests/unverified_subject_other_doors.js`.
