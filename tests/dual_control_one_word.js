@@ -27,8 +27,10 @@
 //   G. A WRITE THAT TAKES A REALM OUT OF PRODUCT is held, since it would
 //      otherwise be the way round every held act, and says so to the
 //      approver; a value the write refuses anyway is not held
-//   H. A REALM CREATED OUTSIDE PRODUCT MODE is refused while the default
-//      realm is in product (STS-ADMIN-1164), and goes on in development
+//   H. A REALM CREATED OUTSIDE PRODUCT MODE, or with the control off or
+//      its lifetime changed, is refused while the default realm is in
+//      product (STS-ADMIN-1164), and goes on in development
+//   E3. #3591'S REFUSALS take the same answer as a hold
 //
 // Each half fails on its own when the half of the change it covers is
 // reverted: A, D's second half, E's first and F's second on the mode check;
@@ -364,6 +366,42 @@ async function run(t) {
             'administrator in product, and no for an act touching a ' +
             'product realm or with somebody else to decide it',
             JSON.stringify(touches));
+    // E3. THE REFUSALS THAT STAND IN FOR A HOLD (#3591's rows, an agent
+    // host's application act) take the same answer: refusesForSecond() is
+    // runsOnOneWord()'s negation, and hold() reaches it only after both.
+    const lib = new dualControl.DualControl(
+      dualControl.DualControl.defaultDeps());
+    const appRow = lib.rowOf('deleteApplication');
+    const askApp = function (approvers) {
+      lib.decidersOf = function () {
+        return approvers;
+      };
+      return lib.hold({ row: appRow, operationId: 'deleteApplication',
+        route: '/admin-api/applications/:action', action: 'forget',
+        body: { application: 'dc3670-app' + stamp },
+        caller: callerOf(ann), authority: 'SECURITY_ADMIN' });
+    };
+    inMode('development');
+    const apps = { dev: askApp([ben]),
+                   devSays: lib.refusesForSecond({}, [ben]) };
+    inMode('product');
+    apps.alone = askApp([]);
+    apps.aloneSays = lib.refusesForSecond({}, []);
+    apps.two = askApp([ben]);
+    apps.twoSays = lib.refusesForSecond({}, [ben]);
+    inMode('development');
+    t.check(!!appRow && dualControl.REFUSED.indexOf(appRow) >= 0 &&
+            apps.dev.refused !== true && apps.dev.code === 'STS-ADMIN-1161' &&
+            apps.alone.refused !== true &&
+            apps.alone.code === 'STS-ADMIN-0976' &&
+            apps.two.refused === true && apps.two.code === 'STS-AGENT-1047' &&
+            apps.devSays === false && apps.aloneSays === false &&
+            apps.twoSays === true,
+            'E3. an agent host\'s application act, a refusal standing in ' +
+            'for a hold, is not refused in development nor for a lone ' +
+            'administrator in product, and is refused (STS-AGENT-1047) ' +
+            'with somebody else to decide it; refusesForSecond() says the ' +
+            'same', JSON.stringify(apps).slice(0, 700));
     t.check(touches.none === false && touches.runsThere === true &&
             touches.alsoThere === true && touches.gone === true,
             'E. in the development default realm an act asks nobody else, ' +
@@ -450,6 +488,31 @@ async function run(t) {
             'with a second administrator, and is not made',
             JSON.stringify({ births: births, rows: refusedRows.length })
               .slice(0, 900));
+    // H4. ANY OVERRIDE THE CONTROL HOLDS ON A REALM THAT EXISTS, not only
+    // the mode: its off switch, its lifetime.
+    const seqH4 = lastSeq();
+    const undone = {
+      off: create({ 'admin.dualControl': false }),
+      offText: create({ 'admin.dualControl': 'false' }),
+      lifetime: create({ 'admin.dualControlLifetimeHours': 48 }),
+      on: create({ 'admin.dualControl': true }),
+      unrelated: create({ 'saml.organizationName': 'Acme' })
+    };
+    const undoneRows = audit.list().filter(function (row) {
+      return (Number(row.seq) || 0) > seqH4 &&
+        row.errorCode === 'STS-ADMIN-1164';
+    });
+    t.check(undone.off.answered === true &&
+            undone.off.status === HttpStatus.BAD_REQUEST &&
+            undone.offText.answered === true &&
+            undone.lifetime.answered === true &&
+            undone.on.answered === false &&
+            undone.unrelated.answered === false &&
+            undoneRows.length === 3 && !realms.get(born),
+            'H4. a realm created with two-person approval off, or its ' +
+            'lifetime changed, is refused the same way; one with it on, or ' +
+            'with another override, is not',
+            JSON.stringify(undone).slice(0, 700));
     t.check(births.product.answered === false &&
             births.inherited.answered === false &&
             births.invalid.answered === false,

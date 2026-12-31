@@ -902,6 +902,8 @@ function classesHeld(t, k) {
       authority: 'SECURITY_ADMIN' });
   };
   control.decidersOf = () => ['hc-second'];
+  // As product asks: development asks no second administrator (#3670).
+  const putBack = require('./dual_control_kit').asksAsProduct();
   const refused = [ask('addApplicationValue', add),
                    ask('deleteApplication', forget)];
   t.check(refused.every((one) => one.held === false && one.refused === true &&
@@ -913,6 +915,7 @@ function classesHeld(t, k) {
     'first', JSON.stringify(refused));
   control.decidersOf = () => [];
   const alone = ask('deleteApplication', forget);
+  putBack();
   t.check(alone.held === false && !alone.refused &&
     alone.code === 'STS-ADMIN-0976', '20. with nobody else who could decide ' +
     'it, the delete runs on one administrator\'s word', JSON.stringify(alone));
