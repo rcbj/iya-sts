@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "Chiffrement des jetons d’actualisation (vers les propres clés de ce domaine)"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "Le jeton d'accès qu'un client présente à un serveur MCP, ainsi que l'ID Token, le jeton d'actualisation et l'assertion d'identité (ID-JAG) qui l'accompagnent : ceux de OAuth 2.0 / OIDC, plus haut, avec les mêmes clés et les mêmes réglages."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "Une assertion de client avec la clé du document de métadonnées ou de l'enregistrement du client, une preuve DPoP, et une assertion d'identité présentée à un Resource Authorization Server."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "Le jeton d'actualisation, comme le fait OAuth 2.0 / OIDC."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "Le jeton d'actualisation."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`, SHA-256 sur le vérificateur."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "Il ne signe, ne lit et ne transporte aucun message MCP. Un serveur MCP vérifie lui-même le jeton d'accès, avec le JWK Set de ce realm."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "Assertion de client"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "Preuve DPoP"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "La `<AuthnRequest>` SAML 2.0 qu’il envoie à un fournisseur d’identité étranger, enveloppée, en RSA-SHA256 sur c14n exclusive — le même signataire que celui par lequel passent tous les autres documents ici — et la `<LogoutRequest>` qui informe un partenaire d’une déconnexion ici, enveloppée ou sous forme de signature de requête détachée de la liaison Redirect."

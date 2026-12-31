@@ -31,6 +31,8 @@
   "client.host": "Nasa {host} ang application na ito.",
   "client.unchecked": "Mula sa address na iyon ang pangalan at mga link nito, at walang nagsuri sa mga ito rito. Magpatuloy lang kung inaasahan mo ang address na ito.",
   "client.development": "Ginagawa pa ang application na ito. Magpatuloy lang kung kilala mo ang gumagawa nito.",
+  "client.loopback": "Natatanggap nito ang sagot sa device na ito, kaya maaaring kahit anong program na tumatakbo rito ang humihiling. Magpatuloy lang kung ikaw mismo ang kakasimula lang nito.",
+  "redirect": "Kapag pinayagan mo, ipapadala ka at ang access na ito sa <strong>{host}</strong>.",
   "resources": "Gagamitin ito sa:",
   "duration": "Tatagal ito hanggang bawiin mo sa iyong account.",
   "lifetime": "Sa bawat pagkakataon, maaari nitong panatilihin ang access nang hanggang {hours} oras."

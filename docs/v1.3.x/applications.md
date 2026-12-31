@@ -1471,6 +1471,8 @@ goes. An origin is echoed back when:
 | comes from this service's own origin — the address it was made to, `global.publicBaseUrl`, the embedded debugger, or `global.corsOrigins` | nothing more: always allowed |
 | **names a client** — a `client_id` in the query or body, a `client_assertion`'s `sub`, `/oauth2/register/{client_id}`, a Basic user name, a JWT access token's `client_id` or `azp`, a GNAP instance reference | listed in **that application's** `appCorsOrigin`. A name no application answers to gets no CORS header at all, so a page sees a CORS error rather than `invalid_client` |
 | **names no client** — discovery, a JWKS, a DID document, credential issuer metadata, and **every preflight** (which carries no body and no `Authorization`) | listed by **any** application in the realm |
+| names a client that [describes itself](oauth-oidc.md#clients-that-describe-themselves-client-id-metadata-documents) | the origin of its `client_id` or of one of its redirect URIs, or listed as above |
+| reads the metadata documents or the JWKS, or is a preflight for the token, pushed authorization, revocation or UserInfo endpoint, in a realm where `oauth2.clientIdMetadataDocuments` is on | nothing more: any origin |
 
 **An empty list allows no third-party origin.**
 

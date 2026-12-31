@@ -6182,7 +6182,8 @@ function realmSupport() {
   log.debug("Leaving realmSupport().");
   return [
     { family: 'OAuth 2.0 / OIDC', state: 'full', by: 'path',
-      cards: ['OAuth2 / OIDC'],
+      cards: ['OAuth2 / OIDC',
+              'Model Context Protocol (MCP) authorization'],
       note: 'Its own issuer, signing key, authorization codes, access and ' +
             'refresh tokens, refresh families, DPoP replay and nonce state, ' +
             'client-assertion replay state and named authorization servers. ' +

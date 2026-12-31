@@ -31,6 +31,8 @@
   "client.host": "Cette application se trouve à l’adresse {host}.",
   "client.unchecked": "Son nom et ses liens proviennent de cette adresse et personne ne les a vérifiés ici. Continuez uniquement si vous vous attendiez à cette adresse.",
   "client.development": "Cette application est encore en cours de développement. Continuez uniquement si vous savez qui la développe.",
+  "client.loopback": "Elle reçoit la réponse sur cet appareil : n'importe quel programme exécuté ici pourrait donc être à l'origine de la demande. Continuez uniquement si vous venez de la lancer vous-même.",
+  "redirect": "Si vous autorisez, vous et cet accès serez envoyés à <strong>{host}</strong>.",
   "resources": "Elle sera utilisée sur :",
   "duration": "Cet accord reste valable jusqu’à ce que vous le retiriez depuis votre compte.",
   "lifetime": "À chaque fois, elle peut conserver l’accès jusqu’à {hours} heures."

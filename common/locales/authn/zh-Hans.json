@@ -249,6 +249,7 @@
   "client.host": "此应用程序位于 {host}。",
   "client.unchecked": "其名称和链接来自该地址，此处无人核实过。仅当这是您预期的地址时才继续。",
   "client.development": "此应用程序仍在开发中。仅当您知道开发者是谁时才继续。",
+  "client.loopback": "它在此设备上接收应答，因此在这里运行的任何程序都可能是请求者。仅当您刚刚亲自启动它时才继续。",
   "login.chooseRoles": "为此次登录选择角色",
   "login.chooseRolesShort": "选择角色",
   "login.chooseRolesNote": "登录后，选择要在此应用程序中使用的角色。",

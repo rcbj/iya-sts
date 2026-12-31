@@ -5832,8 +5832,8 @@
     "text": "Accepter les Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "Indique si un client_id peut être l’URL https d’un document qui décrit le client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Désactivé, la valeur par défaut, un tel client_id est traité comme les autres. Activé, seules les URL que nomme oauth2.clientIdMetadataAllowed sont acceptées, et les métadonnées du serveur d’autorisation contiennent client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "Indique si un client_id peut être l'URL https d'un document qui décrit le client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Désactivé, par défaut, un tel client_id est traité comme tout autre. Activé, seules les URL nommées par oauth2.clientIdMetadataAllowed sont acceptées, sauf si oauth2.clientIdMetadataAnyPublisher est activé, et les métadonnées du serveur d'autorisation indiquent client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "Les documents que ce domaine accepte, séparés par des virgules : une URL de client_id exacte (https://apps.example.com/client.json) ou une origine (https://apps.example.com), qui accepte tous les documents qu’elle sert. La comparaison se fait telle quelle. Vide, la valeur par défaut, n’en accepte aucun. Retirer une entrée de la liste refuse aussitôt ses clients."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "Accepter un Client ID Metadata Document de tout éditeur"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "c90392f4cee32743",
+    "text": "Désactivé, par défaut, seul un document nommé par oauth2.clientIdMetadataAllowed est accepté. Activé, un document à toute autre adresse https publique l'est aussi, ce dont a besoin un client Model Context Protocol que personne n'a enregistré. Un tel client ne peut utiliser que le flux par code d'autorisation, et une personne est sollicitée à chaque fois, avec un avertissement indiquant que personne ne l'a vérifié, quoi que dise oauth2.consentRequired. Ses redirect_uris viennent de son propre document : tant que la personne n'a pas répondu à cette question pour la requête, toute erreur que rencontre la requête est affichée sur la page de ce service et n'est jamais envoyée au client, dans tous les modes. Tant que ce réglage est activé, oauth2.clientIdMetadataInternalAddresses n'a aucun effet."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,24 @@
     "text": "Nombre maximal de clients enregistrés depuis des documents"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "Le nombre de clients issus de Client ID Metadata Document que ce domaine conserve. Un de plus est refusé jusqu’à ce que la tâche de nettoyage supprime ceux dont le document n’a pas été récupéré pendant 90 jours, ou qu’un administrateur le fasse."
+    "en": "f6d391f714c99167",
+    "text": "Nombre de clients issus de Client ID Metadata Documents que ce realm conserve. Un de plus est refusé jusqu'à ce que la tâche de nettoyage retire ceux dont le document n'a pas été récupéré depuis 90 jours, ou qu'un administrateur le fasse. Les clients acceptés uniquement grâce à oauth2.clientIdMetadataAnyPublisher peuvent en occuper les trois quarts, et sont retirés après 30 jours."
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "Documents de clients non listés récupérés par minute"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "Combien de Client ID Metadata Documents de clients acceptés uniquement grâce à oauth2.clientIdMetadataAnyPublisher ce realm récupère en une minute, tous les hôtes et tous les appelants comptés ensemble, en plus des limites pour un hôte et pour un appelant. Un de plus est refusé, et le client est invité à réessayer. Les documents qu'un administrateur a listés ne sont pas comptés."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Récupérer les Client ID Metadata Document depuis des adresses internes"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "Indique si un document, sa jwks_uri ou son logo peut être récupéré depuis une adresse de bouclage, privée, de lien local ou réservée. Désactivé par défaut. Le projet ne l’autorise que pour le développement et les tests. Activé, security.outboundAllowedHosts décide toujours."
+    "en": "72a97b244704db13",
+    "text": "Indique si un document, son jwks_uri ou son logo peut être récupéré à une adresse de bouclage, privée, de lien local ou réservée. Désactivé par défaut. Le projet de norme ne le permet que pour le développement et les tests. Activé, security.outboundAllowedHosts décide toujours. Il n'a aucun effet tant que oauth2.clientIdMetadataAnyPublisher est activé."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

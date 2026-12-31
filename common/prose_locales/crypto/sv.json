@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "Kryptering av uppdateringstoken (till den här sfärens egna nycklar)"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "Den åtkomsttoken som en klient visar upp för en MCP-server, och ID Token, uppdateringstoken och identitetsförsäkran (ID-JAG) bredvid den: de som OAuth 2.0 / OIDC har ovan, med samma nycklar och samma inställningar."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "En klientförsäkran med nyckeln i klientens metadatadokument eller registrering, ett DPoP-bevis och en identitetsförsäkran som löses in hos en Resource Authorization Server."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "Uppdateringstoken, som OAuth 2.0 / OIDC gör."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "Uppdateringstoken."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`, SHA-256 över verifieraren."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "Den signerar, läser och bär inget MCP-meddelande. En MCP-server verifierar själv åtkomsttoken, med denna realms JWK Set."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "Klientförsäkran"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "DPoP-bevis"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "Den SAML 2.0-`<AuthnRequest>` som den skickar till en främmande identitetsleverantör, omsluten, RSA-SHA256 över exklusiv c14n — samma signerare som varje annat dokument här går igenom — och den `<LogoutRequest>` som meddelar en partner om en utloggning här, omsluten eller som Redirect-bindningens fristående frågesignatur."

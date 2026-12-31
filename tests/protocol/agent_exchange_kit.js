@@ -49,15 +49,16 @@ const SCOPE = 'agw.read';
  *   defined elsewhere
  * @param resource - the audience to use instead of the tool's own address,
  *   which stays the base of its permissions
+ * @param at - the base of its permissions, for a tool that has an address
  * @returns the world: its people, its secrets and the ways to a token
  */
-async function world(base, more, resource) {
+async function world(base, more, resource, at) {
   log.debug('Entering world(). ' + base);
   const stamp = kit.stamp();
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
-  const api = 'https://' + tool + '.example.com/';
+  const api = at || 'https://' + tool + '.example.com/';
   const audience = resource || api;
   const permissions = [SCOPE].concat(more || []).filter(function (one) {
     return one.indexOf(':') < 0;

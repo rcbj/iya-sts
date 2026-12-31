@@ -243,6 +243,9 @@ function theProtocolListIsHonest(doc, page) {
   log.debug("Entering theProtocolListIsHonest().");
   log.info("=== The protocol list ===");
   const expected = ["OAuth2 / OIDC",
+                    // MCP (#3716): this service's role in it is the
+                    // authorization server's, so it is carded beside it.
+                    "Model Context Protocol (MCP) authorization",
                     // NOT A PROTOCOL, and it has a card because this page
                     // refuses to report an endpoint group no card claims —
                     // paying that here is cheaper than making the rule

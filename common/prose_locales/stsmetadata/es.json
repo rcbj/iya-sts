@@ -372,12 +372,12 @@
     "text": "full: registra un cliente, devuelve sus credenciales y un token de acceso de registro; una software statement (sección 2.3) se verifica contra la clave de este dominio o la de un editor declarado, sus claims tienen prioridad y se devuelve sin modificar, se devuelven los dos errores de declaración de la sección 3.2.2, y la consola y /admin-api emiten declaraciones como este dominio. El ámbito registrado (sección 2) es la lista que se le puede emitir al cliente (oauthAllowedScope) y se devuelve; un registro no puede declarar los ámbitos protegidos propios de este servicio. Los valores predeterminados de la sección 2 se aplican, almacenan y devuelven (client_secret_basic, authorization_code, code), grant_types y response_types se comprueban entre sí y se APLICAN en los endpoints de token y de autorización, se rechazan jwks y jwks_uri juntos, y un jwks_uri se obtiene según la política saliente y se almacena en caché (#120). No se emite un token de acceso inicial (sección 3); una software statement de confianza es la respuesta de este servicio a un endpoint cerrado."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial: CONSUMIDO, no publicado. /admin/applications/new lee el documento de metadatos de un recurso protegido — pegado, cargado u obtenido de una URL — comprueba cada miembro de la sección 2 y la coincidencia de recurso de la sección 3.3, y crea una aplicación a partir de él. Este servicio no publica metadatos de recurso protegido propios, no lee un parámetro resource_metadata de WWW-Authenticate (sección 5), y no verifica signed_metadata."
+    "en": "e832dab8e214eb64",
+    "text": "partial: CONSUMIDO, y publicado para las API propias de este servicio y para un recurso que un administrador configuró en un Resource Authorization Server. /admin/applications/new lee el documento de metadatos de un recurso protegido — pegado, subido u obtenido de una URL —, comprueba cada miembro de la sección 2 y la coincidencia del recurso de la sección 3.3, y crea una aplicación a partir de él. Este servicio no publica un documento para cada audiencia. Los suyos son los de las API de administración, cuenta, informes, AuthZEN, PEP remoto y protección UMA, cuyos desafíos Bearer y DPoP llevan resource_metadata (sección 5.1). Un Resource Authorization Server publica uno en /.well-known/oauth-protected-resource, para un recurso con el que se configuró, y nombra esos recursos en protected_resources. Como cliente no lee un parámetro resource_metadata de WWW-Authenticate y no verifica signed_metadata."
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full para el servidor de autorización, y desactivado de forma predeterminada en cada dominio (oauth2.clientIdMetadataDocuments). Un cliente cuyo client_id es una URL https de la lista del administrador se lee del documento situado allí: en los puntos de conexión de autorización, autorización enviada, token, dispositivo y autenticación por canal secundario. Las partes opcionales tienen ajustes propios. Más estricto que el borrador: la URL debe estar escrita en su forma normal y la dirección debe ser pública, salvo que oauth2.clientIdMetadataInternalAddresses esté activado. Como cliente, una relación de federación con un perfil FAPI publica su propio documento."
+    "en": "1bd205d0cd778d50",
+    "text": "full para el servidor de autorización, y desactivado de forma predeterminada en cada realm (oauth2.clientIdMetadataDocuments). Un cliente cuyo client_id es una URL https de la lista del administrador se lee del documento que hay allí: en los puntos de conexión de autorización, autorización enviada, token, dispositivo y autenticación por canal posterior. Con oauth2.clientIdMetadataAnyPublisher activado, también se lee un cliente que nadie incluyó en la lista, solo para el flujo de código de autorización, y se pregunta a una persona cada vez. Las partes opcionales tienen sus propios ajustes. Más estricto que el borrador: una URL debe estar escrita en su forma normal, y la dirección debe ser pública salvo que oauth2.clientIdMetadataInternalAddresses esté activado. Como cliente, una relación de federación con un perfil FAPI publica su propio documento."
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial: emitida para un agente sobre sí mismo, mediante intercambio de tokens con requested_token_type wag, para un servidor de autorización que figura en la aplicación de su cliente y por cinco minutos como máximo. La concesión de una plataforma de agentes registrada (typ oauth-wag+jwt) se canjea como aserción RFC 7523 en el endpoint de token, válida una sola vez, para un recurso, y vinculada a una clave DPoP o de certificado salvo que su registro no la necesite. Sin token de actualización, y el token no sobrevive a la concesión. No se admiten aud_tenant ni el endpoint de token como aud. Sin plataforma registrada, no se acepta ninguna concesión."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal: este servicio no habla MCP por sí mismo; lo hace una pasarela o una herramienta. Es el servidor de autorización y los metadatos de recurso protegido en los que se apoya la autorización de MCP (RFC 8414, RFC 9728, RFC 8707), y los esquemas de solicitud y respuesta de una operación de agente son JSON Schema, como lo son inputSchema y outputSchema de MCP."
+    "en": "3b95a58b96d87fdc",
+    "text": "full para el servidor de autorización, la única función de este servicio: no habla MCP; lo hace un cliente, un servidor o una pasarela. OAuth 2.1 con PKCE, descubrimiento de metadatos (RFC 8414 y OpenID Connect), el parámetro iss (RFC 9207), indicadores de recurso (RFC 8707), metadatos de recurso protegido (RFC 9728) para los recursos que aloja o con los que está configurado, y las tres formas de conocer a un cliente: registrado por un administrador, por su Client ID Metadata Document y por Dynamic Client Registration. La segunda está desactivada de forma predeterminada, igual que aceptar uno de un editor que nadie incluyó en la lista (oauth2.clientIdMetadataAnyPublisher). La tercera está cerrada en modo producto salvo que oauth2.openRegistration esté activado. El modo de desarrollo exige PKCE y URI de redirección exactas solo donde oauth2.oauth21 u oauth2.rfc9700 está activado; el modo producto siempre."
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full para sus dos funciones de servidor: el proveedor de identidad de la empresa, que emite un Identity Assertion JWT Authorization Grant (ID-JAG) mediante intercambio de tokens, y el servidor de autorización que canjea uno, que aquí es un Resource Authorization Server configurado por un administrador."
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full para el servidor de autorización: la concesión client_credentials con una aserción private_key_jwt o un secreto de cliente, para un cliente que un administrador registró o incluyó en la lista. Un cliente aceptado de cualquier editor no puede usarla."
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "La sección 3 de RFC 9728 inserta /.well-known/oauth-protected-resource antes de la ruta del recurso, incluido un prefijo de realm. El miembro resource devuelto es ese identificador. Se sirve para las API propias de este servicio (/admin-api, /account-api, /report-api, /access/v1, /xacml/pep y /uma, cada una mientras acepte un token) y para un recurso que un administrador configuró en un Resource Authorization Server, en el realm que nombra la ruta. Una cadena de consulta no elige el documento. Si no existe, la ruta responde 404."
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "Un servidor de autorización y OpenID Provider: las cinco concesiones, PKCE, DPoP, introspección, revocación, registro dinámico, UserInfo y cierre de sesión iniciado por el RP, con tantos servidores de autorización con nombre como se hayan pedido. El modo RFC 9700 activa los rechazos de la BCP, y el modo OAuth 2.1 (draft-ietf-oauth-v2-1-16) activa esos y añade los suyos."
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "EL PROVEEDOR DE IDENTIDAD Y SERVIDOR DE AUTORIZACIÓN PARA MCP. Inicia la sesión de la persona, pide su consentimiento y emite el token de acceso que un cliente MCP presenta a un servidor MCP, dirigido solo a ese servidor. También es el proveedor de identidad de la empresa en la extensión Enterprise-Managed Authorization. No es cliente ni servidor MCP: los mensajes MCP pasan entre esos dos, o por una pasarela, y nunca por aquí."
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",

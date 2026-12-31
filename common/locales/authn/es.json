@@ -249,6 +249,7 @@
   "client.host": "Esta aplicación está en {host}.",
   "client.unchecked": "Su nombre y sus enlaces proceden de esa dirección y nadie los ha comprobado aquí. Continúe solo si esperaba esta dirección.",
   "client.development": "Esta aplicación todavía está en desarrollo. Continúe solo si sabe quién la está desarrollando.",
+  "client.loopback": "Recibe la respuesta en este dispositivo, así que cualquier programa que se ejecute aquí podría ser el que la solicita. Continúe solo si acaba de iniciarlo usted.",
   "login.chooseRoles": "Elegir roles para este inicio de sesión",
   "login.chooseRolesShort": "Elegir roles",
   "login.chooseRolesNote": "Después de iniciar sesión, elija los roles que usará con esta aplicación.",

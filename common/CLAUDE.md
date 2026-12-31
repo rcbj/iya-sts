@@ -1589,6 +1589,13 @@ answered four questions about it:
 
 `cors.js`'s header is the argument; what a maintainer needs beside it:
 
+**WHERE A REALM TAKES CLIENTS THAT DESCRIBE THEMSELVES, ANY ORIGIN MAY READ
+WHAT IS PUBLIC** (#3716): the metadata documents and the key sets, and a
+preflight to the endpoints a client calls. Such a client is not known until it
+has asked, so there is no list to look in. The answer to its request is still
+judged: by its own origins, which are its `client_id`'s and its redirect
+URIs'. Credentials are allowed to nobody, as everywhere.
+
 **THE DECISION IS TWO MIDDLEWARES BECAUSE A `client_id` IS IN THE BODY.**
 `preflight()` answers every OPTIONS where the `cors` middleware always sat, and
 `response()` is below the body parsers in `app.js`, which is the first point a

@@ -60,6 +60,11 @@ config.registerLogger(log);
  * What `classify()` answers for a path every listener answers.
  */
 const EVERYWHERE = '*everywhere*';
+// The APIs `oauth-oidc/own_resource_metadata.ts` publishes a document for,
+// under the realm the path names; a test holds the two equal.
+const OWN_METADATA = new RegExp('^/\\.well-known/oauth-protected-resource' +
+  '(?:/realm/[^/]+)?(/admin-api|/account-api|/report-api|/access/v1|' +
+  '/xacml/pep|/uma)$');
 
 // THE CATALOGUE. `prefixes` match the path itself or anything under it on a
 // segment boundary (`/oauth2` matches `/oauth2` and `/oauth2/token`, never
@@ -295,6 +300,12 @@ function classify(path) {
     return EXACT[p];
   }
   const found = underPrefix(p);
+  // THE METADATA OF ONE OF THIS SERVICE'S OWN APIS (RFC 9728, #3716) names
+  // the API's own URL, so it is served where the API is and nowhere else.
+  const own = found === 'oauth-oidc' ? OWN_METADATA.exec(p) : null;
+  if (own && underPrefix(own[1])) {
+    return underPrefix(own[1]);
+  }
   if (found) {
     return found;
   }

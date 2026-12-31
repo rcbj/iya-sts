@@ -31,6 +31,8 @@
   "client.host": "此应用程序位于 {host}。",
   "client.unchecked": "其名称和链接来自该地址，此处无人核实过。仅当这是您预期的地址时才继续。",
   "client.development": "此应用程序仍在开发中。仅当您知道开发者是谁时才继续。",
+  "client.loopback": "它在此设备上接收应答，因此在这里运行的任何程序都可能是请求者。仅当您刚刚亲自启动它时才继续。",
+  "redirect": "如果允许，您和此访问权限将被发送到 <strong>{host}</strong>。",
   "resources": "将用于：",
   "duration": "此授权在您从账户中撤销之前一直有效。",
   "lifetime": "每次最多可保留访问权限 {hours} 小时。"

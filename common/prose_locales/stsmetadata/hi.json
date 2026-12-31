@@ -372,12 +372,12 @@
     "text": "full: क्लाइंट पंजीकृत करता है, उसके क्रेडेंशियल और एक पंजीकरण एक्सेस टोकन लौटाता है; software statement (अनुभाग 2.3) इस विश्वास क्षेत्र की कुंजी या घोषित प्रकाशक की कुंजी के विरुद्ध सत्यापित होता है, उसके क्लेम को अग्रता मिलती है और वह अपरिवर्तित लौटाया जाता है, अनुभाग 3.2.2 की दोनों statement त्रुटियाँ लौटाई जाती हैं, तथा कंसोल और /admin-api इस विश्वास क्षेत्र के रूप में statement जारी करते हैं। पंजीकृत स्कोप (अनुभाग 2) वह सूची है जो क्लाइंट को जारी की जा सकती है (oauthAllowedScope) और लौटाई जाती है; पंजीकरण इस सेवा के अपने संरक्षित स्कोप घोषित नहीं कर सकता। अनुभाग 2 के डिफ़ॉल्ट लागू, संग्रहीत और लौटाए जाते हैं (client_secret_basic, authorization_code, code), grant_types और response_types एक-दूसरे के विरुद्ध जाँचे जाते हैं और टोकन तथा प्राधिकरण एंडपॉइंट पर लागू होते हैं, jwks और jwks_uri एक साथ अस्वीकृत होते हैं, तथा jwks_uri आउटबाउंड नीति के अंतर्गत प्राप्त कर कैश किया जाता है (#120)। प्रारंभिक एक्सेस टोकन (अनुभाग 3) जारी नहीं होता; विश्वसनीय software statement बंद एंडपॉइंट के प्रति इस सेवा का उत्तर है।"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial: उपभोग किया जाता है, प्रकाशित नहीं। /admin/applications/new किसी संरक्षित संसाधन का मेटाडेटा दस्तावेज़ पढ़ता है — चिपकाया गया, अपलोड किया गया या URL से प्राप्त — हर अनुभाग 2 सदस्य और अनुभाग 3.3 का resource मिलान जाँचता है, और उससे एक अनुप्रयोग बनाता है। यह सेवा अपना कोई संरक्षित-संसाधन मेटाडेटा प्रकाशित नहीं करती, WWW-Authenticate का resource_metadata पैरामीटर नहीं पढ़ती (अनुभाग 5), और signed_metadata सत्यापित नहीं करती।"
+    "en": "e832dab8e214eb64",
+    "text": "partial: उपयोग किया जाता है, और इस सेवा के अपने API तथा किसी व्यवस्थापक द्वारा Resource Authorization Server पर कॉन्फ़िगर किए गए संसाधन के लिए प्रकाशित किया जाता है। /admin/applications/new किसी संरक्षित संसाधन का मेटाडेटा दस्तावेज़ पढ़ता है — चिपकाया, अपलोड किया या URL से लाया गया — अनुभाग 2 के हर सदस्य और अनुभाग 3.3 के संसाधन मिलान की जाँच करता है, और उससे एक एप्लिकेशन बनाता है। यह सेवा हर audience के लिए दस्तावेज़ प्रकाशित नहीं करती। इसके अपने हैं management, account, reporting, AuthZEN, remote PEP और UMA protection API, जिनके Bearer और DPoP challenge में resource_metadata होता है (अनुभाग 5.1)। Resource Authorization Server उस संसाधन के लिए, जिसके साथ उसे कॉन्फ़िगर किया गया, /.well-known/oauth-protected-resource पर एक प्रकाशित करता है और उन संसाधनों के नाम protected_resources में देता है। क्लाइंट के रूप में यह WWW-Authenticate का resource_metadata पैरामीटर नहीं पढ़ता और signed_metadata सत्यापित नहीं करता।"
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full प्राधिकरण सर्वर के लिए, और हर क्षेत्र में डिफ़ॉल्ट रूप से बंद (oauth2.clientIdMetadataDocuments)। जिस क्लाइंट का client_id व्यवस्थापक की सूची का https URL है, उसे वहाँ के दस्तावेज़ से पढ़ा जाता है: प्राधिकरण, पुश्ड प्राधिकरण, टोकन, डिवाइस और बैकचैनल प्रमाणीकरण एंडपॉइंट पर। वैकल्पिक भागों की अपनी सेटिंग हैं। मसौदे से सख्त: URL अपने सामान्य रूप में लिखा होना चाहिए, और oauth2.clientIdMetadataInternalAddresses चालू न होने पर पता सार्वजनिक होना चाहिए। क्लाइंट के रूप में, FAPI प्रोफ़ाइल वाला फ़ेडरेशन संबंध अपना दस्तावेज़ प्रकाशित करता है।"
+    "en": "1bd205d0cd778d50",
+    "text": "full, authorization server के लिए, और हर realm में डिफ़ॉल्ट रूप से बंद (oauth2.clientIdMetadataDocuments)। जिस क्लाइंट का client_id व्यवस्थापक की सूची का https URL है, उसे वहाँ के दस्तावेज़ से पढ़ा जाता है: authorization, pushed authorization, token, device और backchannel authentication endpoint पर। oauth2.clientIdMetadataAnyPublisher चालू होने पर ऐसा क्लाइंट भी पढ़ा जाता है जिसे किसी ने सूचीबद्ध नहीं किया, केवल authorization code फ़्लो के लिए, और व्यक्ति से हर बार पूछा जाता है। वैकल्पिक भागों की अपनी सेटिंग हैं। ड्राफ़्ट से अधिक सख़्त: URL अपने सामान्य रूप में लिखा होना चाहिए, और पता सार्वजनिक होना चाहिए जब तक oauth2.clientIdMetadataInternalAddresses चालू न हो। क्लाइंट के रूप में, FAPI प्रोफ़ाइल वाला federation संबंध अपना दस्तावेज़ प्रकाशित करता है।"
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial: किसी एजेंट को स्वयं उसके बारे में requested_token_type wag वाले टोकन विनिमय से जारी होता है, ऐसे प्राधिकरण सर्वर के लिए जिसे उसके क्लाइंट का एप्लिकेशन सूचीबद्ध करता है, और अधिकतम पाँच मिनट के लिए। किसी पंजीकृत एजेंट प्लेटफ़ॉर्म का grant (typ oauth-wag+jwt) टोकन एंडपॉइंट पर RFC 7523 अभिकथन के रूप में भुनाया जाता है, एक बार मान्य, एक संसाधन के लिए, और किसी DPoP या प्रमाणपत्र कुंजी से बंधा, जब तक उसके पंजीकरण को कुंजी की आवश्यकता न हो। कोई refresh token नहीं, और टोकन grant से अधिक समय तक नहीं टिकता। aud_tenant और aud के रूप में टोकन एंडपॉइंट समर्थित नहीं हैं। कोई प्लेटफ़ॉर्म पंजीकृत नहीं, तो कोई grant स्वीकार नहीं।"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal: यह सेवा स्वयं कोई MCP नहीं बोलती; कोई गेटवे या टूल बोलता है। यह वह प्राधिकरण सर्वर और संरक्षित संसाधन मेटाडेटा है जिन पर MCP का प्राधिकरण निर्भर करता है (RFC 8414, RFC 9728, RFC 8707), और किसी एजेंट संक्रिया के अनुरोध और प्रतिक्रिया स्कीमा JSON Schema हैं, जैसे MCP के inputSchema और outputSchema हैं।"
+    "en": "3b95a58b96d87fdc",
+    "text": "full, authorization server के लिए, जो इस सेवा की एकमात्र भूमिका है: यह स्वयं MCP नहीं बोलती; क्लाइंट, सर्वर या गेटवे बोलता है। PKCE के साथ OAuth 2.1, मेटाडेटा खोज (RFC 8414 और OpenID Connect), iss पैरामीटर (RFC 9207), resource indicators (RFC 8707), उन संसाधनों के लिए protected resource metadata (RFC 9728) जिन्हें यह होस्ट करती है या जिनके साथ कॉन्फ़िगर है, और क्लाइंट को जानने के तीनों तरीके: व्यवस्थापक द्वारा पंजीकृत, उसके Client ID Metadata Document से, और Dynamic Client Registration से। दूसरा डिफ़ॉल्ट रूप से बंद है, और ऐसे प्रकाशक से स्वीकार करना भी जिसे किसी ने सूचीबद्ध नहीं किया (oauth2.clientIdMetadataAnyPublisher)। तीसरा product मोड में बंद है जब तक oauth2.openRegistration चालू न हो। विकास मोड PKCE और सटीक redirect URI केवल वहीं माँगता है जहाँ oauth2.oauth21 या oauth2.rfc9700 चालू है; product हमेशा माँगता है।"
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full, सर्वर की दोनों भूमिकाओं के लिए: उद्यम का पहचान प्रदाता, जो token exchange से Identity Assertion JWT Authorization Grant (ID-JAG) जारी करता है, और वह authorization server जो उसे भुनाता है, जो यहाँ किसी व्यवस्थापक द्वारा कॉन्फ़िगर किया गया Resource Authorization Server है।"
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full, authorization server के लिए: private_key_jwt assertion या client secret के साथ client_credentials grant, ऐसे क्लाइंट के लिए जिसे व्यवस्थापक ने पंजीकृत या सूचीबद्ध किया है। किसी भी प्रकाशक से स्वीकार किया गया क्लाइंट इसका उपयोग नहीं कर सकता।"
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "RFC 9728 अनुभाग 3 संसाधन के पथ से पहले, realm उपसर्ग सहित, /.well-known/oauth-protected-resource जोड़ता है। लौटाया गया resource सदस्य वही पहचानकर्ता है। इस सेवा के अपने API (/admin-api, /account-api, /report-api, /access/v1, /xacml/pep और /uma, हर एक जब तक वह token लेता है) और किसी व्यवस्थापक द्वारा Resource Authorization Server पर कॉन्फ़िगर किए गए संसाधन के लिए, पथ में बताए गए realm में दिया जाता है। क्वेरी दस्तावेज़ नहीं चुनती। न होने पर पथ 404 देता है।"
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "एक प्राधिकरण सर्वर और OpenID Provider: सभी पाँच grant, PKCE, DPoP, introspection, revocation, गतिशील पंजीकरण, UserInfo और RP-प्रारंभित logout, जितने नामित प्राधिकरण सर्वर माँगे गए हों उतने के साथ. RFC 9700 मोड BCP के अस्वीकरण चालू करता है, और OAuth 2.1 मोड (draft-ietf-oauth-v2-1-16) उन्हें चालू करता है तथा अपने भी जोड़ता है."
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "MCP के लिए पहचान प्रदाता और AUTHORIZATION SERVER। यह व्यक्ति को साइन इन कराता है, उसकी सहमति माँगता है, और वह access token जारी करता है जिसे MCP क्लाइंट किसी MCP सर्वर को दिखाता है, केवल उसी सर्वर के लिए। यह Enterprise-Managed Authorization एक्सटेंशन में उद्यम का पहचान प्रदाता भी है। यह MCP क्लाइंट या सर्वर नहीं है: MCP संदेश उन दोनों के बीच, या किसी गेटवे से होकर जाते हैं, और यहाँ से कभी नहीं।"
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",
