@@ -112,6 +112,7 @@ import saml2 = require('../saml/saml2');
 import saml11 = require('../saml/saml11');
 // What the assertion builders throw when a token cannot be signed (#1865).
 import SigningFailure = require('../saml/signing_failure');
+import AssertionSubject = require('../saml/assertion_subject');
 import stats = require('../common/admin_stats');
 // The application registry (ou=applications in the embedded directory). A
 // library that registers no route, so it cannot move anything in the require
@@ -615,12 +616,13 @@ class WsTrust {
   // ---------------------------------------------------------------------------
   private buildJwt(subject, audience, lifetimeMin, delegates?, requester?,
                    application?, jwtIssuer?, amr?: string[],
-                   confirmation?: AgentConfirmation | null) {
+                   confirmation?: AgentConfirmation | null,
+                   unverified?: boolean) {
     const { log, logArtifact, signJwtAs } = this.deps;
     log.debug("Entering WsTrust.buildJwt().");
     const draft = this.jwtDraft(subject, audience, lifetimeMin, delegates,
                                 requester, application, jwtIssuer, amr,
-                                confirmation);
+                                confirmation, unverified);
     // `wstrust.jwtCertificateHeader` decides the `x5c` / `x5u`.
     const signed = signJwtAs(draft.payload, draft.alg, null,
                              { certificateHeader: 'wstrust-jwt',
@@ -636,12 +638,13 @@ class WsTrust {
   private async buildJwtAsync(subject, audience, lifetimeMin, delegates?,
                               requester?, application?, jwtIssuer?,
                               amr?: string[],
-                              confirmation?: AgentConfirmation | null) {
+                              confirmation?: AgentConfirmation | null,
+                              unverified?: boolean) {
     const { log, logArtifact } = this.deps;
     log.debug("Entering WsTrust.buildJwtAsync().");
     const draft = this.jwtDraft(subject, audience, lifetimeMin, delegates,
                                 requester, application, jwtIssuer, amr,
-                                confirmation);
+                                confirmation, unverified);
     const signed = await helpers.signJwtAsOffLoop(draft.payload, draft.alg,
       null, { certificateHeader: 'wstrust-jwt', header: draft.header });
     logArtifact('WS-Trust JWT', 'after signing', signed);
@@ -654,7 +657,8 @@ class WsTrust {
   // algorithm and the header, logged before signing.
   private jwtDraft(subject, audience, lifetimeMin, delegates?, requester?,
                    application?, jwtIssuer?, amr?: string[],
-                   confirmation?: AgentConfirmation | null) {
+                   confirmation?: AgentConfirmation | null,
+                   unverified?: boolean) {
     const {
       config, log, logArtifact, randomId, subjectForName, delegationPolicy
     } = this.deps;
@@ -694,6 +698,12 @@ class WsTrust {
     };
     // An empty-string audience is not an audience — only set it when present.
     if (audience) claims.aud = audience;
+    // NO VERIFIED TOKEN OR CREDENTIAL NAMES THE SUBJECT, which development
+    // allows: said as the token endpoint says it, so that no exchange of this
+    // token brings an ID Token (`OAuth2Server.aboutPerson()`).
+    if (unverified) {
+      claims.sts_unverified_subject = true;
+    }
     const clientId = this.clientIdOf(requester);
     if (clientId) {
       claims.client_id = clientId;
@@ -1301,12 +1311,15 @@ class WsTrust {
    * authentication, for a JWT about the requester; none when absent
    * @param confirmation - #3028: the agent projection's intersection,
    * for a JWT; absent when today's token is kept
+   * @param unverified - true where no verified token or credential names the
+   * subject, which the token then says
    * @returns the token's XML, its reference, its token type and its id
    */
   buildToken(tokenType, subject, audience, lifetimeMin,
                       authnContextClassRef, delegates?, requester?,
                       application?, jwtIssuer?, amr?: string[],
-                      confirmation?: AgentConfirmation | null) {
+                      confirmation?: AgentConfirmation | null,
+                      unverified?: boolean) {
     const { buildSamlAssertion, log } = this.deps;
     log.debug("Entering WsTrust.buildToken(). tokenType=" + tokenType + ", " +
         "subject=" +
@@ -1315,7 +1328,7 @@ class WsTrust {
       const forApp = application || this.appliesToApplication(audience);
       const built = this.buildJwt(subject, audience, lifetimeMin,
                                   delegates, requester, forApp, jwtIssuer,
-                                  amr, confirmation);
+                                  amr, confirmation, unverified);
       log.debug("Leaving WsTrust.buildToken(). Issued a JWT.");
       return this.jwtTokenFrom(built);
     }
@@ -1324,7 +1337,7 @@ class WsTrust {
         jwtIssuer, confirmation);
       const built11 = this.buildSaml11Token(subject, audience, lifetimeMin,
                                             authnContextClassRef, application,
-                                            parties, jwtIssuer);
+                                            parties, jwtIssuer, unverified);
       log.debug("Leaving WsTrust.buildToken(). Issued a SAML 1.1 assertion.");
       return built11;
     }
@@ -1333,7 +1346,7 @@ class WsTrust {
       jwtIssuer, confirmation);
     const assertion = buildSamlAssertion(subject, audience, lifetimeMin,
       this.saml2TokenOptions(audience, authnContextClassRef, parties,
-                             application, jwtIssuer));
+                             application, jwtIssuer, unverified));
     log.debug("Leaving WsTrust.buildToken(). Issued a SAML 2.0 assertion.");
     return this.saml2TokenFrom(assertion);
   }
@@ -1356,19 +1369,22 @@ class WsTrust {
    * @param jwtIssuer - as `buildToken()`'s
    * @param amr - as `buildToken()`'s
    * @param confirmation - as `buildToken()`'s
+   * @param unverified - as `buildToken()`'s
    * @returns a promise of what `buildToken()` answers
    */
   async buildTokenAsync(tokenType, subject, audience, lifetimeMin,
                         authnContextClassRef, delegates?, requester?,
                         application?, jwtIssuer?, amr?: string[],
-                        confirmation?: AgentConfirmation | null) {
+                        confirmation?: AgentConfirmation | null,
+                        unverified?: boolean) {
     const { buildSamlAssertionAsync, log } = this.deps;
     log.debug("Entering WsTrust.buildTokenAsync(). tokenType=" + tokenType);
     if (tokenType === JWT_TOKEN_TYPE) {
       const forApp = application || this.appliesToApplication(audience);
       const built = await this.buildJwtAsync(subject, audience, lifetimeMin,
                                              delegates, requester, forApp,
-                                             jwtIssuer, amr, confirmation);
+                                             jwtIssuer, amr, confirmation,
+                                             unverified);
       log.debug("Leaving WsTrust.buildTokenAsync(). Issued a JWT.");
       return this.jwtTokenFrom(built);
     }
@@ -1378,7 +1394,7 @@ class WsTrust {
       const assertion11 = await this.deps.buildSaml11AssertionAsync(
         this.saml11TokenOptions(subject, audience, lifetimeMin,
                                 authnContextClassRef, application, parties,
-                                jwtIssuer));
+                                jwtIssuer, unverified));
       log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 1.1 " +
                 "assertion.");
       return this.saml11TokenFrom(assertion11);
@@ -1387,7 +1403,8 @@ class WsTrust {
       jwtIssuer, confirmation);
     const assertion = await buildSamlAssertionAsync(subject, audience,
       lifetimeMin, this.saml2TokenOptions(audience, authnContextClassRef,
-                                          parties, application, jwtIssuer));
+                                          parties, application, jwtIssuer,
+                                          unverified));
     log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 2.0 " +
               "assertion.");
     return this.saml2TokenFrom(assertion);
@@ -1546,7 +1563,7 @@ class WsTrust {
 
   // What the SAML 2.0 builder is asked for a WS-Trust token.
   private saml2TokenOptions(audience, authnContextClassRef, delegates,
-                            application, jwtIssuer) {
+                            application, jwtIssuer, unverified?: boolean) {
     const { authnContext, log } = this.deps;
     log.debug("Entering WsTrust.saml2TokenOptions().");
     // #186: an ActAs token NAMES the parties that acted — the SAML V2.0
@@ -1564,6 +1581,7 @@ class WsTrust {
                                    authnContext.AC_UNSPECIFIED,
              delegates: delegates || [],
              application: samlApp,
+             unverifiedSubject: !!unverified,
              issuer: String(jwtIssuer || this.oauthIssuer('')) };
   }
 
@@ -1614,12 +1632,12 @@ class WsTrust {
   // ---------------------------------------------------------------------------
   private buildSaml11Token(subject, audience, lifetimeMin,
                            authnContextClassRef, application, delegates?,
-                           issuer?) {
+                           issuer?, unverified?: boolean) {
     const { buildSaml11Assertion, log } = this.deps;
     log.debug("Entering WsTrust.buildSaml11Token().");
     const assertion = buildSaml11Assertion(this.saml11TokenOptions(subject,
       audience, lifetimeMin, authnContextClassRef, application, delegates,
-      issuer));
+      issuer, unverified));
     log.debug("Leaving WsTrust.buildSaml11Token().");
     return this.saml11TokenFrom(assertion);
   }
@@ -1627,7 +1645,7 @@ class WsTrust {
   // What the SAML 1.1 builder is asked for a WS-Trust token.
   private saml11TokenOptions(subject, audience, lifetimeMin,
                              authnContextClassRef, application, delegates?,
-                             issuer?) {
+                             issuer?, unverified?: boolean) {
     const { authnContext, log } = this.deps;
     log.debug("Entering WsTrust.saml11TokenOptions().");
     const samlApp = application || this.appliesToApplication(audience);
@@ -1646,12 +1664,14 @@ class WsTrust {
     return {
       subject: subject, audience: audience, lifetimeMin: lifetimeMin,
       authnMethod: method, application: samlApp,
-      attributes: (delegates || []).length
+      attributes: ((delegates || []).length
         ? [{ name: DELEGATES_ATTRIBUTE, namespace: DELEGATES_NAMESPACE,
              values: delegates.map(function (one) {
                return String(one.nameId);
              }) }]
-        : [],
+        : []).concat(unverified
+        ? [{ name: AssertionSubject.UNVERIFIED, values: ['true'],
+             namespace: AssertionSubject.UNVERIFIED_NAMESPACE }] : []),
       // #523: the same Issuer a SAML 2.0 WS-Trust assertion carries, the
       // realm's one name.
       issuer: String(issuer || this.oauthIssuer('')) };
@@ -2262,6 +2282,7 @@ class WsTrust {
         return { ok: true, subject: checked.subject, kind: 'assertion',
                  isClient: !!this.applicationNamedBy(checked.subject),
                  tokenId: this.assertionIdOf(assertion),
+                 unverified: AssertionSubject.unverified(assertion),
                  method: 'a SAML assertion as the credential',
                  note: 'The assertion\'s signature was verified against this ' +
                        'STS\'s own certificate and its Conditions were ' +
@@ -2277,6 +2298,8 @@ class WsTrust {
       return { ok: true, subject: named, kind: 'assertion',
                isClient: !!this.applicationNamedBy(named),
                tokenId: this.assertionIdOf(assertion),
+               unverified: !checked.ok || checked.subject !== named ||
+                 AssertionSubject.unverified(assertion),
                method: 'a SAML assertion as the credential',
                note: 'The assertion\'s signature and Conditions are not ' +
                      'checked in development mode; the NameID is read and ' +
@@ -2334,7 +2357,7 @@ class WsTrust {
       log.debug("Leaving WsTrust.messageCredential(). A JWT for " +
                 read.subject + ".");
       return { ok: true, subject: read.subject || 'jwt-subject',
-               isClient: !!read.isClient,
+               isClient: !!read.isClient, unverified: !!read.unverified,
                // #747: the actor's issuer, for a may_act naming one.
                issuer: String((read.claims && read.claims.iss) || ''),
                kind: 'assertion', method: 'a JWT as the credential',
@@ -3824,6 +3847,14 @@ class WsTrust {
                    'which is sent only over TLS; this request arrived ' +
                    'without it.');
     }
+    // A ticket has nowhere to say that its subject was not verified, and
+    // this service accepts one for its own SPN as that person's sign-in.
+    if (c.unverified) {
+      log.debug("Leaving WsTrust.issueKerberos(). Not a verified subject.");
+      return fault('STS-WSTRUST-0095', 'InvalidRequest', 'A Kerberos token ' +
+                   'is issued only about somebody a verified token or ' +
+                   'credential names.');
+    }
     // appliesToApplication() answers the identifier; the entry is read for
     // its SPN and its krb5TrustedForDelegation.
     const appliedTo = c.audience ? this.appliesToApplication(c.audience) : '';
@@ -4058,6 +4089,7 @@ class WsTrust {
       // the requester's own word, and it reached the delegation policy as
       // the application the assertion was issued for.
       return { subject: checked.subject, element: element,
+               unverified: AssertionSubject.unverified(inner),
                both: !!(oboEl && actAsEl),
                tokenId: String(inner.getAttribute('ID') ||
                                inner.getAttribute('AssertionID') || '').trim(),
@@ -4089,6 +4121,9 @@ class WsTrust {
     log.debug("Leaving WsTrust.delegatedSubject(). " + named + " via " +
               element + ".");
     return { subject: named, element: element, both: !!(oboEl && actAsEl),
+             unverified: !devChecked || !devChecked.ok ||
+               devChecked.subject !== named ||
+               AssertionSubject.unverified(devInner),
              tokenId: tokenId, tokenKind: 'assertion',
              audiences: this.delegatedAudiences(obo),
              delegates: this.delegatedDelegates(obo) };
@@ -4161,7 +4196,8 @@ class WsTrust {
     log.debug("Leaving WsTrust.delegatedJwt(). " + (read.subject ||
               'delegated-subject') + ".");
     return { subject: read.subject || 'delegated-subject', element: element,
-             tokenKind: 'JWT', subjectKind: !read.subject ? ''
+             tokenKind: 'JWT', unverified: !!read.unverified,
+             subjectKind: !read.subject ? ''
                : (read.isClient ? 'application' : 'person'),
              tokenId: String(claims.jti || ''), audiences: audiences,
              delegates: this.delegatesInAct(claims.act),
@@ -4320,7 +4356,28 @@ class WsTrust {
     }
     log.debug("Leaving WsTrust.readOwnJwt(). " + (subject || 'nobody') + ".");
     return { ok: true, claims: claims, subject: subject,
+             unverified: !(person || application) ||
+               claims.sts_unverified_subject === true ||
+               (!mode.verifiesCredentials() &&
+                !this.verifiesHere(token, claims)),
              isClient: !!application };
+  }
+
+  // Whether a JWT development read verifies with this realm's own key and is
+  // a token: what product asks before it reads one.
+  private verifiesHere(token, claims): boolean {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.verifiesHere().");
+    let out = false;
+    try {
+      out = !!helpers.verifyOwnJws(token) && this.isOwnToken(token, claims);
+    } catch (e) {
+      log.debug("Caught in WsTrust.verifiesHere(): " +
+                ((e && e.message) || e));
+      out = false;
+    }
+    log.debug("Leaving WsTrust.verifiesHere(). " + out);
+    return out;
   }
 
   // WHETHER A JWT THIS REALM SIGNED IS A TOKEN, and not another signed
@@ -4981,6 +5038,7 @@ class WsTrust {
       // held.
       return {
         ok: true, subject: delegated, kind: 'delegated',
+        unverified: !!delegatedBy.unverified,
         delegation: {
           element: delegatedBy.element,
           both: !!delegatedBy.both,
@@ -5032,6 +5090,7 @@ class WsTrust {
       // (handleRst()'s `signIn`), as `/tls/sign-in` starts no session for
       // one.
       return { ok: true, subject: credential.subject, kind: credential.kind,
+               unverified: !!credential.unverified,
                isClient: !!credential.isClient,
                // #658: what a Kerberos ticket said of the authentication,
                // and the accepted ticket itself.
@@ -5068,7 +5127,7 @@ class WsTrust {
     // is exactly what happened.
     log.debug("Leaving WsTrust.authenticate(). No credential was presented; " +
               "treating as anonymous.");
-    return { ok: true, subject: 'anonymous', kind: 'none' };
+    return { ok: true, subject: 'anonymous', kind: 'none', unverified: true };
   }
 
   // ---------------------------------------------------------------------------
@@ -6246,6 +6305,10 @@ class WsTrust {
     // person whose name really is `anonymous` is a person, and a Renew with
     // no credential is asked by nobody whoever its RenewTarget names.
     const nobody = auth.kind === 'none';
+    // Whether no verified token or credential names the subject, which only
+    // development issues about. A UsernameToken is a credential, whatever
+    // password development took with it.
+    let unverified = !!auth.unverified;
     if (op === 'renew' && nobody) {
       const renewNamed = this.renewedNameOf(doc);
       if (renewNamed) {
@@ -6270,6 +6333,9 @@ class WsTrust {
                                         'InvalidRequest', trustNs) };
         }
         subject = renewNamed;
+        unverified = !checked || !checked.ok ||
+          checked.subject !== renewNamed ||
+          AssertionSubject.unverified(renewed);
       }
     }
     if (this.unasked([String(subject || ''), auth.delegation
@@ -6547,7 +6613,8 @@ class WsTrust {
                       auth: auth, delegationDecision: delegationDecision,
                       lifetimeMin: lifetimeMin, keyTypeIssued: keyTypeIssued,
                       op: op, tokenType: tokenType, delegates: delegates,
-                      requester: requester, confirmation: confirmation };
+                      requester: requester, confirmation: confirmation,
+                      unverified: unverified };
     // #658: A KERBEROS TOKEN IS MINTED ASYNCHRONOUSLY (the KDC encrypts), so
     // this request's answer is a Promise; every other token is built here.
     if (kerberosOut) {
@@ -6565,7 +6632,7 @@ class WsTrust {
       return this.buildTokenAsync(tokenType, subject, audience, lifetimeMin,
         this.authnContextOf(auth), delegates, requester, undefined,
         jwtIssuer, auth.kind === 'delegated' ? [] : this.amrOf(auth),
-        confirmation)
+        confirmation, unverified)
         .then((built) => {
           return this.finishIssue(issuing, built);
         });
@@ -6574,7 +6641,7 @@ class WsTrust {
                            this.authnContextOf(auth), delegates, requester,
                            undefined, jwtIssuer,
                            auth.kind === 'delegated' ? [] : this.amrOf(auth),
-                           confirmation);
+                           confirmation, unverified);
     log.debug("Leaving WsTrust.handleRst(). The token is built.");
     return this.finishIssue(issuing, tok);
   }
@@ -6676,8 +6743,11 @@ class WsTrust {
     // an APPLICATION, whatever it presented — a client credential is not a
     // sign-in, `/tls/sign-in`'s rule for a certificate. Its client secret,
     // assertion and JWT started one until 2026-12-22.
+    //
+    // NOR FROM A TOKEN NOBODY VERIFIED, which shows no sign-in at all.
     const signIn = auth.subject && auth.kind !== 'none' &&
-                   auth.kind !== 'delegated' && !auth.isClient
+                   auth.kind !== 'delegated' && !auth.isClient &&
+                   !auth.unverified
       ? { username: auth.subject, method: auth.method || 'WS-Trust',
           via: 'WS-Trust ' + op,
           amr: this.amrOf(auth) }

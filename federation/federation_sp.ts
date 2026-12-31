@@ -212,6 +212,7 @@ import remoteIntents = require('../persistence/remote_intents');
 // this service reads, so a partner verifying our request and our assertions is
 // told one algorithm. See saml/document_settings.ts.
 import documentSettings = require('./../saml/document_settings');
+import AssertionSubject = require('./../saml/assertion_subject');
 import helpers = require('./../common/helpers');
 // One federation-link read, by the domain field, so the stored spelling
 // is not a second reader (#1395).
@@ -10115,6 +10116,17 @@ class FederationSp {
                              contents, signIn) {
     const { config, log, errorCodes } = this.deps;
     log.debug("Entering FederationSp.claimAssertionOnce().");
+    // A partner that says it never verified this person signed nobody in: a
+    // realm of this service says so of a token its /sts issued.
+    if (AssertionSubject.unverified(assertion)) {
+      log.debug("Leaving FederationSp.claimAssertionOnce(). Its subject was " +
+                "not verified.");
+      errorCodes.mark(res, 'STS-FED-0301');
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
+                         'The partner says that it did not verify who this ' +
+                         'assertion is about.');
+    }
     log.debug("Leaving FederationSp.claimAssertionOnce().");
     return usedAssertions.claim({
       format: version === '1.1' ? 'saml11' : 'saml', use: 'federated-sign-in',

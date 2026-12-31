@@ -302,6 +302,10 @@ class UmaClaims {
       }
       claims = verified.claims || {};
       issuer = String(verified.issuer || claims.iss || '');
+      if (claims.sts_unverified_subject === true) {
+        log.debug("Leaving UmaClaims.verifyClaimToken(). Not verified there.");
+        return refuse('its issuer says that it did not verify its subject');
+      }
       // A declared issuer says who a person is, never who an agent of this
       // realm is (#3028).
       if (AgentAssertion.barred({ clientId: clientId, issuer: issuer,
