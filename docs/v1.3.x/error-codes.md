@@ -6051,6 +6051,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1060` | An agent was to name an agent host this realm does not hold: none of that id, or one of another realm (#3695). | refused; the agent is not changed |
 | `STS-AGENT-1061` | The agent whose own OAuth client authenticated may not act now: it, or that credential, is not active (#3695). | refused at the door that asked |
 | `STS-AGENT-1062` | An agent host was not pointed at another application because whether the agents that act as its application may be given the new one could not be read (#3695). | — |
+| `STS-AGENT-1075` | An AuthZEN question about an agent's work was refused because the delegation it is on could not be identified: its subject is a gateway in front of an agent, or it names an agent's work, and it names no delegation of that agent (#3028). | — |
 
 ## STS-HWTOKEN
 

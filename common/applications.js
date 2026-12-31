@@ -18797,6 +18797,11 @@ function buildListing(backing) {
     // permission removed from its resource finds the clients whose tokens
     // carry it without a walk of the listing.
     byDelegatedPermission: new Map(),
+    // The applications naming each gateway in `oauthAgentGateway`, by the
+    // value as written (a client_id, its `urn:sts:client:`, or an
+    // application identifier), so an AuthZEN question about a gateway
+    // finds the agents behind it without a walk of the listing.
+    byAgentGateway: new Map(),
     // #1235: the applications naming each policy, by reference attribute
     // and the name lower-case — what refuses a policy's delete and lists
     // its applications, without a walk of the listing per question.
@@ -18874,6 +18879,12 @@ function buildListing(backing) {
     }
     valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
       indexInto(listing.byDelegatedPermission, String(value), item);
+    });
+    valuesOf(fields.oauthAgentGateway).forEach(function (value) {
+      const named = String(value).trim();
+      if (named) {
+        indexInto(listing.byAgentGateway, named, item);
+      }
     });
     POLICY_REFERENCES.forEach(function (attribute) {
       const named = String(valuesOf(fields[attribute])[0] || '').trim()
@@ -20909,6 +20920,22 @@ function registeredForClientId(clientId) {
     return !!String(row.registeredBy || '');
   }) : [];
   log.debug("Leaving registeredForClientId(). " + found.length + ".");
+  return found;
+}
+
+/**
+ * Every application that names a gateway in `oauthAgentGateway`, sightings
+ * included: a question that has to know whether a client stands in front of
+ * an agent takes more entries, never fewer.
+ *
+ * @param named - a client_id, its `urn:sts:client:`, or an identifier
+ * @returns the applications' views, possibly empty
+ */
+function namingAgentGateway(named) {
+  log.debug("Entering namingAgentGateway().");
+  const wanted = String(named == null ? '' : named).trim();
+  const found = wanted ? lookedUp('byAgentGateway', wanted) : [];
+  log.debug("Leaving namingAgentGateway(). " + found.length + ".");
   return found;
 }
 
@@ -23687,6 +23714,8 @@ module.exports = {
   // Two lookups rather than one that tries both — see forClientId()'s header.
   forClientId: forClientId,
   registeredForClientId: registeredForClientId,
+  // The applications behind a gateway, for an AuthZEN question about it.
+  namingAgentGateway: namingAgentGateway,
   // Every entry registering it, for a caller choosing among them (the token
   // exchange's Kerberos output, which wants the Kerberos service).
   everyForClientId: everyForClientId,

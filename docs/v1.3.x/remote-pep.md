@@ -1861,10 +1861,14 @@ PEP, the caller gets a `403` and never a permit.
 * **Which questions.** The catalogue says whether the realm has an agent
   (`agentSubjects.held`). While it does, the container forwards every question
   except one about a person's plain id: a `subject.type` of `user`, `person` or
-  `identity`, with an id that is neither a `urn:uuid:` nor a distinguished name.
+  `identity`, with an id that is none of a `urn:uuid:`, a `urn:sts:client:`, a
+  `urn:sts:application:`, a `spiffe://` SPIFFE ID and a distinguished name.
   So an agent is recognized by its id, its `urn:uuid:` or its OAuth client id,
   whatever type the caller gives it, and a question about a device or a service
-  is forwarded too.
+  is forwarded too. **A question whose `context.sts_agent` names a delegation, a
+  session, a transaction or a client is always forwarded**, whatever its
+  subject and whether or not the realm has an agent. Before the first
+  catalogue pull every question is refused, as any other is.
 * **In a batch**, each such item is forwarded by itself. A search is refused
   here, whatever it asks about.
 * **What you owe.** The PEP's own entry must hold `AUTHZEN_PEPS` and have in its

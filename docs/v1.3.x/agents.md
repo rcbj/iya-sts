@@ -649,6 +649,22 @@ client id of the agent's own OAuth client names it too. A subject of type
 `agent` that is not an agent of the realm is denied once the realm has an
 agent.
 
+**A question about an agent's work is decided as the agent's, whoever its
+subject is.** A gateway in front of an agent is an application, so a token it
+exchanged for the agent names the gateway's client as its actor. When the
+subject is such a gateway (a client, or its application, that the agent's
+application lists in `oauthAgentGateway`), or when `context.sts_agent` names a
+delegation, a session, a transaction or a client, the question is decided as
+the agent of the delegation it names, with that delegation and every hold on
+it, and the realm's own policy still decides the subject as well. Name the
+delegation or the session in `context.sts_agent`. A question that names
+neither, or one of an agent that the gateway is not in front of, is denied.
+A gateway counts only while an agent of the realm that has not expired, been
+revoked or been terminated (a suspended one included) holds the client whose
+application lists it, under a credential that is not revoked. A plain id of a
+person's type, such as `user`, with no `context.sts_agent` is decided as that
+person.
+
 **Two things have to allow the action**, and then the realm's own policy
 decides as it does for everybody:
 
