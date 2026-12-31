@@ -189,10 +189,13 @@ class OwnResourceMetadata {
   // section 11.6.1), `DPoP algs="ES256 PS256", Bearer` among them, and a
   // parameter belongs to the challenge it follows. So the value is read
   // challenge by challenge: split at each comma outside a quoted string, a
-  // piece that starts with a token NOT followed by `=` opens a challenge
-  // (its scheme), and every other piece is a parameter of the one before.
-  // Each Bearer and DPoP challenge that names no resource_metadata gains
-  // one; every other challenge, and every other piece, is left as written.
+  // piece that starts with a token followed by whitespace and then neither
+  // `=` nor more whitespace, or by nothing, opens a challenge (its scheme),
+  // and every other piece is a parameter of the one before (`name  =v`
+  // included). Each Bearer and DPoP challenge that names no
+  // resource_metadata gains one at the end of its last piece, and nothing
+  // else in the value moves: its separators stay as they were written. A
+  // challenge carrying a token68 rather than parameters takes none.
   /**
    * Adds `resource_metadata` to each Bearer and DPoP challenge of one
    * WWW-Authenticate value that has none.
@@ -205,53 +208,58 @@ class OwnResourceMetadata {
    * @returns the value, each such challenge pointed at the document
    */
   static withPointer(value: string, at: string): string {
-    const pieces: string[] = [];
-    let piece = '';
+    // Each piece between commas outside quotes, as offsets into the value.
+    const pieces: { from: number, to: number }[] = [];
+    let from = 0;
     let quoted = false;
     for (let i = 0; i < value.length; i++) {
       const c = value.charAt(i);
       if (quoted && c === '\\') {
-        piece += c + value.charAt(i + 1);
         i++;
-        continue;
-      }
-      if (c === '"') {
+      } else if (c === '"') {
         quoted = !quoted;
+      } else if (c === ',' && !quoted) {
+        pieces.push({ from: from, to: i });
+        from = i + 1;
       }
-      if (c === ',' && !quoted) {
-        pieces.push(piece);
-        piece = '';
-        continue;
-      }
-      piece += c;
     }
-    pieces.push(piece);
+    pieces.push({ from: from, to: value.length });
     const TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
-    const opens = new RegExp('^' + TOKEN + '(\\s+(?!=)|$)');
-    const challenges: string[][] = [];
-    pieces.forEach(function (one: string): void {
-      const text = one.trim();
+    const opens = new RegExp('^' + TOKEN + '(?:$|\\s+(?![\\s=]))');
+    const param = new RegExp('^' + TOKEN + '\\s*=\\s*(?:"|[^=\\s])');
+    // Each challenge: its first piece's text, and where its last piece ends.
+    const challenges: { head: string, end: number, params: string[] }[] = [];
+    pieces.forEach(function (one): void {
+      const text = value.slice(one.from, one.to).trim();
       if (!text) {
         return;
       }
+      const raw = value.slice(one.from, one.to);
+      const end = one.from + raw.replace(/\s+$/, '').length;
       if (opens.test(text) || !challenges.length) {
-        challenges.push([text]);
+        challenges.push({ head: text, end: end, params: [] });
       } else {
-        challenges[challenges.length - 1].push(text);
+        const last = challenges[challenges.length - 1];
+        last.end = end;
+        last.params.push(text);
       }
     });
-    return challenges.map(function (parts: string[]): string {
-      const scheme = parts[0].split(/\s/)[0];
-      const named = parts.some(function (part: string): boolean {
-        return /(^|\s)resource_metadata\s*=/i.test(part);
+    let out = value;
+    for (let k = challenges.length - 1; k >= 0; k--) {
+      const one = challenges[k];
+      const scheme = one.head.split(/\s/)[0];
+      const rest = one.head.slice(scheme.length).trim();
+      const named = [rest].concat(one.params).some(function (part: string) {
+        return /^resource_metadata\s*=/i.test(part);
       });
-      const text = parts.join(', ');
-      if (!/^(Bearer|DPoP)$/i.test(scheme) || named) {
-        return text;
+      if (!/^(Bearer|DPoP)$/i.test(scheme) || named ||
+          (rest && !param.test(rest))) {
+        continue;
       }
-      return text + (parts.length === 1 && parts[0] === scheme ? ' ' : ', ') +
-        'resource_metadata="' + at + '"';
-    }).join(', ');
+      out = out.slice(0, one.end) + (rest || one.params.length ? ', ' : ' ') +
+        'resource_metadata="' + at + '"' + out.slice(one.end);
+    }
+    return out;
   }
 }
 

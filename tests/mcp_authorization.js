@@ -141,7 +141,13 @@ function childMain() {
        ', Basic realm="r"'],
       ['Basic realm="r", DPoP', 'Basic realm="r", DPoP ' + P],
       ['Bearer ' + P, 'Bearer ' + P],
-      ['Bearer', 'Bearer ' + P]
+      ['Bearer', 'Bearer ' + P],
+      // The separators as written, a parameter written `name  =v`, and a
+      // challenge that carries a token68.
+      ['Bearer realm="a",error="b"', 'Bearer realm="a",error="b", ' + P],
+      ['Bearer realm="a",  name  =v,Basic x',
+       'Bearer realm="a",  name  =v, ' + P + ',Basic x'],
+      ['Bearer abc==', 'Bearer abc==']
     ].map(function (row) {
       return [row[0], Own.withPointer(row[0], AT), row[1]];
     });
