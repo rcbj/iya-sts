@@ -4765,15 +4765,106 @@ function passwordAttributeOf(type) {
   return PASSWORD_ATTRIBUTES.indexOf(name) >= 0 ? name : '';
 }
 
-// Whether a DN's own RDN names a password: the value would be in the entry's
-// name, which is shown and recorded wherever the entry is.
-function passwordInRdn(dn) {
-  log.debug('Entering passwordInRdn().');
-  const named = rdnPairs(splitRdns(dn)[0] || '').some(function (pair) {
-    return passwordAttributeOf(pair.attribute) === 'userpassword';
+// Whether any RDN of a DN names a password, given what attributeTypesInDn()
+// read: the value would be in the entry's name, which is shown and recorded
+// wherever the entry is.
+function namesPassword(types) {
+  log.debug('Entering namesPassword().');
+  const named = types.some(function (rdn) {
+    return rdn.some(function (type) {
+      return passwordAttributeOf(type) === 'userpassword';
+    });
   });
-  log.debug('Leaving passwordInRdn(). ' + named);
+  log.debug('Leaving namesPassword(). ' + named);
   return named;
+}
+
+// THE ATTRIBUTE TYPES A DN IS MADE OF, a list for each of its RDNs, read off
+// the DN the request was parsed into. Not off its text: the library writes a
+// value that ends in a backslash as it is, so the text of two RDNs can read
+// as one. `operationRequest()` sends these beside the text for that reason.
+function attributeTypesInDn(dn) {
+  log.debug('Entering attributeTypesInDn().');
+  let parsed = dn;
+  if (!dn || typeof dn.rdnAt !== 'function') {
+    try {
+      parsed = ldap.parseDN(String(dn || ''));
+    } catch (e) {
+      // The parser's own text may hold the value.
+      log.debug('Caught in attributeTypesInDn(): ' +
+                withoutCredentialValues((e && e.message) || e));
+      log.debug('Leaving attributeTypesInDn(). By its text.');
+      return splitRdns(dn).map(function (rdn) {
+        return rdnPairs(rdn).map(function (pair) {
+          return pair.attribute;
+        });
+      });
+    }
+  }
+  const out = [];
+  for (let i = 0; i < parsed.length; i++) {
+    out.push(Array.from(parsed.rdnAt(i).keys()).map(function (type) {
+      return String(type).toLowerCase();
+    }));
+  }
+  log.debug('Leaving attributeTypesInDn(). ' + out.length);
+  return out;
+}
+
+// A TEXT THAT HOLDS A DN, FOR A LOG LINE OR AN AUDIT ROW, without the value of
+// any credential attribute it names. A name is looked for wherever one can
+// stand, inside another attribute's value too, because the text alone does not
+// say where a value that ends in a backslash stops; so it withholds too much
+// rather than too little. A value ends at a comma or a plus not escaped.
+function withoutCredentialValues(text) {
+  // Asked once or more for each operation: no Entering/Leaving pair, which
+  // would drown the log.
+  const whole = String(text == null ? '' : text);
+  if (whole.indexOf('=') < 0) {
+    return whole;
+  }
+  const names = /([a-z0-9][a-z0-9.;-]*)\s*=/gi;
+  const values = /(?:\\.|[^,+\\])*/y;
+  let out = '';
+  let from = 0;
+  for (let hit = names.exec(whole); hit; hit = names.exec(whole)) {
+    if (DirectorySecrets.isSecret(hit[1]) || credentialAttributeDoor(hit[1])) {
+      out += whole.slice(from, names.lastIndex) + '(withheld)';
+      values.lastIndex = names.lastIndex;
+      from = names.lastIndex + values.exec(whole)[0].length;
+      names.lastIndex = from;
+    }
+  }
+  return out + whole.slice(from);
+}
+
+// The same of a search filter's text (RFC 4515), whose values end at a
+// parenthesis: a value sought in a credential attribute is a guess at one.
+function filterWithoutCredentialValues(filter) {
+  log.debug('Entering filterWithoutCredentialValues().');
+  log.debug('Leaving filterWithoutCredentialValues().');
+  return String(filter == null ? '' : filter).replace(
+    /\(([^()=~<>:]+)([^()=]*=)([^()]*)\)/g,
+    function (whole, type, operator, value) {
+      return value !== '*' && (DirectorySecrets.isSecret(type) ||
+                               credentialAttributeDoor(type))
+        ? '(' + type + operator + '(withheld))' : whole;
+    });
+}
+
+// WHAT A LISTENER'S ERROR SAYS IN THE LOG. A message that could not be read
+// is quoted by the library, and may hold a DN with anything in it, so only
+// the connection it came on is named. An error of the socket has a code.
+function listenerErrorText(err) {
+  log.debug('Entering listenerErrorText().');
+  const cause = err && typeof err.cause === 'function' ? err.cause() : null;
+  const code = (err && err.code) || (cause && cause.code) || '';
+  const id = /^Parser error for (\S+?):? /.exec(
+    String((err && err.message) || ''));
+  log.debug('Leaving listenerErrorText().');
+  return code ? String(err.message)
+    : 'a message' + (id ? ' from ' + id[1] : '') + ' could not be read (its ' +
+      'text is not logged)';
 }
 
 function passwordRdnRefusal() {
@@ -4797,7 +4888,7 @@ function passwordNameRefusal(rows, whole) {
       given += (row.values || []).length;
       password = password || !plain;
     } else if (attribute) {
-      maintained = maintained || !plain;
+      maintained = true;
     }
   });
   if (maintained && mode.verifiesCredentials()) {
@@ -11991,7 +12082,8 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
     hashOfThisPassword: takePrehashed(prehashed, value)
   });
   if (!prepared.ok) {
-    log.info('ldap: a userPassword for ' + dn + ' was refused: ' +
+    log.info('ldap: a userPassword for ' +
+             withoutCredentialValues(dn) + ' was refused: ' +
              (prepared.errors || []).join(' '));
     log.debug('Leaving passwordWriteRefusal(). Refused by the policy.');
     // The policy's own code for which rule refused it, or this one.
@@ -12280,7 +12372,8 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
   }
   const boundDn = boundDnOf(req);
   if (!boundDn) {
-    log.info('ldap: refusing an anonymous ' + operation + ' of ' + dn + '.');
+    log.info('ldap: refusing an anonymous ' + operation + ' of ' +
+             withoutCredentialValues(dn) + '.');
     log.debug('Leaving directoryWriteRefusal(). Anonymous.');
     return ldapRefusal(req, 'STS-LDAP-0052', 'an anonymous connection asked ' +
       'for a ' + operation + ' of ' + dn,
@@ -12300,7 +12393,8 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
                 'Administrator.');
       return null;
     }
-    log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
+    log.info('ldap: refusing a ' + operation + ' of ' +
+             withoutCredentialValues(dn) + ' by ' +
              boundDn + ': ' + securityNeed + '.');
     log.debug('Leaving directoryWriteRefusal(). Not a Security ' +
               'Administrator.');
@@ -12320,7 +12414,8 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
               normalizeDn(boundDn) === normalizeDn(dn) &&
               getEntry(dn) && isPersonEntry(getEntry(dn));
   if (!own) {
-    log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' + boundDn +
+    log.info('ldap: refusing a ' + operation + ' of ' +
+             withoutCredentialValues(dn) + ' by ' + boundDn +
              ', who does not hold Admin Write.');
     log.debug('Leaving directoryWriteRefusal(). Not an administrator.');
     return ldapRefusal(req, 'STS-LDAP-0053', boundDn + ' asked for a ' +
@@ -12529,7 +12624,8 @@ function directoryReadRefusal(req, operation, dn) {
     log.debug('Leaving directoryReadRefusal(). A CRL, which is public.');
     return null;
   }
-  log.info('ldap: refusing an unauthenticated ' + operation + ' of ' + dn +
+  log.info('ldap: refusing an unauthenticated ' + operation + ' of ' +
+           withoutCredentialValues(dn) +
            '; product mode requires a bind before a read.');
   log.debug('Leaving directoryReadRefusal(). Not bound.');
   return ldapRefusal(req, 'STS-LDAP-0074', 'a ' + operation + ' of ' + dn +
@@ -12545,7 +12641,8 @@ function secretCompareRefusal(req, dn, type) {
     log.debug("Leaving secretCompareRefusal().");
     return null;
   }
-  log.info('ldap: refusing a compare of ' + type + ' on ' + dn +
+  log.info('ldap: refusing a compare of ' + type + ' on ' +
+           withoutCredentialValues(dn) +
            '; credential attributes cannot be compared over this socket.');
   log.debug("Leaving secretCompareRefusal().");
   return ldapRefusal(req, 'STS-LDAP-0075', 'a compare on ' + dn + ' named ' +
@@ -12722,7 +12819,8 @@ function unreadableCompareRefusal(req, dn, type, rule) {
     log.debug("Leaving unreadableCompareRefusal(). Readable.");
     return null;
   }
-  log.info('ldap: refusing a compare of ' + type + ' on ' + dn + ' by ' +
+  log.info('ldap: refusing a compare of ' + type + ' on ' +
+           withoutCredentialValues(dn) + ' by ' +
            (boundDnOf(req) || '(anonymous)') + ', who may not read it.');
   log.debug("Leaving unreadableCompareRefusal(). Not readable.");
   return ldapRefusal(req, 'STS-LDAP-0099', boundDnOf(req) + ' asked to ' +
@@ -12740,7 +12838,8 @@ function nonPersonBindRefusal(req, dn) {
     log.debug("Leaving nonPersonBindRefusal(). Allowed.");
     return null;
   }
-  log.info('ldap: refusing a bind as ' + dn + '; only a person binds to ' +
+  log.info('ldap: refusing a bind as ' +
+           withoutCredentialValues(dn) + '; only a person binds to ' +
            'this directory.');
   log.debug("Leaving nonPersonBindRefusal(). Not a person.");
   return ldapRefusal(req, 'STS-LDAP-0100', 'a bind as ' + dn + ', which ' +
@@ -12762,7 +12861,8 @@ function operationalWriteRefusal(req, operation, dn, types) {
     log.debug('Leaving operationalWriteRefusal(). None named.');
     return null;
   }
-  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' that writes ' +
+  log.info('ldap: refusing a ' + operation + ' of ' +
+           withoutCredentialValues(dn) + ' that writes ' +
            named.join(', ') + ', which this directory maintains itself.');
   log.debug('Leaving operationalWriteRefusal(). Refused.');
   return ldapRefusal(req, 'STS-LDAP-0076', 'a ' + operation + ' of ' + dn +
@@ -12904,7 +13004,8 @@ function credentialWriteRefusal(req, operation, dn, types) {
   const doors = named.map(function (type) {
     return type + ': ' + credentialAttributeDoor(type);
   });
-  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' that writes ' +
+  log.info('ldap: refusing a ' + operation + ' of ' +
+           withoutCredentialValues(dn) + ' that writes ' +
            'the credential attribute(s) ' + named.join(', ') + '.');
   log.debug('Leaving credentialWriteRefusal(). Refused.');
   return ldapRefusal(req, 'STS-LDAP-0111', 'a ' + operation + ' of ' + dn +
@@ -12935,7 +13036,8 @@ function pseudonymWriteRefusal(req, operation, dn, types) {
     log.debug('Leaving pseudonymWriteRefusal(). None named.');
     return null;
   }
-  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' that writes ' +
+  log.info('ldap: refusing a ' + operation + ' of ' +
+           withoutCredentialValues(dn) + ' that writes ' +
            named.join(', ') + '.');
   log.debug('Leaving pseudonymWriteRefusal(). Refused.');
   return ldapRefusal(req, 'STS-LDAP-0198', 'a ' + operation + ' of ' + dn +
@@ -19215,15 +19317,15 @@ plainServer.on('error', function (err) {
   // answers.
   log.error(errorCodes.tag('STS-LDAP-0025') +
             'ldap: the plain listener (' + boundPort + ') reported an error: ' +
-            err.message);
+            listenerErrorText(err));
 });
 
 if (secureServer) {
   secureServer.on('error', function (err) {
     log.error(errorCodes.tag('STS-LDAP-0026') +
               'ldap: the LDAPS listener (' + boundTlsPort + ') reported an ' +
-              'error: ' + err.message + '. The plain listener on ' + boundPort +
-              ' is a separate socket and is unaffected.');
+              'error: ' + listenerErrorText(err) + '. The plain listener ' +
+              'on ' + boundPort + ' is a separate socket and is unaffected.');
   });
 }
 
@@ -19434,8 +19536,23 @@ function dropMemberships(dn) {
   return rewrites.length;
 }
 
-function auditLdap(req, fields) {
+function auditLdap(req, given) {
   log.debug("Entering auditLdap().");
+  // No row holds a value a DN gives a credential attribute.
+  const fields = Object.assign({}, given);
+  ['target', 'summary', 'actorForm'].forEach(function (name) {
+    if (typeof fields[name] === 'string') {
+      fields[name] = withoutCredentialValues(fields[name]);
+    }
+  });
+  if (fields.detail) {
+    fields.detail = Object.assign({}, fields.detail);
+    Object.keys(fields.detail).forEach(function (name) {
+      if (typeof fields.detail[name] === 'string') {
+        fields.detail[name] = withoutCredentialValues(fields.detail[name]);
+      }
+    });
+  }
   const boundDn = boundDnOf(req);
   audit.recordDirectory(Object.assign({
     channel: ldapChannelOf(req),
@@ -19487,8 +19604,8 @@ function ldapRefusal(req, code, summary, err, target, outcome) {
     protocol: channel === 'ldaps' ? 'LDAPS' : 'LDAP',
     actor: boundDn ? consoleKeyFor(boundDn, getEntry(boundDn)) : '',
     actorForm: boundDn,
-    target: target || '',
-    summary: summary,
+    target: withoutCredentialValues(target),
+    summary: withoutCredentialValues(summary),
     outcome: outcome || 'refused',
     detail: { result: err && err.name, resultCode: err && err.code }
   });
@@ -19701,6 +19818,13 @@ function operationRequest(operation, req) {
     // paging at the shorter of it and `ldap.timeLimit`.
     shape.timeLimit = parseInt(req.timeLimit, 10) || 0;
   }
+  // THE TYPES OF THE NAMES A WRITE GIVES, read here: attributeTypesInDn().
+  if (operation === 'add') {
+    shape.dnTypes = attributeTypesInDn(req.dn);
+  } else if (operation === 'modifyDN') {
+    shape.newRdnTypes = attributeTypesInDn(req.newRdn);
+    shape.newSuperiorTypes = attributeTypesInDn(req.newSuperior);
+  }
   log.debug('Leaving operationRequest().');
   return shape;
 }
@@ -19760,6 +19884,9 @@ function operationContext(operation, shape) {
     req.sizeLimit = shape.sizeLimit || 0;
     req.timeLimit = shape.timeLimit || 0;
   }
+  req.stsDnTypes = shape.dnTypes;
+  req.stsNewRdnTypes = shape.newRdnTypes;
+  req.stsNewSuperiorTypes = shape.newSuperiorTypes;
   log.debug('Leaving operationContext().');
   return req;
 }
@@ -20794,7 +20921,7 @@ server.bind('', function (req, res, next) {
   // `.verify()` on it is a TypeError at the first bind rather than at load.
   const credentials_value = req.credentials === undefined ? '' :
                             String(req.credentials);
-  log.info('ldap: BIND dn="' + dn + '" (' +
+  log.info('ldap: BIND dn="' + withoutCredentialValues(dn) + '" (' +
            (dn ? 'named' : 'anonymous') + '), ' + credentials_value.length +
            ' character password.');
   // ---------------------------------------------------------------------
@@ -20876,7 +21003,8 @@ server.bind('', function (req, res, next) {
   }
   const refuseLockedOut = function (lockedOut) {
     log.debug("Entering refuseLockedOut().");
-    log.info('ldap: refusing a bind as ' + dn + '; too many failed ' +
+    log.info('ldap: refusing a bind as ' +
+             withoutCredentialValues(dn) + '; too many failed ' +
              'binds (' + lockedOut.kind + ' limit ' + lockedOut.limit + ').');
     log.debug("Leaving refuseLockedOut().");
     return next(ldapRefusal(req, 'STS-LDAP-0073', 'a bind as ' + dn +
@@ -21083,7 +21211,8 @@ server.bind('', function (req, res, next) {
     appPassword = checked && checked.ok && checked.appPassword
       ? checked.appPassword : null;
     if (!checked.ok) {
-      log.info('ldap: refusing the bind for ' + dn + ' (' + checked.reason +
+      log.info('ldap: refusing the bind for ' +
+               withoutCredentialValues(dn) + ' (' + checked.reason +
                '): ' + checked.detail);
       auditLdap(req, {
         action: 'directory.bind',
@@ -21415,15 +21544,17 @@ function ldapValuesByType(rows) {
 function ldapAddNow(req, res, next) {
   log.debug('Entering the LDAP add handler.');
   const dn = req.dn.toString();
-  if (passwordInRdn(dn)) {
-    // First, and recorded against the parent: the DN holds the value.
+  const dnTypes = req.stsDnTypes || attributeTypesInDn(req.dn);
+  if (namesPassword(dnTypes)) {
+    // First, whichever part of the name it is; the row has no value.
     log.debug('Leaving the LDAP add handler. A password in the name.');
-    return next(ldapRefusal(req, '', 'an add of an entry under ' +
-      parentDn(dn) + ' named userPassword in the entry\'s name',
-      passwordRdnRefusal(), parentDn(dn)));
+    return next(ldapRefusal(req, '', 'an add named userPassword in the ' +
+      'name of the entry, ' + dn, passwordRdnRefusal(), dn));
   }
   // At debug (2026-09-21): one line per entry, and a bulk load is thousands.
-  log.debug('ldap: ADD ' + dn);
+  if (log.debug()) {
+    log.debug('ldap: ADD ' + withoutCredentialValues(dn));
+  }
   const addRefusal = directoryWriteRefusal(req, 'add', dn,
     (req.attributes || []).map(function (attr) {
       return String(attr.type || '').toLowerCase();
@@ -21531,7 +21662,8 @@ function ldapAddNow(req, res, next) {
       clash = held === undefined ? existingUserEntry(candidate) : held;
     });
     if (clash) {
-      log.info('ldap: refusing to add ' + dn + '; ' + clash.dn + ' already ' +
+      log.info('ldap: refusing to add ' +
+               withoutCredentialValues(dn) + '; ' + clash.dn + ' already ' +
                'names that user. One entry per person, whatever protocol or ' +
                'operation brought them.');
       log.debug('Leaving the LDAP add handler. That username is taken.');
@@ -21544,8 +21676,8 @@ function ldapAddNow(req, res, next) {
   if (parent && !getEntry(parent)) {
     // A directory is a tree. See the header: this refusal is one of the three
     // real rules this schemaless mock still enforces.
-    log.info('ldap: refusing to add ' + dn + '; its parent ' + parent +
-             ' does not exist.');
+    log.info('ldap: refusing to add ' + withoutCredentialValues(dn) +
+             '; its parent does not exist.');
     log.debug('Leaving the LDAP add handler. The parent is missing.');
     return next(ldapRefusal(req, 'STS-LDAP-0006', 'an add of ' + dn +
       ' named a parent that does not exist',
@@ -22142,7 +22274,7 @@ function heldUserEntry(req, name) {
 server.del('', function (req, res, next) {
   log.debug('Entering the LDAP delete handler.');
   const dn = req.dn.toString();
-  log.info('ldap: DELETE ' + dn);
+  log.info('ldap: DELETE ' + withoutCredentialValues(dn));
   const deleteRefusal = directoryWriteRefusal(req, 'delete', dn);
   if (deleteRefusal) {
     log.debug('Leaving the LDAP delete handler. Not authorized.');
@@ -22243,8 +22375,8 @@ server.del('', function (req, res, next) {
 function ldapModifyNow(req, res, next) {
   log.debug('Entering the LDAP modify handler.');
   const dn = req.dn.toString();
-  log.info('ldap: MODIFY ' + dn + ' with ' + req.changes.length +
-           ' change(s).');
+  log.info('ldap: MODIFY ' + withoutCredentialValues(dn) + ' with ' +
+           req.changes.length + ' change(s).');
   const modifyRefusal = directoryWriteRefusal(req, 'modify', dn,
     req.changes.map(function (change) {
       return String(change.modification.type || '').toLowerCase();
@@ -22620,6 +22752,77 @@ server.modify('', function (req, res, next) {
 });
 
 
+// What the types of a rename's new RDN are refused for, as an add's are:
+// null, or the refusal. The password's own name was asked about first.
+function newNamesRefusal(req, dn, types) {
+  log.debug('Entering newNamesRefusal(). ' + types.join(', '));
+  const refused = operationalWriteRefusal(req, 'rename', dn, types) ||
+    credentialWriteRefusal(req, 'rename', dn, types) ||
+    pseudonymWriteRefusal(req, 'rename', dn, types);
+  if (refused) {
+    log.debug('Leaving newNamesRefusal(). Refused.');
+    return refused;
+  }
+  const names = passwordNameRefusal(types.map(function (type) {
+    return { type: type, values: [''] };
+  }), false);
+  if (names) {
+    log.debug('Leaving newNamesRefusal(). A password\'s.');
+    return ldapRefusal(req, '', 'a rename of ' + dn + ' was refused by the ' +
+      'password rules', names, dn);
+  }
+  const rotation = types.filter(function (type) {
+    return SERVICE_ACCOUNT_MAINTAINED.indexOf(
+      DirectorySecrets.typeOf(type)) >= 0;
+  });
+  if (rotation.length && mode.verifiesCredentials()) {
+    log.debug('Leaving newNamesRefusal(). A rotation\'s.');
+    return ldapRefusal(req, 'STS-SVCACCT-0030', 'a rename of ' + dn +
+      ' named ' + rotation.join(', '), new ldap.ConstraintViolationError(
+      rotation.join(', ') + ' are maintained by this service\'s password ' +
+      'rotation and cannot be written'), dn);
+  }
+  log.debug('Leaving newNamesRefusal(). None.');
+  return null;
+}
+
+// What an entry moved under `ou=users` holds under a name that is not its
+// attribute's own (an option, an identifier), refused as a write of it is,
+// and a second password. Only an entry of an older version has any.
+function movedNamesRefusal(req, dn, attributes) {
+  log.debug('Entering movedNamesRefusal().');
+  const odd = Object.keys(attributes).filter(function (name) {
+    return DirectorySecrets.typeOf(name) !== name;
+  });
+  const passwords = passwordNameRefusal(odd.concat('userpassword')
+    .map(function (name) {
+      return { type: name, values: valuesOf(attributes[name] || []) };
+    }).filter(function (row) {
+      return row.values.length > 0;
+    }), true);
+  log.debug('Leaving movedNamesRefusal().');
+  return credentialWriteRefusal(req, 'rename', dn, odd) ||
+    pseudonymWriteRefusal(req, 'rename', dn, odd) ||
+    (passwords ? ldapRefusal(req, '', 'a rename of ' + dn + ' was refused ' +
+      'by the password rules', passwords, dn) : null);
+}
+
+// The checks a modify makes of the values of a service account's attributes,
+// a card's UUID and a certificate binding, where the new RDN gives one.
+function newValuesRefusal(req, dn, target, types, after, stored) {
+  log.debug('Entering newValuesRefusal().');
+  const account = isPersonEntry({ dn: target })
+    ? serviceAccountWriteRefusal(after, types, stored.attributes,
+                                 boundDnOf(req)) : null;
+  if (account) {
+    log.debug('Leaving newValuesRefusal(). A service account.');
+    return ldapRefusal(req, '', 'a rename of ' + dn + ' was refused by the ' +
+      'service-account rules', account, dn);
+  }
+  log.debug('Leaving newValuesRefusal().');
+  return null;
+}
+
 // --- modifyDN (rename) -----------------------------------------------------
 server.modifyDN('', function (req, res, next) {
   log.debug('Entering the LDAP modifyDN handler.');
@@ -22628,18 +22831,35 @@ server.modifyDN('', function (req, res, next) {
   const newSuperior = req.newSuperior ? req.newSuperior.toString() :
                       parentDn(dn);
   const target = newRdn + (newSuperior ? ',' + newSuperior : '');
-  if (passwordInRdn(newRdn)) {
-    // Before the line below, which would hold the value.
+  const newRdnTypes = req.stsNewRdnTypes || attributeTypesInDn(req.newRdn);
+  const newTypes = [].concat.apply([], newRdnTypes);
+  if (namesPassword(newRdnTypes.concat(req.stsNewSuperiorTypes ||
+                                       attributeTypesInDn(req.newSuperior)))) {
     log.debug('Leaving the LDAP modifyDN handler. A password in the name.');
     return next(ldapRefusal(req, '', 'a rename of ' + dn + ' named ' +
       'userPassword in the entry\'s name', passwordRdnRefusal(), dn));
   }
-  log.info('ldap: MODIFYDN ' + dn + ' -> ' + target);
+  if (newRdnTypes.length !== 1) {
+    // RFC 4511 section 4.9: newrdn is a RelativeLDAPDN, which is one RDN.
+    log.debug('Leaving the LDAP modifyDN handler. Not one RDN.');
+    return next(ldapRefusal(req, 'STS-LDAP-0315', 'a rename of ' + dn +
+      ' gave ' + newRdnTypes.length + ' RDNs as the new one',
+      new ldap.InvalidDnSyntaxError('newrdn is one RDN'), dn));
+  }
+  log.info('ldap: MODIFYDN ' + withoutCredentialValues(dn) + ' -> ' +
+           withoutCredentialValues(target));
   const renameRefusal = directoryWriteRefusal(req, 'rename', dn, [],
     { cn: SecurityOperations.rdnNames(newRdn, 'cn') }, target);
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
+  }
+  // THE NEW RDN'S ATTRIBUTES ARE WRITTEN TO THE ENTRY, so what an add or a
+  // modify may not name, a rename may not either.
+  const renameNameRefusal = newNamesRefusal(req, dn, newTypes);
+  if (renameNameRefusal) {
+    log.debug('Leaving the LDAP modifyDN handler. The new RDN\'s attribute.');
+    return next(renameNameRefusal);
   }
   // The NEW DN the store cannot hold (#677), as the add refuses one.
   const renameKeyRefusal = persistence.dnKeyRefusal(realms.currentId(),
@@ -22701,13 +22921,38 @@ server.modifyDN('', function (req, res, next) {
   // out of the DSA that holds it: two realms here are two directories, and this
   // is that error being true rather than borrowed.
   if (realmFor(target).id !== realmFor(dn).id) {
-    log.info('ldap: refusing to rename ' + dn + ' into the "' +
+    log.info('ldap: refusing to rename ' +
+             withoutCredentialValues(dn) + ' into the "' +
              realmFor(target).id + '" realm; a rename may not cross a trust ' +
              'realm, because each realm is a separate directory.');
     log.debug('Leaving the LDAP modifyDN handler. It would cross a realm.');
     return next(ldapRefusal(req, 'STS-LDAP-0018', 'a rename of ' + dn +
       ' would have moved it into another trust realm',
       new ldap.AffectsMultipleDsasError(target), dn));
+  }
+  // A directory is a tree, so an entry is moved to one that is there, as an
+  // add is. A rename where the entry is asks nothing of its parent.
+  if (req.newSuperior &&
+      normalizeDn(newSuperior) !== normalizeDn(parentDn(dn)) &&
+      (!getEntry(newSuperior) ||
+       normalizeDn(newSuperior) === normalizeDn(dn))) {
+    // Itself is not one either: it would no longer be there.
+    log.debug('Leaving the LDAP modifyDN handler. The parent is missing.');
+    return next(ldapRefusal(req, 'STS-LDAP-0006', 'a rename of ' + dn +
+      ' named a new parent that does not exist',
+      new ldap.NoSuchObjectError('the new parent does not exist'), dn));
+  }
+  // AN ENTRY THAT BECOMES A PERSON has every password and credential under
+  // its own name, and one password. What it holds under its own name goes
+  // with it: a person moved out and back has theirs, and no client writes
+  // those on any entry.
+  if (isPersonEntry({ dn: target }) && !isPersonEntry(stored)) {
+    const oddRefusal = movedNamesRefusal(req, dn, stored.attributes);
+    if (oddRefusal) {
+      log.debug('Leaving the LDAP modifyDN handler. An attribute under ' +
+                'another name.');
+      return next(oddRefusal);
+    }
   }
   // AN ENTRY THAT BECOMES A PERSON brings its password with it, so one held
   // in clear is new to `ou=users`; anywhere else it is as it was.
@@ -22775,6 +23020,13 @@ server.modifyDN('', function (req, res, next) {
     if (current.indexOf(rdnValue) === -1) {
       movedAttributes[rdnType] = current.concat([rdnValue]);
     }
+  }
+  // AND WHAT A MODIFY ASKS OF THE VALUES of three kinds of attribute.
+  const renameValueRefusal = newValuesRefusal(req, dn, target, newTypes,
+                                              movedAttributes, stored);
+  if (renameValueRefusal) {
+    log.debug('Leaving the LDAP modifyDN handler. The new RDN\'s value.');
+    return next(renameValueRefusal);
   }
   // A NAME THE RENAME GIVES UP ENDS BEFORE IT IS COMMITTED, and one it
   // takes is registered again after (`applications.nameChangeOf()`): out
@@ -22864,7 +23116,7 @@ server.compare('', function (req, res, next) {
   // The VALUE is not logged, for the reason the audit row below gives: a
   // compare against userPassword is a password check, and the value is the
   // password. It was logged at info until 2026-09-12.
-  log.info('ldap: COMPARE ' + dn + ' ' + type + ' (' +
+  log.info('ldap: COMPARE ' + withoutCredentialValues(dn) + ' ' + type + ' (' +
            String(req.value === undefined ? '' : req.value).length +
            ' character value)');
   const compareReadRefusal = directoryReadRefusal(req, 'compare', dn);
@@ -22933,9 +23185,9 @@ server.search('', function (req, res, next) {
   log.debug('Entering the LDAP search handler.');
   const base = req.dn.toString();
   const scope = scopeOf(req);
-  const filter = req.filter.toString();
-  log.info('ldap: SEARCH base="' + base + '" scope=' + scope +
-           ' filter=' + filter + ' attributes=[' +
+  const filter = filterWithoutCredentialValues(req.filter.toString());
+  log.info('ldap: SEARCH base="' + withoutCredentialValues(base) +
+           '" scope=' + scope + ' filter=' + filter + ' attributes=[' +
            (req.attributes || []).join(', ') + ']');
   // The root DSE. A client that does not yet know the base DN asks for it here,
   // with a base of '' and scope base — and a server with no answer for that
@@ -31979,7 +32231,7 @@ function ldapRolesView(req) {
     sourceOfTruth: SOURCE_OF_TRUTH.roles,
     builtIn: roles.BUILT_IN_NAMES,
     schema: roles.SCHEMA,
-    roles: paged.shown,
+    roles: paged.shown.map(withoutSecrets),
     // The paging control's own object, and the built-in roles (#446).
     paging: adminViews.pagingJson(paging),
     builtInCatalogue: roles.builtInCatalogue().map(function (one) {

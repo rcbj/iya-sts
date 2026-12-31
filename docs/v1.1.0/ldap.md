@@ -381,7 +381,15 @@ that names the attribute with an option (`userPassword;x-old`), by its OID
 under such a name is allowed. In product mode a clear password is stored on no
 entry: over LDAP it is set on a person under `ou=users`, and one given to any
 other entry, or on an entry moved under `ou=users`, is refused (19,
-`STS-LDAP-0314`).
+`STS-LDAP-0314`). `pwdHistory` and `pwdChangedTime` are written to no entry (19,
+`STS-LDAP-0009`).
+
+A modifyDN is held to the same rules as an add or a modify. The new RDN is
+exactly one RDN (34, `STS-LDAP-0315`), and a new parent has to exist (32). No
+part of the new name may be `userPassword`, and the new RDN may not be an
+attribute that a modify may not write. A person moved out of `ou=users` and back
+keeps their password and credentials. The value of a credential attribute in a
+DN or a search filter is left out of the log and the audit log.
 
 ### Signing out closes the connection
 

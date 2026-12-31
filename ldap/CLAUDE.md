@@ -3786,11 +3786,26 @@ OID. So a password is asked about under all of them, by
 
 * `passwordNameRefusal()` refuses, in both modes and on any entry, a write that
   GIVES `userPassword` under an option or its OID, and an add that gives more
-  than one value (`STS-LDAP-0010`); in product mode the same names of
-  `pwdHistory` and `pwdChangedTime` are `STS-LDAP-0009`. A delete is never
-  refused for its name, so an entry can be cleaned up. `passwordInRdn()` is the
-  same question of an entry's own name, and its audit row names the PARENT, or
-  the entry as it was, because the DN refused holds the value.
+  than one value (`STS-LDAP-0010`); in product mode `pwdHistory` and
+  `pwdChangedTime` under any name, their own included, are `STS-LDAP-0009`. A
+  delete is never refused for its name, so an entry can be cleaned up.
+* `namesPassword()` is the same question of EVERY RDN of a DN an add or a
+  modifyDN gives. It reads the parsed DN (`attributeTypesInDn()`, which
+  `operationRequest()` sends beside the text), because the library writes a
+  value ending in a backslash as it is and the text of two RDNs then reads as
+  one.
+* **A modifyDN writes its new RDN to the entry**, so `newNamesRefusal()` and
+  `newValuesRefusal()` ask what a modify is asked. The new RDN is one RDN
+  (`STS-LDAP-0315`) and a new parent exists (`STS-LDAP-0006`).
+  `movedNamesRefusal()` asks an entry that becomes a person only about
+  attributes under an option or an OID. Its credentials under their own names
+  go with it: no client writes those on any entry, and a person moved out of
+  `ou=users` and back has to have theirs.
+* **NO LOG LINE AND NO AUDIT ROW HOLDS A CREDENTIAL'S VALUE OUT OF A DN**:
+  `ldapRefusal()` and `auditLdap()` pass every text through
+  `withoutCredentialValues()`, and so does a log line that names a DN a client
+  sent; a filter goes through `filterWithoutCredentialValues()`, and the text
+  of a message the parser could not read is not logged (`listenerErrorText()`).
 * What `passwordWriteRefusal()` checked is what is stored: it reads every
   spelling and writes the hash, the history and the time under one. It is asked
   of every entry beneath `ou=users`, by an add as by a modify.

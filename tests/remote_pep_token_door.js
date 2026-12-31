@@ -337,6 +337,42 @@ function childMain() {
     note(pip.status !== 401 && pip.status !== 403,
          'X6. the PIP admits it (the body is then refused on its own terms)',
          brief(pip));
+    // What it is answered of a person: facts, and no credential.
+    const planted = ldap.entries.get(ldap.normalizeDn(
+      ldap.locateEntry(STRANGER).dn)).attributes;
+    planted.title = ['Clerk'];
+    planted.userpassword = ['held-password'];
+    planted.ststotpcredential = ['held-totp'];
+    planted['userpassword;x-old'] = ['held-old'];
+    const SUBJECT = 'urn:oasis:names:tc:xacml:1.0:subject-category:' +
+      'access-subject';
+    const STRING = 'http://www.w3.org/2001/XMLSchema#string';
+    const named = ['title', 'userPassword', 'USERPASSWORD;x-old',
+      'stsTotpCredential', 'urn:sts:xacml:attribute:userPassword',
+      'urn:sts:xacml:attribute:2.5.4.35',
+      'urn:sts:xacml:attribute:stsTotpCredential'];
+    const asked = await atDoor(PEP, 'POST', '/xacml/pip', token,
+      { contentType: 'application/xml', body: '<PIPRequest ' +
+        'xmlns="urn:sts:xacml:pip:1.0"><Request xmlns="urn:oasis:names:tc:' +
+        'xacml:3.0:core:schema:wd-17" CombinedDecision="false" ' +
+        'ReturnPolicyIdList="false"><Attributes Category="' + SUBJECT + '">' +
+        '<Attribute AttributeId="urn:oasis:names:tc:xacml:1.0:subject:' +
+        'subject-id" IncludeInResult="false"><AttributeValue DataType="' +
+        STRING + '">' + STRANGER + '</AttributeValue></Attribute>' +
+        '</Attributes></Request>' + named.map(function (name) {
+          return '<AttributeDesignator xmlns="urn:oasis:names:tc:xacml:3.0:' +
+            'core:schema:wd-17" Category="' + SUBJECT + '" AttributeId="' +
+            name + '" DataType="' + STRING + '" MustBePresent="false"/>';
+        }).join('') + '</PIPRequest>' });
+    note(asked.status === 200 && /Clerk/.test(asked.text) &&
+         !/held-/.test(asked.text),
+         'X6b. the PIP answers a PEP a person\'s title and no credential, ' +
+         'under any name', asked.status + ', title ' +
+         /Clerk/.test(asked.text) + ', a credential ' +
+         /held-/.test(asked.text));
+    delete planted.userpassword;
+    delete planted.ststotpcredential;
+    delete planted['userpassword;x-old'];
     const bearer = await atDoor(PEP, 'GET', '/xacml/pep/policies', token,
                                 { scheme: 'Bearer' });
     note(bearer.status === 401 &&

@@ -223,12 +223,22 @@ async function inTheChild() {
         });
       });
     }
-    function lastCode() {
-      log.debug('Entering lastCode().');
+    // THE CODE OF THE ROW ONE OPERATION WROTE: the refusal of the entry it was
+    // about, and each row once. Rows of other work, a key kept for a person or
+    // a sweep, are written meanwhile.
+    const seenRows = new Set();
+    function codeFor(target) {
+      log.debug('Entering codeFor().');
+      const wanted = ldap.normalizeDn(target);
       const row = audit.list().filter(function (event) {
-        return event.errorCode;
+        return event.errorCode && event.action === 'protocol.failure' &&
+          /^LDAPS?$/.test(event.protocol) && !seenRows.has(event.seq) &&
+          ldap.normalizeDn(event.target || '') === wanted;
       })[0];
-      log.debug('Leaving lastCode().');
+      audit.list().forEach(function (event) {
+        seenRows.add(event.seq);
+      });
+      log.debug('Leaving codeFor().');
       return row ? row.errorCode : '';
     }
     const bound = await ask('bind', adminDn, GOOD);
@@ -295,7 +305,7 @@ async function inTheChild() {
           }
         }
         const answer = await ask('compare', dn, one.key, one.value);
-        const code = lastCode();
+        const code = codeFor(dn);
         if (answer.code !== 50 || code !== 'STS-LDAP-0075') {
           compared.push(one.key + ' ' + answer.code + ' ' + answer.matched);
         }
@@ -345,6 +355,28 @@ async function inTheChild() {
     note(!valuesIn(read).length, 'D. the person\'s own answer masks them',
          valuesIn(read).join(' | '));
 
+    // THE ROLES' PAGE, and every other one that answers entries.
+    const roles = require('../common/roles');
+    const roleName = 'snrole-' + process.pid;
+    roles.write(roleName, { description: 'secret names' });
+    const roleEntry = Array.from(ldap.entries.values()).filter(function (e) {
+      return e.dn.toLowerCase().indexOf(roleName) >= 0;
+    })[0];
+    if (roleEntry) {
+      planted.forEach(function (one) {
+        roleEntry.attributes[one.key] = [one.value];
+      });
+    }
+    const adminViews = require('../admin-core/admin_views');
+    const rolesPage = await adminViews.directoryPageJson('roles', {
+      query: { q: roleName, per: '100' }, headers: {} });
+    const roleRow = JSON.stringify(rolesPage.roles);
+    note(!!roleEntry && rolesPage.roles.length === 1 &&
+         !valuesIn(rolesPage).length &&
+         roleRow.indexOf(DirectorySecrets.MASK) >= 0,
+         'D. the roles page masks them',
+         rolesPage.roles.length + ' rows, ' + valuesIn(rolesPage).join(' | '));
+
     // --- E. the other readers -----------------------------------------------
     // `fedEncryptionKey` is a relationship's and is on no person.
     const away = CellSessions.credentialFree(held(dn));
@@ -384,12 +416,12 @@ async function inTheChild() {
         const before = JSON.stringify(held(dn));
         const modified = await ask('modify', dn,
                                    change('add', spelled, ['new-value']));
-        const modifyCode = lastCode();
+        const modifyCode = codeFor(dn);
         const added = 'uid=snadd-' + process.pid + ',' + usersDn;
         const add = await ask('add', added, { objectClass: ['inetOrgPerson'],
           cn: 'snadd', sn: 'Names', givenName: 'Add',
           mail: 'snadd@secretnames.test', [spelled]: 'new-value' });
-        const addCode = lastCode();
+        const addCode = codeFor(added);
         note(modified.code === 53 && modifyCode === 'STS-LDAP-0111' &&
              add.code === 53 && addCode === 'STS-LDAP-0111' &&
              JSON.stringify(held(dn)) === before &&

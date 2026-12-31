@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5892** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5893** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 68
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 183
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
@@ -3660,6 +3660,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0306` | The memberOf drop (the ldap.memberof-drop scheduler job, #1622) failed in a realm: the memberOf values an entry wrote for itself are still stored there, and grant nothing. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
 | `STS-LDAP-0307` | The memberOf drop (#1622) took out memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 | `STS-LDAP-0314` | An entry was not written because its userPassword is not hashed, where passwords are verified (product mode). Over LDAP, a password was given to an entry that is not a person under ou=users, or an entry holding one unhashed was moved there. At any other door it is a fault in this service, which hashes every password first. | LDAP constraintViolation (19); the door's own refusal elsewhere |
+| `STS-LDAP-0315` | An LDAP modifyDN gave a new RDN that is not exactly one RDN (RFC 4511 section 4.9). Nothing was renamed. | LDAP invalidDNSyntax (34) |
 
 ## STS-ATTR
 

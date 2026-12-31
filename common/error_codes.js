@@ -17243,6 +17243,10 @@ const CODES = [
       'or an entry holding one unhashed was moved there. At any other door ' +
       'it is a fault in this service, which hashes every password first.',
     spec: 'LDAP constraintViolation (19); the door\'s own refusal elsewhere' },
+  { code: 'STS-LDAP-0315',
+    summary: 'An LDAP modifyDN gave a new RDN that is not exactly one RDN ' +
+      '(RFC 4511 section 4.9). Nothing was renamed.',
+    spec: 'LDAP invalidDNSyntax (34)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
