@@ -6344,21 +6344,13 @@ function securityRosterClosingRefusal(username) {
 // What a write only TAKES AWAY is never refused by its name, so whatever an
 // entry holds can be cleaned up. No message here holds a value.
 // ---------------------------------------------------------------------------
-const PASSWORD_ATTRIBUTES = Object.assign(Object.create(null), {
-  userpassword: 'userpassword',
-  '2.5.4.35': 'userpassword',
-  pwdhistory: 'pwdhistory',
-  '1.3.6.1.4.1.42.2.27.8.1.20': 'pwdhistory',
-  pwdchangedtime: 'pwdchangedtime',
-  '1.3.6.1.4.1.42.2.27.8.1.16': 'pwdchangedtime'
-});
+const PASSWORD_ATTRIBUTES = ['userpassword', 'pwdhistory', 'pwdchangedtime'];
 
 // No Entering/Leaving pair: asked of every attribute of every entry stored,
 // where it would drown the log.
 function passwordAttributeOf(type) {
-  const name = String(type || '').split(';')[0].trim().toLowerCase()
-    .replace(/^oid\./, '');
-  return PASSWORD_ATTRIBUTES[name] || '';
+  const name = DirectorySecrets.typeOf(type);
+  return PASSWORD_ATTRIBUTES.indexOf(name) >= 0 ? name : '';
 }
 
 // Whether a DN's own RDN names a password: the value would be in the entry's
@@ -13311,9 +13303,7 @@ if (typeof passkeyPolicy.setDirectory === 'function') {
     personAttributeValues: function (key, attribute) {
       log.debug("Entering personAttributeValues().");
       const name = String(attribute || '').toLowerCase();
-      const secret = SECRET_ATTRIBUTES.some(function (one) {
-        return String(one).toLowerCase() === name;
-      });
+      const secret = DirectorySecrets.isSecret(name);
       const stored = secret || !name ? null
         : locateEntry(String(key || '')).stored;
       log.debug("Leaving personAttributeValues().");
@@ -14606,8 +14596,9 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
 // `passwordWriteRefusal()` already.
 // ---------------------------------------------------------------------------
 // The list is written in models/directory/names.tsp (#1390), and read, with
-// the mask every answer applies, through `ldap/directory_secrets.ts`.
-const SECRET_ATTRIBUTES = DirectorySecrets.SECRET_ATTRIBUTES;
+// the mask every answer applies, through `ldap/directory_secrets.ts` — which
+// also says which attribute a name means (`typeOf()`): in any case, with any
+// option, or by its object identifier.
 
 const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
                                     'entrydn', 'entryuuid', ENTRY_UUID_ALIAS,
@@ -14998,10 +14989,11 @@ function operationalWriteRefusal(req, operation, dn, types) {
 // #237). **`userPassword` IS NOT HERE**: the socket is one of its doors, and
 // it meets the password policy in `passwordWriteRefusal()` and is signalled.
 //
-// Matched by exact lower-cased name, or by the two prefixes that name a
-// person's RFC 7523 / RFC 7522 signing key pair and everything recorded
-// about it. Answered unwillingToPerform (53) — the server CAN, and will not,
-// and says where to go instead — and recorded as STS-LDAP-0111.
+// Matched by the attribute a name means (`DirectorySecrets.typeOf()`: in any
+// case, with any option, or its object identifier), or by the two prefixes
+// that name a person's RFC 7523 / RFC 7522 signing key pair and everything
+// recorded about it. Answered unwillingToPerform (53) — the server CAN, and
+// will not, and says where to go instead — and recorded as STS-LDAP-0111.
 // ---------------------------------------------------------------------------
 const CREDENTIAL_ATTRIBUTE_DOORS = {
   stswebauthncredential: '/portal/keys, the sign-in ' +
@@ -15085,7 +15077,7 @@ const CREDENTIAL_ATTRIBUTE_PREFIXES = {
 // The door for a credential attribute, or '' for one that is not.
 function credentialAttributeDoor(type) {
   log.debug("Entering credentialAttributeDoor().");
-  const name = String(type || '').toLowerCase();
+  const name = DirectorySecrets.typeOf(type);
   if (Object.prototype.hasOwnProperty.call(CREDENTIAL_ATTRIBUTE_DOORS,
                                            name)) {
     log.debug("Leaving credentialAttributeDoor(). Named.");
@@ -15097,6 +15089,24 @@ function credentialAttributeDoor(type) {
     })[0];
   log.debug("Leaving credentialAttributeDoor().");
   return prefix ? CREDENTIAL_ATTRIBUTE_PREFIXES[prefix] : '';
+}
+
+// The names a modify's changes give, for the two refusals below. A change
+// that only takes away what an entry holds under an option or an object
+// identifier is left out, so such a value can always be cleaned up.
+function credentialNamesOf(changes) {
+  log.debug("Entering credentialNamesOf().");
+  const names = (changes || []).filter(function (change) {
+    const type = String(change.modification.type || '').toLowerCase();
+    const takesAway =
+      String(change.operation || '').toLowerCase() === 'delete' ||
+      !(change.modification.values || []).length;
+    return !takesAway || DirectorySecrets.typeOf(type) === type;
+  }).map(function (change) {
+    return String(change.modification.type || '').toLowerCase();
+  });
+  log.debug("Leaving credentialNamesOf(). " + names.length + ".");
+  return names;
 }
 
 // An add or modify writing a credential attribute. `types` is the
@@ -15137,7 +15147,8 @@ const PSEUDONYM_LDAP_ATTRIBUTES = ['stspseudonym', 'stspseudonymverifytoken',
 function pseudonymWriteRefusal(req, operation, dn, types) {
   log.debug('Entering pseudonymWriteRefusal(). ' + operation + ' ' + dn);
   const named = (types || []).filter(function (type, index, all) {
-    return PSEUDONYM_LDAP_ATTRIBUTES.indexOf(type) !== -1 &&
+    return PSEUDONYM_LDAP_ATTRIBUTES.indexOf(
+      DirectorySecrets.typeOf(type)) !== -1 &&
            all.indexOf(type) === index;
   });
   if (!named.length) {
@@ -26684,17 +26695,13 @@ function ldapModifyNow(req, res, next) {
     return next(modifyOperationalRefusal);
   }
   const modifyCredentialRefusal = credentialWriteRefusal(req, 'modify', dn,
-    req.changes.map(function (change) {
-      return String(change.modification.type || '').toLowerCase();
-    }));
+    credentialNamesOf(req.changes));
   if (modifyCredentialRefusal) {
     log.debug('Leaving the LDAP modify handler. A credential attribute.');
     return next(modifyCredentialRefusal);
   }
   const modifyPseudonymRefusal = pseudonymWriteRefusal(req, 'modify', dn,
-    req.changes.map(function (change) {
-      return String(change.modification.type || '').toLowerCase();
-    }));
+    credentialNamesOf(req.changes));
   if (modifyPseudonymRefusal) {
     log.debug('Leaving the LDAP modify handler. A pseudonym attribute.');
     return next(modifyPseudonymRefusal);
@@ -28695,7 +28702,7 @@ function ldapServiceView(req) {
 // the state stay visible and the key — ciphertext included — does not.
 function withheldKeyTableValues(name, values) {
   log.debug('Entering withheldKeyTableValues().');
-  const lower = String(name).toLowerCase();
+  const lower = DirectorySecrets.typeOf(name);
   if (lower !== 'fedencryptionkey' && lower !== 'stsoidfedkeys') {
     log.debug('Leaving withheldKeyTableValues(). Not the key table.');
     return values;
@@ -28760,6 +28767,10 @@ function directoryEntryMatches(stored, needle) {
   const found = Object.keys(attributes).some(function (name) {
     if (name.toLowerCase().indexOf(needle) >= 0) {
       return true;
+    }
+    // A value the page does not show is not looked in.
+    if (isSecretAttribute(name)) {
+      return false;
     }
     return attributes[name].some(function (value) {
       return String(value).toLowerCase().indexOf(needle) >= 0;
@@ -37688,6 +37699,9 @@ function ldapApplicationsView(req) {
     // somebody looking for the entry that carries a particular redirect URI
     // has the URI and not the client_id.
     return Object.keys(row.attributes || {}).some(function (name) {
+      if (isSecretAttribute(name)) {
+        return false;
+      }
       const value = row.attributes[name];
       const values = Array.isArray(value) ? value : [value];
       return values.some(function (one) {
@@ -38050,6 +38064,9 @@ function ldapRolesView(req) {
     // somebody asking "which role is alice in" has the member's name and not
     // the role's.
     return Object.keys(row.attributes || {}).some(function (name) {
+      if (isSecretAttribute(name)) {
+        return false;
+      }
       const value = row.attributes[name];
       const values = Array.isArray(value) ? value : [value];
       return values.some(function (one) {
@@ -38124,6 +38141,9 @@ function ldapPoliciesView(req) {
     // somebody looking for the policy that names a particular resource has
     // the resource and not the policy's name.
     return Object.keys(row.attributes || {}).some(function (name) {
+      if (isSecretAttribute(name)) {
+        return false;
+      }
       const value = row.attributes[name];
       const values = Array.isArray(value) ? value : [value];
       return values.some(function (one) {
@@ -38273,6 +38293,9 @@ function ldapPepsView(req) {
       return true;
     }
     return Object.keys(row.attributes || {}).some(function (name) {
+      if (isSecretAttribute(name)) {
+        return false;
+      }
       const value = row.attributes[name];
       const values = Array.isArray(value) ? value : [value];
       return values.some(function (one) {
