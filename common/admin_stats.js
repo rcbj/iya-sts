@@ -6760,15 +6760,20 @@ function recordsHeldBy(name, unreadOut) {
   const names = Array.from(new Set([wanted, key]
     .concat(holder ? holder.names : []).filter(Boolean)));
   let subject = '';
-  try {
-    subject = holder && holder.uuids.length ? ''
-      : String((unreadOut ? subjectForNameOrThrow(key)
+  // Unread: the name only, unless that name is already a subject. Asking
+  // whose it is would file the sign-out under somebody else.
+  if (holder && holder.unread) {
+    subject = /^urn:uuid:/i.test(key) ? key : '';
+  } else if (!(holder && holder.uuids.length)) {
+    try {
+      subject = String((unreadOut ? subjectForNameOrThrow(key)
         : subjectForName(key)) || '');
-  } catch (e) {
-    log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
-    subject = '';
-    if (unreadOut) {
-      unreadOut.push(e);
+    } catch (e) {
+      log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
+      subject = '';
+      if (unreadOut) {
+        unreadOut.push(e);
+      }
     }
   }
   const keys = new Set();
