@@ -345,8 +345,8 @@ async function run(t) {
   t.log.info('=== E. app passwords ===');
   const made = credentials.createAppPassword(APPUSER, {
     name: 'mail client', doors: ['ldap', 'scim'], createdBy: APPUSER });
-  t.check(made.ok && /^[A-Z2-7]{4}(-[A-Z2-7]{4}){5}$/.test(made.password),
-          'E1. an app password is made: twenty-four characters in six ' +
+  t.check(made.ok && /^[A-Z2-7]{5}(-[A-Z2-7]{5}){5}$/.test(made.password),
+          'E1. an app password is made: thirty characters in six ' +
           'groups', JSON.stringify(made));
   t.equal(made.doors.join(','), 'ldap,scim', 'E1. scoped to the doors asked');
   const raw = ldap.objectFor(APPUSER).entry.attributes;
@@ -377,6 +377,14 @@ async function run(t) {
               'E4. accepted at ' + door + ', and the answer says it was an ' +
               'app password', JSON.stringify(ok));
     });
+    // One made before 1.3.0, twenty-four characters, still signs in.
+    const earlier = appPasswords.generate([made.id]).password.slice(0, 24);
+    t.check(appPasswords.wellFormed(earlier) &&
+            appPasswords.idOf(earlier) === earlier.slice(0, 4) &&
+            appPasswords.matchesHash(earlier.match(/.{4}/g).join('-'),
+                                     appPasswords.hash(earlier)) &&
+            !appPasswords.wellFormed(earlier + 'AAA'),
+            'E4. the earlier length is still accepted, and no other is');
     const lower = credentials.verify(APPUSER,
       made.password.toLowerCase().replace(/-/g, ' '), { door: 'ldap' });
     t.check(lower.ok === true, 'E4. case and the printed separators are ' +
@@ -479,7 +487,7 @@ async function run(t) {
   const byAdmin = adminActions.usersAction({
     action: 'create-app-password', user: APPUSER, name: 'scim job',
     doors: ['scim', 'ssf'] }, { via: 'api', actor: 'sfd-admin' });
-  t.check(byAdmin.ok && /^[A-Z2-7]{4}(-[A-Z2-7]{4}){5}$/.test(
+  t.check(byAdmin.ok && /^[A-Z2-7]{5}(-[A-Z2-7]{5}){5}$/.test(
             String(byAdmin.appPassword)) && !('password' in byAdmin) &&
           byAdmin.doors.join(',') === 'scim,ssf',
           'F1. POST /admin-api/users/create-app-password makes one and ' +

@@ -44,7 +44,7 @@ The remote PEP container connects in over mutual TLS.
 | Container task metadata | The platform, on ECS | None: a link-local address in the task | The task's addresses, for SPIFFE targeting |
 | Risk dataset and FIDO downloads | `risk.mdsUrl`, dataset sources, `devices.androidStatusUrl` | Verified TLS | Public datasets |
 | The Pwned Passwords API | `risk.breachApiUrl` | Verified TLS | A five-character prefix of a password's SHA-1 hash, and nothing else |
-| CRL and OCSP responders | The certificate being checked, only once its chain verified | The answer's signature, from the certificate's issuer | Revocation lookups |
+| CRL and OCSP responders | The certificate being checked, only once its chain verified. Those of the FIDO metadata's own signing chain need no entry in `security.outboundAllowedHosts` | The answer's signature, from the certificate's issuer | Revocation lookups |
 | An external AuthZEN PDP | `authzen.externalPdpUrl`, used only while `authzen.externalPdp` is on (off by default) | Mutual TLS with `authzen.externalPdpClientCertFile` and its key; the PDP's certificate verified, against `authzen.externalPdpCaFile` when set. https only, even where plain http is allowed elsewhere | An evaluation before an RFC 8693 token exchange: the token's claims. No answer, or a refusal, means no token |
 | A CSP report collector | `cspReports.forwardUrl` (empty, the default, sends nothing). Per process, set only by a service administrator | Verified TLS, under the same outbound rules as federation's back channels | Each accepted Content Security Policy violation report as a record: the realm, the directive, the page's path without its query, the blocked origin and the disposition. Never the report as the browser sent it |
 

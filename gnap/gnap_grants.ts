@@ -1938,6 +1938,7 @@ class GnapGrants {
         proof: asked.bearer ? null :
                keyDescriptor.proof, revoked: false, createdAt: iat,
         rsIdentifiers: rsIds, username: username,
+        signOn: this.deps.revocation.signOnOf(grant),
         // Kept on the token too, so a rotation is held to it after the
         // finalized grant itself is pruned.
         grantExpiresAt: grant.grantExpiresAt || null,
@@ -3593,6 +3594,9 @@ class GnapGrants {
                                      ['derived'],
                                      acr: originalRo.acr || null } : null;
     grant.derivedFrom = existing.jti;
+    // The session the original was approved on, whose end with every other
+    // ends this too (`GnapRevocation.sessionProblem()`).
+    grant.signOn = existing.signOn || null;
     // THE GRANT ITS LIMITS ARE COUNTED AGAINST (#432 phase 5): the
     // original's, so a derivation is a way to spend the same budget from
     // somewhere else and never a second one.
@@ -4383,6 +4387,7 @@ class GnapGrants {
     return { username: username,
              sub: String((session.user && session.user.sub) || ''),
              sessionId: view.id,
+             decidedAt: Date.now(),
              authTime: view.authTime,
              amr: view.methods, acr: view.assuranceLevel };
   }
@@ -5900,6 +5905,7 @@ class GnapGrants {
                                           JSON.parse(this.field(rs,
           'jweKey')) : null } : null, setId: record.grantId,
           application: record.instanceId,
+          sessionId: (record.signOn && record.signOn.sessionId) || null,
           username: record.username || '' });
     } catch (e) {
       log.debug("Caught in GnapGrants.manageVerified(): " +

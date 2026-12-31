@@ -7682,7 +7682,9 @@ class WsTrust {
         require('../cluster/cluster_barrier').noteRefusal(res,
           result.errorCode || 'a SOAP fault');
       }
-      res.status(result.status).type(ct).send(result.body);
+      // It may carry a token (ASVS 5.0.0 14.3.2).
+      res.status(result.status).set('Cache-Control', 'no-store').type(ct)
+         .send(result.body);
       log.debug("Leaving the WS-Trust STS endpoint. HTTP " + result.status +
                 ".");
     } catch (e) {

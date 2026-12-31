@@ -118,7 +118,8 @@ services:
       STS_ADMIN_API_CLIENT_SECRET: ${ADMIN_API_CLIENT_SECRET:-}
       STS_BAO_STARTUP_NODES: sts
       STS_BAO_STARTUP_DIR: /openbao/startup
-      STS_BAO_PRINT_CREDENTIALS: "true"
+      STS_BAO_PRINT_CREDENTIALS: "${STS_BAO_PRINT_CREDENTIALS:-false}"
+      STS_BAO_RECOVERY_PGP_KEY: "${STS_BAO_RECOVERY_PGP_KEY:-}"
     volumes:
       - bao-file:/openbao/file
       - bao-client:/openbao/client

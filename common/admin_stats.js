@@ -1744,6 +1744,60 @@ function hasEndedGrantCheck() {
   return !!endedGrantCheck;
 }
 
+// ---------------------------------------------------------------------------
+// A TOKEN OF A SESSION THAT "END EVERY SESSION" ENDED, a slot (rule 3e)
+// filled by `authn/authn.ts`, which requires this module. That act records
+// one instant, so which tokens it ended is a question about the token's
+// record, asked by `isRevoked()` as the grant's is. Unfilled, it would
+// accept them in silence, so the composition root does not start without it.
+// ---------------------------------------------------------------------------
+let endedSessionCheck = null;
+
+/**
+ * Installs the question whether a token's sign-on session was ended with
+ * every other.
+ *
+ * @param fn - called with a token's record; anything that is not a function
+ *   clears it
+ */
+function setEndedSessionCheck(fn) {
+  log.debug("Entering setEndedSessionCheck().");
+  endedSessionCheck = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setEndedSessionCheck().");
+}
+
+/**
+ * Tells whether `setEndedSessionCheck()` has been called with a function.
+ *
+ * @returns true when it has
+ */
+function hasEndedSessionCheck() {
+  log.debug("Entering hasEndedSessionCheck().");
+  log.debug("Leaving hasEndedSessionCheck().");
+  return !!endedSessionCheck;
+}
+
+// The instant is read first, so a realm that never ended every session pays
+// no read of the token's record; one that has pays one keyed read for each
+// token, from then on. A RECORD THAT CANNOT BE READ IS ANSWERED AS ENDED:
+// nothing is recorded by that, so the next request asks again. A hot path
+// (every token presented): no Entering/Leaving pair.
+function endedWithEverySession(jti) {
+  if (!endedSessionCheck ||
+      !(config.laterOfRealmAndProcess('authn.sessionsEndedBefore') > 0)) {
+    return false;
+  }
+  let record;
+  try {
+    record = tokens.getOrThrow(String(jti));
+  } catch (e) {
+    log.debug("Caught in endedWithEverySession(): " +
+              ((e && e.message) || e));
+    return true;
+  }
+  return !!(record && endedSessionCheck(record));
+}
+
 function tellStatusMarker(jti, revoked, record) {
   log.debug("Entering tellStatusMarker().");
   if (statusMarker) {
@@ -1885,6 +1939,12 @@ function restore(jti) {
     log.debug("Leaving restore(). Its grant was revoked.");
     return false;
   }
+  // Nor does one that ended with every session: `isRevoked()` answers by the
+  // instant, whatever the list says.
+  if (endedWithEverySession(jti)) {
+    log.debug("Leaving restore(). Its session was ended with every other.");
+    return false;
+  }
   const was = revokedJtis.delete(jti);
   const record = tokens.get(jti);
   if (was) {
@@ -1935,6 +1995,21 @@ function onRevokedList(jti) {
 }
 
 /**
+ * Says whether a jti was revoked itself or with its grant, and never reads
+ * the token's record: for the status list, whose every entry is asked on each
+ * build. A token of a session that ended with every other is on the list
+ * because that act put it there.
+ *
+ * @param jti - the token's jti
+ * @returns true when revoked
+ */
+// A hot path (every entry of the status list): no Entering/Leaving pair.
+function isRevokedByRecord(jti) {
+  return !!jti && (revokedJtis.has(jti) ||
+                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
+}
+
+/**
  * Says whether a jti is revoked.
  *
  * @param jti - the token's jti
@@ -1943,8 +2018,7 @@ function onRevokedList(jti) {
 function isRevoked(jti) {
   log.debug("Entering isRevoked().");
   log.debug("Leaving isRevoked().");
-  return !!jti && (revokedJtis.has(jti) ||
-                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
+  return isRevokedByRecord(jti) || (!!jti && endedWithEverySession(jti));
 }
 
 /**
@@ -10227,6 +10301,7 @@ module.exports = {
   revokedByGrant: revokedByGrant,
   mergeRevocations: mergeRevocations,
   onRevokedList: onRevokedList,
+  isRevokedByRecord: isRevokedByRecord,
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,
@@ -10308,6 +10383,9 @@ module.exports = {
   setStatusMarker: setStatusMarker,
   setEndedGrantCheck: setEndedGrantCheck,
   hasEndedGrantCheck: hasEndedGrantCheck,
+  setEndedSessionCheck: setEndedSessionCheck,
+  hasEndedSessionCheck: hasEndedSessionCheck,
+  endedWithEverySession: endedWithEverySession,
   revokeWhereAsync: revokeWhereAsync,
   revokeUnderAsync: revokeUnderAsync,
   revokeHeldByAsync: revokeHeldByAsync,
