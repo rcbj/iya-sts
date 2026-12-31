@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# agentgateway as a protected MCP server, as the Model Context Protocol
+# describes one: it publishes where its tokens come from, and takes a token of
+# that realm for its own address. tests/protocol/sts_mcp_agentgateway.js fills
+# in each name between at signs and writes the result.
+gateways:
+  default:
+    port: 3000
+mcp:
+  gateways: default
+  statefulMode: stateless
+  prefixMode: never
+  failureMode: failClosed
+  policies:
+    mcpAuthentication:
+      mode: strict
+      issuer: "@ISSUER@"
+      audiences: ["@RESOURCE@"]
+      jwks:
+        url: "@JWKS_URI@"
+      resourceMetadata:
+        resource: "@RESOURCE@"
+        scopesSupported: ["@READ@", "@WRITE@"]
+        bearerMethodsSupported: ["header"]
+    # No rule for a tool, no tool.
+    mcpAuthorization:
+      rules:
+      - mcp.tool.name == "search" && "tools.read" in jwt.scope.split(" ")
+      - mcp.tool.name == "publish" && "tools.write" in jwt.scope.split(" ")
+  targets:
+  - name: files
+    mcp:
+      host: "@TOOLS_URL@"

@@ -372,12 +372,12 @@
     "text": "full: nagpaparehistro ng client, ibinabalik ang mga credential nito at isang registration access token; vine-verify ang software statement (section 2.3) laban sa key ng realm na ito o ng isang idineklarang publisher, nangingibabaw ang mga claim nito at ibinabalik ito nang walang pagbabago, ibinabalik ang parehong statement error ng section 3.2.2, at nag-iissue ang console at /admin-api ng mga statement bilang realm na ito. Ang nakarehistrong scope (section 2) ay ang listahang maaaring i-issue sa client (oauthAllowedScope) at ibinabalik; hindi maaaring magdeklara ang isang registration ng sariling mga protektadong scope ng serbisyong ito. Inilalapat, iniimbak at ibinabalik ang mga default ng section 2 (client_secret_basic, authorization_code, code), sinusuri laban sa isa't isa ang grant_types at response_types at IPINAPATUPAD sa token at authorization endpoint, tinatanggihan ang jwks at jwks_uri nang magkasama, at kinukuha ang jwks_uri sa ilalim ng outbound policy at kina-cache (#120). Hindi ini-issue ang initial access token (section 3); ang pinagkakatiwalaang software statement ang sagot ng serbisyong ito sa isang saradong endpoint."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial: KINOKONSUMO, hindi inilalathala. Binabasa ng /admin/applications/new ang metadata document ng isang protected resource — idinikit, in-upload o kinuha mula sa URL — sinusuri ang bawat member ng section 2 at ang resource match ng section 3.3, at gumagawa ng application mula rito. Walang inilalathalang sariling protected resource metadata ang serbisyong ito, hindi nito binabasa ang resource_metadata parameter ng WWW-Authenticate (section 5), at hindi nito vine-verify ang signed_metadata."
+    "en": "e832dab8e214eb64",
+    "text": "partial: GINAGAMIT, at inilalathala para sa sariling mga API ng serbisyong ito at para sa resource na kinonpigura ng isang administrator sa isang Resource Authorization Server. Binabasa ng /admin/applications/new ang metadata document ng isang protected resource — idinikit, in-upload o kinuha mula sa URL —, sinusuri ang bawat miyembro ng section 2 at ang pagtutugma ng resource ng section 3.3, at gumagawa ng application mula rito. Hindi naglalathala ang serbisyong ito ng dokumento para sa bawat audience. Ang sarili nito ay ang mga API na management, account, reporting, AuthZEN, remote PEP at UMA protection, na ang mga Bearer at DPoP challenge ay may resource_metadata (section 5.1). Naglalathala ang isang Resource Authorization Server ng isa sa /.well-known/oauth-protected-resource, para sa resource na kinonpigura rito, at pinapangalanan ang mga resource na iyon sa protected_resources. Bilang client, hindi nito binabasa ang parameter na resource_metadata ng WWW-Authenticate, at hindi bineberipika ang signed_metadata."
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full para sa authorization server, at naka-off bilang default sa bawat realm (oauth2.clientIdMetadataDocuments). Ang kliyenteng ang client_id ay isang https URL sa listahan ng administrator ay binabasa mula sa dokumento roon: sa mga endpoint ng authorization, pushed authorization, token, device at backchannel authentication. May sariling mga setting ang mga opsyonal na bahagi. Mas mahigpit kaysa sa draft: dapat nakasulat ang URL sa normal nitong anyo, at dapat pampubliko ang address maliban kung naka-on ang oauth2.clientIdMetadataInternalAddresses. Bilang kliyente, inilalathala ng ugnayan sa federation na may FAPI profile ang sarili nitong dokumento."
+    "en": "1bd205d0cd778d50",
+    "text": "full para sa authorization server, at naka-off bilang default sa bawat realm (oauth2.clientIdMetadataDocuments). Ang client na ang client_id ay https URL na nasa listahan ng administrator ay binabasa mula sa dokumento roon: sa mga endpoint na authorization, pushed authorization, token, device at backchannel authentication. Kapag naka-on ang oauth2.clientIdMetadataAnyPublisher, binabasa rin ang client na walang naglista, para lang sa authorization code flow, at tinatanong ang isang tao sa bawat pagkakataon. May sariling mga setting ang mga opsyonal na bahagi. Mas mahigpit kaysa sa draft: dapat nakasulat ang URL sa normal nitong anyo, at dapat pampubliko ang address maliban kung naka-on ang oauth2.clientIdMetadataInternalAddresses. Bilang client, naglalathala ng sarili nitong dokumento ang isang federation relationship na may FAPI profile."
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial: iniisyu sa isang ahente tungkol sa sarili nito, sa pamamagitan ng token exchange na may requested_token_type wag, para sa isang authorization server na nakalista sa application ng client nito at sa loob ng hindi hihigit sa limang minuto. Ang grant ng isang rehistradong agent platform (typ oauth-wag+jwt) ay tinutubos bilang RFC 7523 assertion sa token endpoint, valid nang isang beses, para sa isang resource, at naka-bind sa DPoP o certificate key maliban kung hindi ito kailangan ng rehistrasyon nito. Walang refresh token, at hindi lumalampas ang token sa grant. Hindi suportado ang aud_tenant at ang token endpoint bilang aud. Kapag walang rehistradong platform, walang tinatanggap na grant."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal: hindi nagsasalita ng MCP ang serbisyong ito mismo; ang gateway o tool ang gumagawa nito. Ito ang authorization server at ang protected resource metadata na pinagbabatayan ng authorization ng MCP (RFC 8414, RFC 9728, RFC 8707), at JSON Schema ang mga request at response schema ng isang agent operation, gaya ng inputSchema at outputSchema ng MCP."
+    "en": "3b95a58b96d87fdc",
+    "text": "full para sa authorization server, ang tanging tungkulin ng serbisyong ito: hindi ito mismo nagsasalita ng MCP; client, server o gateway ang gumagawa niyon. OAuth 2.1 na may PKCE, metadata discovery (RFC 8414 at OpenID Connect), ang parameter na iss (RFC 9207), resource indicators (RFC 8707), protected resource metadata (RFC 9728) para sa mga resource na hino-host nito o kinonpigura rito, at ang lahat ng tatlong paraan para makilala ang client: inirehistro ng administrator, sa pamamagitan ng Client ID Metadata Document nito, at sa Dynamic Client Registration. Naka-off bilang default ang ikalawa, gayundin ang pagtanggap ng isa mula sa tagapaglathalang walang naglista (oauth2.clientIdMetadataAnyPublisher). Sarado ang ikatlo sa product mode maliban kung naka-on ang oauth2.openRegistration. Hinihingi lang ng development mode ang PKCE at eksaktong redirect URI kung naka-on ang oauth2.oauth21 o oauth2.rfc9700; laging hinihingi ito ng product."
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full para sa dalawang tungkulin nito bilang server: ang identity provider ng kumpanya na nag-iisyu ng Identity Assertion JWT Authorization Grant (ID-JAG) sa pamamagitan ng token exchange, at ang authorization server na tumutubos nito, na rito ay isang Resource Authorization Server na kinonpigura ng isang administrator."
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full para sa authorization server: ang client_credentials grant na may private_key_jwt assertion o client secret, para sa client na inirehistro o inilista ng isang administrator. Hindi ito maaaring gamitin ng client na tinanggap mula sa sinumang tagapaglathala."
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "Inilalagay ng RFC 9728 section 3 ang /.well-known/oauth-protected-resource bago ang path ng resource, kasama ang realm prefix. Ang identifier na iyon ang ibinabalik na miyembrong resource. Inihahain para sa sariling mga API ng serbisyong ito (/admin-api, /account-api, /report-api, /access/v1, /xacml/pep at /uma, bawat isa habang tumatanggap ito ng token) at para sa resource na kinonpigura ng isang administrator sa isang Resource Authorization Server, sa realm na pinapangalanan ng path. Hindi pinipili ng query ang dokumento. Kung wala, 404 ang path."
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "Isang authorization server at OpenID Provider: lahat ng limang grant, PKCE, DPoP, introspection, revocation, dynamic registration, UserInfo at RP-initiated logout, na may kasindaming pinangalanang authorization server na hiningi. Ino-on ng RFC 9700 mode ang mga pagtanggi ng BCP, at ino-on ng OAuth 2.1 mode (draft-ietf-oauth-v2-1-16) ang mga iyon at nagdadagdag ng sarili nito."
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "ANG IDENTITY PROVIDER AT AUTHORIZATION SERVER PARA SA MCP. Pinapa-sign in nito ang tao, hinihingi ang pahintulot niya, at iniisyu ang access token na ipinapakita ng MCP client sa MCP server, na para sa server na iyon lang. Ito rin ang identity provider ng kumpanya sa extension na Enterprise-Managed Authorization. Hindi ito MCP client o server: dumadaan ang mga mensaheng MCP sa pagitan ng dalawang iyon, o sa isang gateway, at hindi kailanman dito."
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",

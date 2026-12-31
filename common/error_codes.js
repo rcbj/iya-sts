@@ -14282,6 +14282,30 @@ const CODES = [
       'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
       'it was not redeemed.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint' },
+  { code: 'STS-OAUTH-1136',
+    summary: 'A client that this realm accepts only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside ' +
+      'the authorization code flow: device authorization, backchannel ' +
+      'authentication, introspection or the identity assertion issuer ' +
+      '(#3716). To let it, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: '401 invalid_client' },
+  { code: 'STS-OAUTH-1137',
+    summary: 'A Client ID Metadata Document of a client no administrator ' +
+      'listed was not fetched because this realm had fetched ' +
+      'oauth2.clientIdMetadataUnlistedPerMinute such documents in the last ' +
+      'minute, whatever their hosts and whoever asked (#3716). The client ' +
+      'is told to try again.',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1138',
+    summary: 'An RP-Initiated Logout request named a ' +
+      'post_logout_redirect_uri for a client accepted only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on, and the browser was not ' +
+      'sent there: such a client\'s addresses come from its own document. ' +
+      'The sign-out ends on this service\'s page (#3716). To have its ' +
+      'addresses followed, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: 'RP-Initiated Logout 1.0 section 3' },
   { code: 'STS-OAUTH-1139',
     summary: 'A token exchange asked for a Kerberos token from a ' +
       'subject_token that was not verified, or that was itself issued from ' +

@@ -1342,6 +1342,11 @@ app.use(function (req, res, next) {
       res.setHeader('Reporting-Endpoints',
                     cspReports.reportingEndpoints(prefix));
     }
+    // A REFUSAL BY ONE OF THIS SERVICE'S OWN APIS SAYS WHERE A TOKEN FOR IT
+    // COMES FROM (RFC 9728 section 5.1, #3716).
+    if (res.getHeader('WWW-Authenticate')) {
+      require('../oauth-oidc/own_resource_metadata').point(req, res);
+    }
     // A SIGN-IN STEP'S ID LEAVES THE ADDRESS (#1454): `common/step_address.ts`.
     const location = res.getHeader('Location');
     if (typeof location === 'string' && location.indexOf('?') > 0) {

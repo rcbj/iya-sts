@@ -4288,6 +4288,7 @@ op `getConsent`(`parameters/0/schema`: SignInId,
       `base`?: string;
       `client`?: WithIdName;
       `clientDisplay`?: NullableObject30;
+      @js(#{`description`:"The host, and any port that is not the default, that the answer is sent to, or the scheme of an application's own address. Empty where the protocol names none."}) `redirectHost`?: string;
       `resources`?: (string)[];
       `lifetimeHours`?: numeric;
       `scopes`?: ({

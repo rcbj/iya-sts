@@ -476,8 +476,8 @@
     "text": "来自 Client ID Metadata Document 且未使用的客户端"
   },
   "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
-    "en": "804792c46d39bc18",
-    "text": "移除从其 Client ID Metadata Document 注册、且其文档 90 天内未被获取的每个客户端（除非某个代理的凭据指定了它），以及没有客户端使用的徽标和已到期的开发文档。"
+    "en": "e3c2dc16bc3beea9",
+    "text": "移除每个由其 Client ID Metadata Document 注册、且文档 90 天未被获取的客户端（没有管理员列出的为 30 天），除非某个代理的凭据指向它；同时移除没有客户端使用的徽标和已结束的开发文档。"
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

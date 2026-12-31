@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "تشفير رمز التحديث (إلى مفاتيح نطاق الثقة هذا نفسه)"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "رمز الوصول الذي يقدمه العميل إلى خادم MCP، ومعه ID Token ورمز التحديث وتأكيد الهوية (ID-JAG): هي نفسها الخاصة بـ OAuth 2.0 / OIDC أعلاه، بالمفاتيح نفسها والإعدادات نفسها."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "تأكيد عميل بالمفتاح الموجود في مستند البيانات الوصفية للعميل أو في تسجيله، وإثبات DPoP، وتأكيد هوية يُستبدل لدى Resource Authorization Server."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "رمز التحديث، كما يفعل OAuth 2.0 / OIDC."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "رمز التحديث."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`، أي SHA-256 على verifier."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "لا يوقع أي رسالة MCP ولا يقرأها ولا ينقلها. يتحقق خادم MCP من رمز الوصول بنفسه، باستخدام JWK Set الخاص بهذا الـ realm."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "تأكيد العميل"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "إثبات DPoP"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "طلب SAML 2.0 `<AuthnRequest>` الذي يرسله إلى موفّر هوية أجنبي، مغلّفًا، بخوارزمية RSA-SHA256 على exclusive c14n — الموقِّع نفسه الذي يمر به كل مستند آخر هنا — و`<LogoutRequest>` الذي يُبلغ شريكًا بتسجيل خروج من هنا، مغلّفًا أو بوصفه توقيع الاستعلام المنفصل لربط Redirect."

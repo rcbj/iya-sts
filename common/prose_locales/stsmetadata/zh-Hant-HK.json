@@ -172,8 +172,8 @@
     "text": "full：註冊客戶端，傳回其認證資料與註冊存取權杖；軟件聲明（第 2.3 節）會依此領域的金鑰或已宣告發行者的金鑰驗證，其宣告具有優先權並原封不動地傳回，第 3.2.2 節的兩種聲明錯誤都會傳回，而主控台與 /admin-api 會以此領域的身分簽發聲明。已註冊的範圍（第 2 節）即該客戶端可被簽發的清單（oauthAllowedScope），並會傳回；註冊不得宣告本服務自己的受保護範圍。第 2 節的預設值會被套用、儲存並傳回（client_secret_basic、authorization_code、code），grant_types 與 response_types 會相互檢查並在權杖與授權端點「強制執行」，同時提供 jwks 與 jwks_uri 會被拒絕，而 jwks_uri 會依對外原則擷取並快取（#120）。不簽發初始存取權杖（第 3 節）；受信任的軟件聲明是本服務對封閉端點的答案。"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial：「取用」而非發布。/admin/applications/new 會讀取受保護資源的元數據文件——貼上、上傳或從 URL 擷取——檢查第 2 節的每個成員以及第 3.3 節的資源比對，並據以建立應用程式。本服務不發布自己的受保護資源元數據，不讀取 WWW-Authenticate 的 resource_metadata 參數（第 5 節），也不驗證 signed_metadata。"
+    "en": "e832dab8e214eb64",
+    "text": "partial: 會讀取，並為本服務自己的 API 以及管理員在 Resource Authorization Server 上配置的資源發布。/admin/applications/new 讀取受保護資源的元數據文件（貼上、上傳或從 URL 擷取），檢查第 2 節的每個成員和第 3.3 節的資源比對，並據此建立應用程式。本服務不會為每個對象發布文件。它自己的是管理、帳戶、報表、AuthZEN、遠端 PEP 和 UMA 保護 API，其 Bearer 和 DPoP 質詢帶有 resource_metadata（第 5.1 節）。Resource Authorization Server 在 /.well-known/oauth-protected-resource 為其配置的資源發布文件，並在 protected_resources 中列出這些資源。作為用戶端，它不讀取 WWW-Authenticate 的 resource_metadata 參數，也不驗證 signed_metadata。"
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",

@@ -59,6 +59,9 @@ const JOBS = {
   envoy: 'sts_ext_authz_envoy.js',
   agentgatewaygrpc: 'sts_ext_authz_agentgateway.js'
 };
+// Jobs beside those, of a gateway that has one: agentgateway as a protected
+// Model Context Protocol server (#3716).
+const MORE = { 'sts_mcp_agentgateway.js': 'agentgateway' };
 // How each of these products, or the languages they are written in, spells
 // "do not verify the certificate".
 const UNVERIFIED = new RegExp(['insecure', 'skip[_-]?(ssl|tls|cert|verif)',
@@ -167,7 +170,9 @@ function checkConfiguration(t) {
   log.debug('Entering checkConfiguration().');
   const jobs = Object.keys(GATEWAYS).map(function (name) {
     return 'tests/protocol/' + JOBS[name];
-  });
+  }).concat(Object.keys(MORE).map(function (file) {
+    return 'tests/protocol/' + file;
+  }));
   const given = fs.readdirSync(path.join(ROOT, 'tests/agent-gateways'))
     .map(function (name) {
       return 'tests/agent-gateways/' + name;
@@ -210,7 +215,9 @@ function checkJobs(t) {
     return row.agentGateway + '=' + row.file;
   }).sort().join(','), Object.keys(GATEWAYS).map(function (name) {
     return name + '=' + JOBS[name];
-  }).sort().join(','), 'each gateway has one job, which names it');
+  }).concat(Object.keys(MORE).map(function (file) {
+    return MORE[file] + '=' + file;
+  })).sort().join(','), 'each gateway has its jobs, which name it');
   log.debug('Leaving checkJobs().');
 }
 

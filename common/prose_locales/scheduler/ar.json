@@ -476,8 +476,8 @@
     "text": "عملاء من مستندات Client ID Metadata Document غير مستخدمين"
   },
   "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
-    "en": "804792c46d39bc18",
-    "text": "يزيل كل عميل سُجل من مستند Client ID Metadata Document الخاص به ولم يُجلب مستنده منذ 90 يومًا، ما لم يذكره اعتماد أحد الوكلاء، والشعارات التي لا يستخدمها أي عميل، ومستندات التطوير المنتهية."
+    "en": "e3c2dc16bc3beea9",
+    "text": "تزيل كل عميل مسجل من Client ID Metadata Document الخاص به لم يُجلب مستنده منذ 90 يومًا، أو 30 يومًا لمن لم يدرجه أي مسؤول، ما لم يذكره اعتماد أحد الوكلاء، وكذلك الشعارات التي لا يستخدمها أي عميل ومستندات التطوير التي انتهت."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

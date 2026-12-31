@@ -409,6 +409,27 @@ const DOCUMENTS = [
       log.debug("Leaving must().");
       return publicKeySet(d.keys, "the JWKS");
     } },
+  // What a Model Context Protocol client reads first is the resource's own
+  // document (#3716). This service's APIs are resources too.
+  { family: "Model Context Protocol (MCP) authorization", spec: "RFC 9728",
+    path: "/.well-known/oauth-protected-resource/admin-api",
+    type: JSON_TYPE, json: true, badCredential: "ignored",
+    must: function (d) {
+      log.debug("Entering must().");
+      const bad = [];
+      if (d.resource !== base + "/admin-api") {
+        bad.push("resource is " + d.resource + "; RFC 9728 section 3.3 " +
+                 "makes a conforming client reject that");
+      }
+      if (String(d.authorization_servers) !== base) {
+        bad.push("authorization_servers is " + d.authorization_servers);
+      }
+      if ((d.scopes_supported || []).indexOf("admin:read") < 0) {
+        bad.push("scopes_supported does not name admin:read");
+      }
+      log.debug("Leaving must().");
+      return bad;
+    } },
 
   // -- Verifiable credentials, and the DID documents behind them ----------
   { family: "Verifiable Credentials (OID4VCI / OID4VP)", spec: "OpenID4VCI 1.0",
@@ -1301,8 +1322,9 @@ const WELL_KNOWN_ELSEWHERE = {
     "sts_agent_resource_as.js reads the document when one is configured.",
   "/.well-known/oauth-protected-resource/*":
     "the resource path, RFC 9728 section 3, including a realm prefix " +
-    "inserted before the well-known segment; 404 until that resource is " +
-    "configured, and sts_agent_resource_as.js fetches it then.",
+    "inserted before the well-known segment. This service's own APIs have " +
+    "one, and /admin-api's is read above; any other is a 404 until that " +
+    "resource is configured, and sts_agent_resource_as.js fetches it then.",
   "/*/.well-known/openid-configuration": "the issuer-path form, section 4",
   "/.well-known/openid-credential-issuer/*":
     "the inserted-path form, section 4",

@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "Encryption ng refresh token (para sa sariling mga key ng realm na ito)"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "Ang access token na ipinapakita ng client sa MCP server, at ang ID Token, refresh token at identity assertion (ID-JAG) na kasama nito: ang sa OAuth 2.0 / OIDC, sa itaas, gamit ang parehong mga key at parehong mga setting."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "Isang client assertion gamit ang key sa metadata document o rehistrasyon ng client, isang DPoP proof, at isang identity assertion na tinutubos sa isang Resource Authorization Server."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "Ang refresh token, gaya ng ginagawa ng OAuth 2.0 / OIDC."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "Ang refresh token."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`, SHA-256 sa verifier."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "Hindi ito pumipirma, bumabasa o nagdadala ng anumang mensaheng MCP. Ang MCP server mismo ang nagbeberipika ng access token, gamit ang JWK Set ng realm na ito."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "Assertion ng client"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "Patunay na DPoP"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "Ang SAML 2.0 `<AuthnRequest>` na ipinapadala nito sa isang dayuhang identity provider, enveloped, RSA-SHA256 sa exclusive c14n — ang parehong signer na dinadaanan ng bawat iba pang dokumento dito — at ang `<LogoutRequest>` na nagsasabi sa partner ng isang sign-out dito, enveloped o bilang detached query signature ng Redirect binding."

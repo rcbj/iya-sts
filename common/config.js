@@ -12367,7 +12367,8 @@ const SETTINGS = [
                  'Document, draft-ietf-oauth-client-id-metadata-document-' +
                  '03). Off, the default, such a client_id is treated like ' +
                  'any other. On, only the URLs that ' +
-                 'oauth2.clientIdMetadataAllowed names are accepted, and ' +
+                 'oauth2.clientIdMetadataAllowed names are accepted, unless ' +
+                 'oauth2.clientIdMetadataAnyPublisher is on, and ' +
                  'the authorization server metadata says ' +
                  'client_id_metadata_document_supported.' },
   { key: 'oauth2.clientIdMetadataAllowed', group: 'OAuth 2.0 / OIDC',
@@ -12380,6 +12381,24 @@ const SETTINGS = [
                  'every document it serves. Compared as written. Empty, the ' +
                  'default, accepts none. Taking an entry off the list ' +
                  'refuses its clients at once.' },
+  { key: 'oauth2.clientIdMetadataAnyPublisher', group: 'OAuth 2.0 / OIDC',
+    label: 'Accept a Client ID Metadata Document from any publisher',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_ANY_PUBLISHER', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Off, the default, only a document that ' +
+                 'oauth2.clientIdMetadataAllowed names is accepted. On, so ' +
+                 'is one at any other public https address, which is what a ' +
+                 'Model Context Protocol client nobody registered needs. ' +
+                 'Such a client may use the authorization code flow only, ' +
+                 'and a person is asked every time, with a warning that ' +
+                 'nobody has checked it, whatever oauth2.consentRequired ' +
+                 'says. Its redirect_uris are its own document\'s, so ' +
+                 'until the person has answered that question for the ' +
+                 'request, any error the request meets is shown on this ' +
+                 'service\'s page and never sent to the client, in every ' +
+                 'mode. ' +
+                 'While this is on, ' +
+                 'oauth2.clientIdMetadataInternalAddresses has no effect.' },
   { key: 'oauth2.clientIdMetadataMinCacheS', group: 'OAuth 2.0 / OIDC',
     label: 'Least Client ID Metadata Document cache (s)',
     env: 'STS_OAUTH2_CLIENT_ID_METADATA_MIN_CACHE_S', type: 'int',
@@ -12411,7 +12430,21 @@ const SETTINGS = [
     description: 'How many clients this realm holds from Client ID ' +
                  'Metadata Documents. One more is refused until the ' +
                  'clean-up job removes those whose document was not ' +
-                 'fetched for 90 days, or an administrator does.' },
+                 'fetched for 90 days, or an administrator does. Clients ' +
+                 'accepted only by oauth2.clientIdMetadataAnyPublisher may ' +
+                 'fill three quarters of it, and are removed after 30 days.' },
+  { key: 'oauth2.clientIdMetadataUnlistedPerMinute',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Documents of unlisted clients fetched per minute',
+    env: 'STS_OAUTH2_CLIENT_ID_METADATA_UNLISTED_PER_MINUTE', type: 'int',
+    dflt: 600, min: 1, max: 100000, runtime: true,
+    description: 'How many Client ID Metadata Documents of clients accepted ' +
+                 'only by oauth2.clientIdMetadataAnyPublisher this realm ' +
+                 'fetches in a minute, every host and every caller counted ' +
+                 'together, beside the limits on one host and on one ' +
+                 'caller. One more is refused, and the client is told to ' +
+                 'try again. Documents an administrator listed are not ' +
+                 'counted.' },
   { key: 'oauth2.clientIdMetadataInternalAddresses',
     group: 'OAuth 2.0 / OIDC',
     label: 'Fetch Client ID Metadata Documents from internal addresses',
@@ -12421,7 +12454,8 @@ const SETTINGS = [
                  'fetched from a loopback, private, link-local or reserved ' +
                  'address. Off, the default. The draft allows it only for ' +
                  'development and testing. On, ' +
-                 'security.outboundAllowedHosts still decides.' },
+                 'security.outboundAllowedHosts still decides. It has no ' +
+                 'effect while oauth2.clientIdMetadataAnyPublisher is on.' },
   { key: 'oauth2.clientIdMetadataSameOriginRedirects',
     group: 'OAuth 2.0 / OIDC',
     label: 'Hold a document client\'s redirect URIs to its own origin',

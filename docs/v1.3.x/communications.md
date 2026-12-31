@@ -80,7 +80,7 @@ public IP address and a cloud metadata address are refused.
 | A client's `jwks_uri` | The registered value, when a key is needed |
 | GNAP `interact.finish` push URI | Named by the client in its grant request. Held to `gnap.pushFinish` and https in product |
 | XACML PEP notification URL | Configured for the PEP. Held to the same address rules |
-| A Client ID Metadata Document, and its logo | Off by default. Only a URL or origin the administrator listed, or one an administrator registers from. A public address only, unless `oauth2.clientIdMetadataInternalAddresses` is on |
+| A Client ID Metadata Document, and its logo | Off by default. Only a URL or origin the administrator listed, or one an administrator registers from; any public address while `oauth2.clientIdMetadataAnyPublisher` is on. A public address only, unless `oauth2.clientIdMetadataInternalAddresses` is on |
 | A `sector_identifier_uri` | Fetched once, when the client registers it |
 | An RFC 9101 `request_uri` | Only the address the client registered |
 | A status list in a credential | Only under a signature from a trusted issuer |

@@ -110,7 +110,9 @@ function childMain() {
       grants: audit.loggedPath('/t?pre-authorized_code=P2403&tx_code=X' +
                                '&subject_token=S&device_code=D' +
                                '&code_verifier=V&logout_token=L' +
-                               '&actor_token=A')
+                               '&actor_token=A'),
+      consent: audit.loggedPath('/oauth2/authorize?client_id=c' +
+                                '&consent_answer=CA2403')
     };
     require('fs').writeFileSync(process.env.DLC_OUT,
       JSON.stringify({ log: records.join('\n'), library: library }));
@@ -208,6 +210,9 @@ async function run(t) {
           '&code_verifier=(redacted)&logout_token=(redacted)' +
           '&actor_token=(redacted)',
           '3: the grants\' codes, tokens and verifier are replaced');
+  t.equal(lib.consent, '/oauth2/authorize?client_id=c' +
+          '&consent_answer=(redacted)',
+          '3: the consent screen\'s one-time answer tag is replaced');
 
   const dev = inChild('development');
   t.equal(dev.error, undefined, 'the development child ran');

@@ -192,10 +192,11 @@ The door of the sign-in surface's `GET /oauth2/consent`.
 | `view.client.id` | string |  |  |
 | `view.client.name` | string |  |  |
 | `view.clientDisplay` | object |  |  |
-| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, and this service's copy of its logo. |
+| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, this service's copy of its logo, and whether every redirect URI it registers is on the person's own machine. |
 | `view.clientDisplay.document.development` | boolean |  |  |
 | `view.clientDisplay.document.host` | string |  |  |
 | `view.clientDisplay.document.logo` | string |  |  |
+| `view.clientDisplay.document.loopbackOnly` | boolean |  |  |
 | `view.clientDisplay.document.reviewed` | boolean |  |  |
 | `view.clientDisplay.logo` | string |  |  |
 | `view.clientDisplay.logoOrigin` | string |  |  |
@@ -229,6 +230,7 @@ The door of the sign-in surface's `GET /oauth2/consent`.
 | `view.limits[].rows[].value` | string |  |  |
 | `view.limits[].type` | string |  |  |
 | `view.protocol` | string |  |  |
+| `view.redirectHost` | string |  | The host, and any port that is not the default, that the answer is sent to, or the scheme of an application's own address. Empty where the protocol names none. |
 | `view.resources` | list |  |  |
 | `view.resources[]` | string |  |  |
 | `view.scopes` | list |  |  |
@@ -1905,10 +1907,11 @@ The door of the sign-in surface's `GET /authn/totp, /authn/webauthn, /authn/back
 | `view.backup.remaining` | number |  |  |
 | `view.backup.total` | number |  |  |
 | `view.clientDisplay` | object |  |  |
-| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, and this service's copy of its logo. |
+| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, this service's copy of its logo, and whether every redirect URI it registers is on the person's own machine. |
 | `view.clientDisplay.document.development` | boolean |  |  |
 | `view.clientDisplay.document.host` | string |  |  |
 | `view.clientDisplay.document.logo` | string |  |  |
+| `view.clientDisplay.document.loopbackOnly` | boolean |  |  |
 | `view.clientDisplay.document.reviewed` | boolean |  |  |
 | `view.clientDisplay.logo` | string |  |  |
 | `view.clientDisplay.logoOrigin` | string |  |  |
@@ -2117,10 +2120,11 @@ The door of the sign-in surface's `GET /authn/totp, /authn/webauthn, /authn/back
 | `view.backup.remaining` | number |  |  |
 | `view.backup.total` | number |  |  |
 | `view.clientDisplay` | object |  |  |
-| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, and this service's copy of its logo. |
+| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, this service's copy of its logo, and whether every redirect URI it registers is on the person's own machine. |
 | `view.clientDisplay.document.development` | boolean |  |  |
 | `view.clientDisplay.document.host` | string |  |  |
 | `view.clientDisplay.document.logo` | string |  |  |
+| `view.clientDisplay.document.loopbackOnly` | boolean |  |  |
 | `view.clientDisplay.document.reviewed` | boolean |  |  |
 | `view.clientDisplay.logo` | string |  |  |
 | `view.clientDisplay.logoOrigin` | string |  |  |
@@ -7557,10 +7561,11 @@ The door of the sign-in surface's `GET /authn/login`.
 | `view.certificate.signInAction` | string |  | Where the sign-in shell has no pending id and `certSignIn.handoff` is on (#1342): the direct name's `POST /tls/sign-in`. The navigation token is not a member of this object. |
 | `view.chooseRoles` | boolean |  |  |
 | `view.clientDisplay` | object |  |  |
-| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, and this service's copy of its logo. |
+| `view.clientDisplay.document` | object |  | A client registered from its Client ID Metadata Document: the host of its client_id, whether its publisher was reviewed, whether it is under development, this service's copy of its logo, and whether every redirect URI it registers is on the person's own machine. |
 | `view.clientDisplay.document.development` | boolean |  |  |
 | `view.clientDisplay.document.host` | string |  |  |
 | `view.clientDisplay.document.logo` | string |  |  |
+| `view.clientDisplay.document.loopbackOnly` | boolean |  |  |
 | `view.clientDisplay.document.reviewed` | boolean |  |  |
 | `view.clientDisplay.logo` | string |  |  |
 | `view.clientDisplay.logoOrigin` | string |  |  |
