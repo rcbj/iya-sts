@@ -281,6 +281,13 @@ function run(t) {
           String(statements.read));
   t.equal(statements.found.join('\n'), '',
           'none names a DN but as it may be shown');
+  // And the shown form decides nothing: the owner rules are asked about who
+  // is bound.
+  const asked = source.match(/serviceAccountWriteRefusal\([^;]*?\)\)/g) || [];
+  t.check(asked.length >= 2 && !asked.some(function (one) {
+    return /shownBoundDn/.test(one);
+  }), 'and no owner rule is asked with the form for a text',
+          String(asked.length));
   log.debug('Leaving run().');
 }
 
