@@ -11,8 +11,9 @@
 // accepts ML-DSA-44/65/87 (RFC 9964, COSE -48 to -50) and the five composites
 // of draft-ietf-jose-pq-composite-sigs-07 (provisional COSE -54 to -58) on
 // issuerAuth and DeviceAuth while keys.postQuantumSigning is on and
-// oid4vc.walletCompatibility is off; the issuer signs ES256 unless
-// oid4vci.mdocSigningAlgorithm names one of them.
+// oid4vc.walletCompatibility is off. The issuer signs ML-DSA-87 unless
+// oid4vci.mdocSigningAlgorithm names another (#3753). ES256 stays
+// selectable.
 //
 // EVERY SIGNATURE IS CHECKED, OR MADE, BY AN INDEPENDENT IMPLEMENTATION:
 // noble's ML-DSA, and for a composite `webauthn_attestation_kit.js`'s
@@ -23,10 +24,10 @@
 //
 // What it holds:
 //
-//   A. the configuration's COSE list: -7 and -9 by default; the chosen
-//      post-quantum identifier first where the setting names one, and not
-//      while keys.postQuantumSigning is off or the wallet compatibility
-//      mode is on;
+//   A. the configuration's COSE list: ML-DSA-87, then -7 and -9, by
+//      default; another post-quantum identifier first where the setting
+//      names one, and not while keys.postQuantumSigning is off or the
+//      wallet compatibility mode is on;
 //   B. per algorithm: a document signer of that key under the ML-DSA-87
 //      IACA; an MSO whose signature verifies independently; a device key of
 //      that algorithm in the MSO as an AKP COSE_Key; a presentation whose
@@ -268,8 +269,9 @@ async function body(t) {
             }),
           'A1. the mdoc list names ML-DSA-44/65/87 and all five composites',
           JSON.stringify(PQ));
-  t.equal(vcConfigs.vciSigningAlgsFor(CONFIG_ID).join(','), '-7,-9',
-          'A2. by default the configuration offers -7 and -9 only');
+  t.equal(vcConfigs.vciSigningAlgsFor(CONFIG_ID).join(','),
+          String(PQ['ML-DSA-87']) + ',-7,-9',
+          'A2. by default the configuration offers ML-DSA-87, then -7 and -9');
   set('oid4vci.mdocSigningAlgorithm', 'ML-DSA-65-ES256');
   t.equal(vcConfigs.vciSigningAlgsFor(CONFIG_ID).join(','),
           String(PQ['ML-DSA-65-ES256']) + ',-7,-9',

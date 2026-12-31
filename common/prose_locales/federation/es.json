@@ -480,7 +480,7 @@
     "text": "EXIGIR QUE EL LogoutRequest Y EL LogoutResponse SAML DEL SOCIO ESTÉN FIRMADOS, como saml-profiles-2.0-os sección 4.4.4.1 dice que DEBEN estarlo. ACTIVADO de forma predeterminada y SIEMPRE activado en modo producto, donde se rechaza desactivarlo (STS-FED-0132). Desactivado — solo en desarrollo — acepta un mensaje de cierre de sesión SIN FIRMAR, lo que permite a cualquiera que pueda nombrar la sesión de socio de una persona terminarla: un socio en pruebas que todavía no puede firmar es la única razón para hacerlo. Una firma que SÍ está presente se verifica en cualquier caso."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "3c1a87044ac471e4",
+    "en": "93e3f29273e3216d",
     "text": "EL TIPO DE CLAVE PARA LA QUE CIFRA UN SOCIO: rsa-3072 (el predeterminado para SAML 2.0 y WS-Federation) o ec-p256 (el predeterminado para OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — o, solo para OpenID Connect, uno poscuántico (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), una clave AKP publicada en el JWKS de la relación sin certificado, de Internet-Drafts que pocos socios implementan todavía. Cambiarlo emite de inmediato una clave nueva de ese tipo y conserva la anterior durante federation.encryptionKeyGraceS, como hace una rotación."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {

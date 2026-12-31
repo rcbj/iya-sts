@@ -344,6 +344,9 @@ module.exports = {
         policy.acceptCause('di', 'eddsa-jcs-2022') === null,
       'bbs-2023 is governed as a Data Integrity suite');
       config.clearOverride('vc.acceptedCryptosuites');
+      t.check(policy.acceptCause('di', 'bbs-2023').code === 'STS-KEYS-0184' &&
+        policy.signCause('di', 'bbs-2023').code === 'STS-KEYS-0188',
+      'an empty list signs and accepts bbs-2023 only where it names it');
 
       // A configured list's first usable element is the default; empty is not.
       t.check(policy.defaultJoseAlg() === 'RS256', 'by default, RS256');

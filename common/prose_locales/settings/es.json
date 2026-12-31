@@ -668,7 +668,7 @@
     "text": "Suite de prueba ZCAP"
   },
   "gnap.zcapCryptosuite|description": {
-    "en": "f7ababc25c32be76",
+    "en": "8de50d6767500e6e",
     "text": "La prueba Data Integrity con la que se firma un token zcap, y la única que este dominio acepta de vuelta. eddsa-jcs-2022 (una recomendación del W3C) firma el propio JSON, de modo que lo firmado es lo que lee un servidor de recursos. mldsa44-jcs-2024 y slhdsa128-jcs-2024 son poscuánticas, de un First Public Working Draft del W3C. ADVERTENCIA: Ed25519Signature2020 es para compatibilidad con verificadores que no conocen nada más nuevo — firma la canonicalización RDF de la capacidad en lugar del JSON, solo es segura aquí porque el @context está fijado, y un servidor de recursos no puede verificarla sin un procesador JSON-LD. Cambiarla deja inservibles los tokens zcap ya emitidos."
   },
   "gnap.accessTokenLifetimeS|label": {
@@ -1656,8 +1656,8 @@
     "text": "Algoritmos ofrecidos"
   },
   "webauthn.algorithms|description": {
-    "en": "76eceec573347508",
-    "text": "`pubKeyCredParams`, por orden de preferencia — los algoritmos COSE en los que este servicio aceptará una credencial. Los nombres son grafías JOSE y se asignan a identificadores COSE mediante la tabla propia de `authn/webauthn.js`, que es el módulo que verifica la firma: los poscuánticos de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) y `ML-DSA-87` (-50); los totalmente especificados de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) y `Ed448` (-53), cuya curva se comprueba contra la clave; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` de RFC 8812 (-47, secp256k1); y `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) y `RS512` (-259). Una credencial cuyo algoritmo no está en esta lista se rechaza (WebAuthn Level 3 sección 7.1). Un nombre fuera de esa tabla se descarta con una advertencia en lugar de enviarse, porque ofrecer un algoritmo que este servicio no puede verificar produce una credencial que se registra y luego nunca funciona. **El valor predeterminado solicita siete, en este orden: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; un autenticador toma el primero que admite, así que el orden es una preferencia, y cualquier otro algoritmo puede marcarse. Ciertos navegadores en Windows son incompatibles con `ES384`; desmárquelo donde se usen. `RS1` de SHA-1 (-65535) puede nombrarse, pero solo se ofrece y acepta mientras `webauthn.insecureAlgorithms` está activado (solo desarrollo); `webauthn.pqcOnly` reduce la lista a sus algoritmos poscuánticos. **Los cinco compuestos híbridos `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) y `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) nunca se solicitan de forma predeterminada y pueden marcarse: una firma solo se verifica cuando se verifican tanto su mitad ML-DSA como su mitad clásica (ECDSA P-384, ECDSA P-256 o Ed25519). Sus identificadores COSE son la solicitud del borrador y la IANA aún no los ha asignado, y todavía pocos autenticadores crean una llave así."
+    "en": "3ec58e15ab380ac7",
+    "text": "`pubKeyCredParams`, por orden de preferencia — los algoritmos COSE en los que este servicio aceptará una credencial. Los nombres son grafías JOSE y se asignan a identificadores COSE mediante la tabla propia de `authn/webauthn.js`, que es el módulo que verifica la firma: los poscuánticos de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) y `ML-DSA-87` (-50); los totalmente especificados de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) y `Ed448` (-53), cuya curva se comprueba contra la clave; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` de RFC 8812 (-47, secp256k1); y `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) y `RS512` (-259). Una credencial cuyo algoritmo no está en esta lista se rechaza (WebAuthn Level 3 sección 7.1). Un nombre fuera de esa tabla se descarta con una advertencia en lugar de enviarse, porque ofrecer un algoritmo que este servicio no puede verificar produce una credencial que se registra y luego nunca funciona. **El valor predeterminado solicita siete, en este orden: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `RS256`**; un autenticador toma el primero que admite, así que el orden es una preferencia, y cualquier otro algoritmo puede marcarse. Ciertos navegadores en Windows son incompatibles con `ES384`; desmárquelo donde se usen. `RS1` de SHA-1 (-65535) puede nombrarse, pero solo se ofrece y acepta mientras `webauthn.insecureAlgorithms` está activado (solo desarrollo); `webauthn.pqcOnly` reduce la lista a sus algoritmos poscuánticos. **Los cinco compuestos híbridos `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) y `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) nunca se solicitan de forma predeterminada y pueden marcarse: una firma solo se verifica cuando se verifican tanto su mitad ML-DSA como su mitad clásica (ECDSA P-384, ECDSA P-256 o Ed25519). Sus identificadores COSE son la solicitud del borrador y la IANA aún no los ha asignado, y todavía pocos autenticadores crean una llave así."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -2212,7 +2212,7 @@
     "text": "Suites Data Integrity de firma"
   },
   "vc.cryptosuites|description": {
-    "en": "3be8a2fb2911c2b3",
+    "en": "2b63d7638ec4d4ea",
     "text": "Los conjuntos criptográficos W3C Data Integrity con los que firma este dominio, en orden: emisión por VC API, la lista de estado Bitstring, zcap y bbs-2023. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.**"
   },
   "vc.acceptedCryptosuites|label": {
@@ -2220,7 +2220,7 @@
     "text": "Suites Data Integrity aceptadas"
   },
   "vc.acceptedCryptosuites|description": {
-    "en": "3148c6ff243294cb",
+    "en": "14f8d1996c5b088c",
     "text": "Los conjuntos criptográficos W3C Data Integrity que este dominio acepta: pruebas de titular, verificación por VC API, zcap y pruebas derivadas bbs-2023. **Vacío, el valor por defecto, acepta lo que cada uno ya acepta.**"
   },
   "pki.acceptedSignatureAlgorithms|label": {
@@ -3276,7 +3276,7 @@
     "text": "Curva EdDSA"
   },
   "oauth2.eddsaCurve|description": {
-    "en": "50f1e06ce5bab91f",
+    "en": "0475bd389792062d",
     "text": "En qué curva de Edwards se hace una firma EdDSA. RFC 8037 registra UN solo valor de algoritmo para ambas curvas y pone la curva en la propia clave, así que un cliente que registra id_token_signed_response_alg=\"EdDSA\" no tiene forma de decir cuál quiere — esta es esa forma. AMBAS claves se publican en el JWKS valga esto lo que valga, con kid distintos, de modo que un verificador sigue el kid del encabezado y no necesita saber nada de este ajuste; de lo contrario, cambiarlo dejaría colgado a cada cliente con un JWKS en caché."
   },
   "oauth2.jwtBearerGrant|label": {
@@ -3588,7 +3588,7 @@
     "text": "Algoritmo de las respuestas firmadas"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "5e44b8590c6df0a9",
+    "en": "97010fe2045ed978",
     "text": "Cuál de las claves de firma del dominio firma una respuesta de recurso, según su algoritmo JWS (RFC 9421 sección 3.3.7). La firma nombra la clave por su kid publicado, y la clave está en /oauth2/jwks con este alg. ES256 es uno de los tres que FAPI 2.0 permite; EdDSA es solo su variante Ed25519 (oauth2.eddsaCurve debe ser Ed25519). Las opciones ML-DSA son poscuánticas, y un cliente debe admitir la RFC 9964 para verificarlas. Las opciones ML-DSA compuestas (draft-ietf-jose-pq-composite-sigs) son híbridas, y un cliente debe admitir ese borrador. FAPI 2.0 no permite ninguna de las opciones poscuánticas, así que un cliente FAPI 2.0 espera aquí ES256 o EdDSA."
   },
   "oauth2.accessTokenRequireDpop|label": {
@@ -4060,7 +4060,7 @@
     "text": "Algoritmos aceptados"
   },
   "openpgp.algorithms|description": {
-    "en": "f51a30de72243d25",
+    "en": "bdc7597868bef3d8",
     "text": "Los algoritmos OpenPGP que puede usar una clave, en orden de preferencia. Primero los algoritmos poscuánticos de RFC 9980: ML-DSA-65+Ed25519 y ML-DSA-87+Ed448 firman, igual que SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f y SLH-DSA-SHAKE-256s en una clave v6; ML-KEM-768+X25519 y ML-KEM-1024+X448 cifran. Después los nombres clásicos: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa sobre nistP256, nistP384 y nistP521, rsaSign y rsaEncryptSign, x25519, x448, ecdh sobre curve25519Legacy y las mismas curvas NIST, y rsaEncrypt. Un nombre ausente de esta lista se rechaza en el registro y en la verificación (STS-OPENPGP-0004). El valor predeterminado los nombra todos."
   },
   "openpgp.requireAttestation|label": {
@@ -5976,7 +5976,7 @@
     "text": "Cifrado del objeto de solicitud: curva EC"
   },
   "oauth2.requestObjectEncryptionCurve|description": {
-    "en": "f6f6ccc896216699",
+    "en": "681eaf79db2cc72c",
     "text": "La curva de la clave EC que cada dominio publica en /oauth2/jwks (use: enc) para el cifrado de objetos de solicitud con ECDH-ES. Igual que el tamaño de clave, un cambio llega a las claves creadas después."
   },
   "oauth2.pushedAuthorizationRequests|label": {
@@ -6680,7 +6680,7 @@
     "text": "Algoritmos aceptados en el JWT de un socio"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "cf9695561a162089",
+    "en": "92c565e94d562dde",
     "text": "Los algoritmos JWS con los que puede firmarse un ID Token o un token de acceso JWT de un socio de federación. RESTRINGE en lugar de ampliar: la familia de algoritmos sigue viniendo de la CLAVE del socio (una clave RSA solo admite RS*/PS*, una clave EC solo ES*, una clave AKP solo el alg que nombra), que es la regla que impide que un token que nombra HS256 se verifique usando una clave pública como secreto, y ningún valor aquí puede reintroducir `none` o un HMAC. Quite RS256 para exigir a un socio algo más fuerte. Los nombres poscuánticos (ML-DSA, SLH-DSA y los algoritmos ML-DSA compuestos, los de una clave AKP) solo se aceptan mientras keys.postQuantumSigning esté activado."
   },
   "federation.spNameIdFormat|label": {
@@ -7628,7 +7628,7 @@
     "text": "Grupos de intercambio de claves TLS"
   },
   "tls.groups|description": {
-    "en": "5f73d9a8c6503d0e",
+    "en": "3578ad5490b2af7c",
     "text": "Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; una \"/\" separa tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se omiten a propósito. Vacío significa el predeterminado del propio node, que ofrece solo X25519MLKEM768 de los híbridos e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "tls.groups|restartReason": {
@@ -7704,7 +7704,7 @@
     "text": "Algoritmos de firma TLS"
   },
   "tls.signatureAlgorithms|description": {
-    "en": "191d5a400637cac7",
+    "en": "384c380e4febefe3",
     "text": "Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador y que aceptan de un certificado de cliente, como lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la propia lista de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA sobre las curvas NIST, EdDSA, RSA-PSS y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se sigue cerrando entonces tras el handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "tls.signatureAlgorithms|restartReason": {
@@ -8156,7 +8156,7 @@
     "text": "Algoritmo de firma de mdoc"
   },
   "oid4vci.mdocSigningAlgorithm|description": {
-    "en": "32ee444928665914",
+    "en": "56607f2dabee2259",
     "text": "El algoritmo COSE con el que se firma el Mobile Security Object de un mso_mdoc que emite este dominio, y por tanto la clave que tiene su firmante del documento. ES256 (-7) por defecto, el algoritmo que verifican las billeteras ISO/IEC 18013-5; una oferta aún puede elegir ESP256 (-9) con la misma clave. Pueden elegirse ML-DSA-44, -65 y -87 (RFC 9964, COSE -48 a -50) y los compuestos ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 y ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, COSE provisionales -57, -56, -55, -54 y -58): ISO/IEC 18013-5 no enumera ninguno, así que una billetera estándar no verificará ese mdoc. Una elección poscuántica la firma un firmante del documento de esa clave bajo una segunda CA emisora (IACA) ML-DSA-87, publicada en GET /oid4vci/mdoc-iaca después de la primera; los metadatos la nombran primero, antes de -7 y -9, y la lista de estado de mdoc también se firma con ella. Se rechaza, sin firmar nada en su lugar, mientras keys.postQuantumSigning esté desactivado u oid4vc.walletCompatibility esté activado."
   },
   "oid4vci.credentialCertificateHeader|label": {
@@ -8356,7 +8356,7 @@
     "text": "Algoritmo de firma de una solicitud con Client Identifier x509"
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "El algoritmo JWS con el que se firma un Request Object con el Client Identifier x509_san_dns o x509_hash, y por tanto la clave del dominio sobre la que se emite el certificado del verificador. ES256 por defecto, que OpenID4VC HAIP exige que una billetera acepte. También se ofrecen los algoritmos poscuánticos y compuestos, para una billetera que los acepte; oid4vc.walletCompatibility los rechaza, y también keys.postQuantumSigning desactivado."
   },
   "oid4vp.requestObjectSigningAlgorithm|label": {
@@ -8780,7 +8780,7 @@
     "text": "Respuesta cifrada: algoritmos de clave ofrecidos"
   },
   "oid4vp.responseEncryptionKeyAlgs|description": {
-    "en": "6b36da5bfb73147f",
+    "en": "0ff51a8ead73a3bc",
     "text": "Las claves efímeras que una solicitud direct_post.jwt o dc_api.jwt ofrece en `client_metadata.jwks`, en orden — una clave por algoritmo, creada para esa única transacción y guardada sellada en ella. La billetera cifra para una que admita. El valor predeterminado ofrece primero el híbrido X-Wing (HPKE-10-KE, ML-KEM-768 + X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11), para que una billetera que pueda proteger la respuesta frente a un futuro adversario cuántico lo haga, y en segundo lugar la clave ECDH-ES P-256 que exige OpenID4VC HAIP, para que toda billetera HAIP aún pueda. Omitir ECDH-ES rechaza a toda billetera que solo tenga ese; una lista vacía se interpreta como ECDH-ES solo."
   },
   "oid4vp.statusListMaxCacheS|label": {
@@ -12036,7 +12036,7 @@
     "text": "Clave de la autoridad X.509"
   },
   "spiffe.x509KeyType|description": {
-    "en": "978e6d7161840de2",
+    "en": "30c9551ac6c8ae11",
     "text": "El tipo de clave de cada X509-SVID, y de la autoridad X.509 autofirmada a la que recurre un dominio sin jerarquía de certificados. Ya no decide la clave de la autoridad donde hay una jerarquía: esa es la CA emisora SPIFFE del dominio, bajo la raíz. EC P-256 por defecto porque es lo que emite SPIRE y lo que recomienda la especificación X509-SVID. RSA 4096 tarda varios segundos en generarse al arrancar, lo cual conviene saber antes de preguntarse por qué el endpoint del bundle todavía no responde."
   },
   "spiffe.x509KeyType|restartReason": {
@@ -16184,7 +16184,7 @@
     "text": "Puerto principal: grupos de intercambio de claves TLS"
   },
   "listenerMain.groups|description": {
-    "en": "de757708d429e2f2",
+    "en": "cb0472667d864229",
     "text": "Solo para la escucha del puerto principal: tls.groups. Vacío, el predeterminado, sigue a tls.groups; cualquier otro valor decide solo para esta escucha. Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como una lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; un \"/\" separa las tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se dejan fuera a propósito. Vacío significa el predeterminado propio de node, que de los híbridos solo ofrece X25519MLKEM768 e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerMain.groups|restartReason": {
@@ -16260,7 +16260,7 @@
     "text": "LDAPS: grupos de intercambio de claves TLS"
   },
   "listenerLdaps.groups|description": {
-    "en": "8db049e852f6906c",
+    "en": "ce78853d62871bdb",
     "text": "Solo para la escucha LDAPS: tls.groups. Vacío, el predeterminado, sigue a tls.groups; cualquier otro valor decide solo para esta escucha. Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como una lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; un \"/\" separa las tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se dejan fuera a propósito. Vacío significa el predeterminado propio de node, que de los híbridos solo ofrece X25519MLKEM768 e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerLdaps.groups|restartReason": {
@@ -16336,7 +16336,7 @@
     "text": "Depurador de protocolos: grupos de intercambio de claves TLS"
   },
   "listenerDebugger.groups|description": {
-    "en": "5030a6fb39f6cfaa",
+    "en": "72eea120b21b1c40",
     "text": "Solo para la escucha del depurador de protocolos: tls.groups. Vacío, el predeterminado, sigue a tls.groups; cualquier otro valor decide solo para esta escucha. Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como una lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; un \"/\" separa las tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se dejan fuera a propósito. Vacío significa el predeterminado propio de node, que de los híbridos solo ofrece X25519MLKEM768 e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerDebugger.groups|restartReason": {
@@ -16412,7 +16412,7 @@
     "text": "SPIRE Server API: grupos de intercambio de claves TLS"
   },
   "listenerSpiffeServer.groups|description": {
-    "en": "33633ac3177cf319",
+    "en": "4151e0623bab54de",
     "text": "Solo para la escucha de la SPIRE Server API: tls.groups. Vacío, el predeterminado, sigue a tls.groups; cualquier otro valor decide solo para esta escucha. Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como una lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; un \"/\" separa las tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se dejan fuera a propósito. Vacío significa el predeterminado propio de node, que de los híbridos solo ofrece X25519MLKEM768 e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerSpiffeServer.groups|restartReason": {
@@ -16488,7 +16488,7 @@
     "text": "SPIFFE Broker API: grupos de intercambio de claves TLS"
   },
   "listenerSpiffeBroker.groups|description": {
-    "en": "0f8bffec53501657",
+    "en": "baa7d3b0020ec881",
     "text": "Solo para la escucha de la SPIFFE Broker API: tls.groups. Vacío, el predeterminado, sigue a tls.groups; cualquier otro valor decide solo para esta escucha. Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como una lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; un \"/\" separa las tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se dejan fuera a propósito. Vacío significa el predeterminado propio de node, que de los híbridos solo ofrece X25519MLKEM768 e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerSpiffeBroker.groups|restartReason": {
@@ -16564,7 +16564,7 @@
     "text": "Canal entre celdas: grupos de intercambio de claves TLS"
   },
   "listenerCell.groups|description": {
-    "en": "74446fd43e10e422",
+    "en": "6c49472ee378ad38",
     "text": "Solo para la escucha del canal entre celdas: tls.groups. Vacío, el predeterminado, sigue a tls.groups; cualquier otro valor decide solo para esta escucha. Los grupos (EC)DHE que aceptan el puerto principal, LDAPS y la escucha del depurador, como una lista de grupos de OpenSSL (el ecdhCurve de node). El predeterminado pone los tres grupos híbridos poscuánticos en una primera tupla, luego X25519 y P-256, luego X448, P-384 y P-521; un \"/\" separa las tuplas, y a un cliente que admite un grupo de una tupla anterior a la del key share que envió se le pide uno de esa tupla. Los grupos de campo finito (ffdhe2048 y superiores) se dejan fuera a propósito. Vacío significa el predeterminado propio de node, que de los híbridos solo ofrece X25519MLKEM768 e incluye ffdhe2048 y ffdhe3072. Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerCell.groups|restartReason": {
@@ -16640,7 +16640,7 @@
     "text": "Puerto principal: algoritmos de firma TLS"
   },
   "listenerMain.signatureAlgorithms|description": {
-    "en": "58b37beb1f17b7ee",
+    "en": "231a8a1c101208b2",
     "text": "Solo para la escucha del puerto principal: tls.signatureAlgorithms. Vacío, el predeterminado, sigue a tls.signatureAlgorithms; cualquier otro valor decide solo para esta escucha. Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador, y que aceptan de un certificado de cliente, como una lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la lista propia de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA en las curvas NIST, EdDSA, RSA-PSS, y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se cierra igualmente después del handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerMain.signatureAlgorithms|restartReason": {
@@ -16652,7 +16652,7 @@
     "text": "LDAPS: algoritmos de firma TLS"
   },
   "listenerLdaps.signatureAlgorithms|description": {
-    "en": "381f625947ffa083",
+    "en": "170217d1aed3eb18",
     "text": "Solo para la escucha LDAPS: tls.signatureAlgorithms. Vacío, el predeterminado, sigue a tls.signatureAlgorithms; cualquier otro valor decide solo para esta escucha. Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador, y que aceptan de un certificado de cliente, como una lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la lista propia de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA en las curvas NIST, EdDSA, RSA-PSS, y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se cierra igualmente después del handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerLdaps.signatureAlgorithms|restartReason": {
@@ -16664,7 +16664,7 @@
     "text": "Depurador de protocolos: algoritmos de firma TLS"
   },
   "listenerDebugger.signatureAlgorithms|description": {
-    "en": "74f3755a88a4021d",
+    "en": "7e720171f0af4fad",
     "text": "Solo para la escucha del depurador de protocolos: tls.signatureAlgorithms. Vacío, el predeterminado, sigue a tls.signatureAlgorithms; cualquier otro valor decide solo para esta escucha. Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador, y que aceptan de un certificado de cliente, como una lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la lista propia de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA en las curvas NIST, EdDSA, RSA-PSS, y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se cierra igualmente después del handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerDebugger.signatureAlgorithms|restartReason": {
@@ -16676,7 +16676,7 @@
     "text": "SPIRE Server API: algoritmos de firma TLS"
   },
   "listenerSpiffeServer.signatureAlgorithms|description": {
-    "en": "4c5308f4cdc45590",
+    "en": "f76a4b913323cfcd",
     "text": "Solo para la escucha de la SPIRE Server API: tls.signatureAlgorithms. Vacío, el predeterminado, sigue a tls.signatureAlgorithms; cualquier otro valor decide solo para esta escucha. Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador, y que aceptan de un certificado de cliente, como una lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la lista propia de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA en las curvas NIST, EdDSA, RSA-PSS, y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se cierra igualmente después del handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerSpiffeServer.signatureAlgorithms|restartReason": {
@@ -16688,7 +16688,7 @@
     "text": "SPIFFE Broker API: algoritmos de firma TLS"
   },
   "listenerSpiffeBroker.signatureAlgorithms|description": {
-    "en": "62345f8e18505219",
+    "en": "83ca3976af80d9a1",
     "text": "Solo para la escucha de la SPIFFE Broker API: tls.signatureAlgorithms. Vacío, el predeterminado, sigue a tls.signatureAlgorithms; cualquier otro valor decide solo para esta escucha. Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador, y que aceptan de un certificado de cliente, como una lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la lista propia de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA en las curvas NIST, EdDSA, RSA-PSS, y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se cierra igualmente después del handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerSpiffeBroker.signatureAlgorithms|restartReason": {
@@ -16700,7 +16700,7 @@
     "text": "Canal entre celdas: algoritmos de firma TLS"
   },
   "listenerCell.signatureAlgorithms|description": {
-    "en": "aeab9d3a65658b6b",
+    "en": "78c8ac40de60b11d",
     "text": "Solo para la escucha del canal entre celdas: tls.signatureAlgorithms. Vacío, el predeterminado, sigue a tls.signatureAlgorithms; cualquier otro valor decide solo para esta escucha. Los esquemas de firma con los que firman el puerto principal, LDAPS y la escucha del depurador, y que aceptan de un certificado de cliente, como una lista de OpenSSL (los sigalgs de node) — también lo que anuncia un CertificateRequest. El predeterminado es la lista propia de OpenSSL sin DSA ni SHA-224, y con brainpool omitido por política: ML-DSA, ECDSA en las curvas NIST, EdDSA, RSA-PSS, y RSA PKCS #1 v1.5 con SHA-256 o superior. Vacío significa el predeterminado de OpenSSL, que ofrece DSA y SHA-224 en TLS 1.2 y brainpool en TLS 1.3 — un certificado de cliente cuya clave EC esté en una curva distinta de las NIST se cierra igualmente después del handshake (STS-TLS-0035). Una lista que no construye ningún contexto TLS detiene el servicio al arrancar."
   },
   "listenerCell.signatureAlgorithms|restartReason": {

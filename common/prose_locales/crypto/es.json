@@ -772,7 +772,7 @@
     "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "LOS CINCO FORMATOS DE TOKEN DE ACCESO, tres de los cuales no son JWT. jwt-signed pasa por el mismo firmante que cualquier otro JWT de aquí, con su cabecera `typ` gnap-at+jwt (#157); un biscuit se firma con la clave Ed25519 del dominio (la propia firma de bloque de Biscuit); una capacidad ZCAP-LD lleva una prueba Data Integrity en la suite que indica gnap.zcapCryptosuite — eddsa-jcs-2022 de forma predeterminada, mldsa44-jcs-2024 o slhdsa128-jcs-2024 con la clave poscuántica del dominio, o Ed25519Signature2020 por compatibilidad; un macaroon es una cadena HMAC-SHA256 bajo una clave derivada por servidor de recursos. También firma una respuesta HTTP con RFC 9421 cuando una instancia cliente lo pide."
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "El resumen bajo el que se almacena un ticket o un PCT"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "Cada token de acceso y token de actualización con `oauth2.accessTokenSigningAlg`, y el ID Token con `oauth2.idTokenSigningAlg` (ES384 por defecto en ambos; RS256 restablece el valor por defecto de OpenID Connect para el ID Token). Un cliente que registra `id_token_signed_response_alg` recibe ese algoritmo en su lugar, para su ID Token y para su Logout Token de back-channel por igual (sección 2.4: las mismas claves que los ID Tokens), de la tabla JWS compartida — cada curva, ambas curvas de Edwards, y las poscuánticas y compuestas. Una respuesta UserInfo firmada de la misma manera, más la familia HMAC (firmada con el propio `client_secret` de ese cliente, y por eso no necesita ninguna clave publicada) y `none`. **Y UNA RESPUESTA DE INTROSPECCIÓN JWT RFC 9701** (2026-09-13), con tipo `token-introspection+jwt`, en RS256 o en el `introspection_signed_response_alg` que registró el servidor de recursos — la misma tabla y la familia HMAC, nunca `none`. **Y UNA RESPUESTA DE RECURSO** (#178): una firma de mensaje HTTP RFC 9421 etiquetada `fapi-2-response`, con la clave del dominio que nombra `oauth2.httpSignatureResponseAlg` (ES256 de forma predeterminada; se ofrece ML-DSA), sobre la respuesta y, mediante `;req`, la solicitud a la que responde."
   },
   "crypto.families.oauth2-oidc.verifies": {

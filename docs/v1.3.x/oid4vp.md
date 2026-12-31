@@ -378,8 +378,9 @@ Appendix A) whose `expected_origins` names this service. A wallet refuses such
 a request if it is handed over by a page on another origin. The answer comes
 back through the page, encrypted by default (`dc_api.jwt`, to one of the keys
 made for this one sign-in, one per algorithm in
-`oid4vp.responseEncryptionKeyAlgs`: the X-Wing hybrid `HPKE-10-KE` first and
-ECDH-ES on P-256 second; `oid4vp.signInDcApiResponseMode` can ask for
+`oid4vp.responseEncryptionKeyAlgs`: HPKE-12-KE (ML-KEM-1024 + P-384) first
+and ECDH-ES on P-256 second, and X-Wing stays selectable;
+`oid4vp.signInDcApiResponseMode` can ask for
 `dc_api` in the clear). For this path the audience is `origin:<origin>`, so a
 presentation made for another path does not sign in here.
 The answer's `Origin` header must be this service's own (`STS-VC-0074`). A wallet on another device is reached by the platform over
@@ -584,7 +585,7 @@ uses `redirect_uri:`.
 
 The Verifier has a certificate of its own for them (OpenID4VP 1.0 section
 5.9.3), issued from the realm's JOSE Issuing CA over the realm key for
-`oid4vp.x509SigningAlgorithm` (ES256 by default). It is issued the first
+`oid4vp.x509SigningAlgorithm` (ES384 by default). It is issued the first
 time a request needs it, renewed a day before it expires, and replaced when
 the realm's key rotates. A request under either prefix is signed with that
 key and carries the chain in `x5c`: the certificate, the Issuing CA and the
@@ -675,14 +676,14 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `oid4vp.signInCrossDevice` | `OID4VP_SIGN_IN_CROSS_DEVICE` | `false` | yes | Offer a plain, relayable QR code for a wallet on another device. |
 | `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,mso_mdoc` | yes | The formats a sign-in asks for, in order of preference. Name `ldp_vc` to ask for bbs-2023 as well. An mso_mdoc signs somebody in only when this realm issued it. |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | yes | Whether a Digital Credentials API answer is encrypted (`dc_api.jwt`) or in the clear (`dc_api`). |
-| `oid4vp.responseEncryptionKeyAlgs` | `OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS` | `HPKE-10-KE,ECDH-ES` | yes | The ephemeral keys a `direct_post.jwt` or `dc_api.jwt` request offers, one per algorithm, in order. Leaving out `ECDH-ES` refuses every wallet that has only it; empty is read as `ECDH-ES` alone. |
+| `oid4vp.responseEncryptionKeyAlgs` | `OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS` | `HPKE-12-KE,ECDH-ES` | yes | The ephemeral keys a `direct_post.jwt` or `dc_api.jwt` request offers, one per algorithm, in order. The default is HPKE-12-KE then the P-256 ECDH-ES key HAIP requires. X-Wing stays selectable. Leaving out `ECDH-ES` refuses every wallet that has only it; empty is read as `ECDH-ES` alone. |
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | yes | The Client Identifier prefix of a sign-in's signed request (HAIP 1.0 requires `x509_hash`). |
 | `oid4vp.signInResponseMode` | `OID4VP_SIGN_IN_RESPONSE_MODE` | `direct_post.jwt` | yes | `direct_post.jwt` (encrypted, HAIP 1.0) or `direct_post` for a sign-in answered by link or QR code. |
 | `oid4vp.signInSelfIssued` | `OID4VP_SIGN_IN_SELF_ISSUED` | `false` | yes | Offer *Sign in with a self-issued ID* (SIOPv2) and the enrolment on `/portal/self-issued`. |
 | `oid4vp.siopIdTokenMaxAgeS` | `OID4VP_SIOP_ID_TOKEN_MAX_AGE_S` | `300` | yes | How old a self-issued ID Token's `iat` may be. |
 | `oid4vp.clientIdPrefix` | `OID4VP_CLIENT_ID_PREFIX` | `pre-registered` | yes | How a signed request an administrator starts names this Verifier: `pre-registered`, `decentralized_identifier`, `verifier_attestation`, `openid_federation`, `x509_san_dns` or `x509_hash`. A sign-in's is `oid4vp.signInClientIdPrefix`. |
 | `oid4vp.x509DnsName` | `OID4VP_X509_DNS_NAME` | *(empty)* | yes | The DNS name of the `x509_san_dns` Client Identifier. It must be the Response URI's host. Empty: the host of `global.publicBaseUrl`, else (development only) the request's host. |
-| `oid4vp.x509SigningAlgorithm` | `OID4VP_X509_SIGNING_ALGORITHM` | `ES256` | yes | The algorithm an `x509_san_dns` or `x509_hash` request is signed with: `ES256`, `ES384`, `ES512`, `PS256`, `RS256`, `EdDSA` or one of the [post-quantum algorithms](#post-quantum-algorithms). |
+| `oid4vp.x509SigningAlgorithm` | `OID4VP_X509_SIGNING_ALGORITHM` | `ES384` | yes | The algorithm an `x509_san_dns` or `x509_hash` request is signed with: `ES256`, `ES384`, `ES512`, `PS256`, `RS256`, `EdDSA` or one of the [post-quantum algorithms](#post-quantum-algorithms). |
 | `oid4vp.requestObjectSigningAlgorithm` | `OID4VP_REQUEST_OBJECT_SIGNING_ALGORITHM` | `ES384` | yes | The algorithm a signed request under the other prefixes is signed with: an RS, PS or ES algorithm, `EdDSA`, or one of the [post-quantum algorithms](#post-quantum-algorithms). |
 | `oid4vc.walletCompatibility` | `OID4VC_WALLET_COMPATIBILITY` | `false` | yes | [Wallet compatibility mode](#wallet-compatibility-mode): no post-quantum or composite algorithm in OpenID4VCI or OpenID4VP. |
 | `oid4vp.verifierAttestation` | `OID4VP_VERIFIER_ATTESTATION` | *(empty)* | yes | A Verifier Attestation JWT for the `verifier_attestation` prefix. **Warning:** empty, this realm attests itself. |

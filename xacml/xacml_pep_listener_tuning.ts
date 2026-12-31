@@ -47,11 +47,11 @@ const CIPHERS_DEFAULT = 'ECDHE-ECDSA-AES128-GCM-SHA256:' +
   'ECDHE-RSA-AES256-GCM-SHA384';
 const TLS13_DEFAULT = 'TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256,' +
   'TLS_CHACHA20_POLY1305_SHA256';
-const GROUPS_DEFAULT = 'X25519MLKEM768:SecP256r1MLKEM768:' +
-  'SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521';
+// The same strings as tls.groups and tls.signatureAlgorithms (#3753).
+const GROUPS_DEFAULT = 'SecP384r1MLKEM1024 / X448:P-384:P-521';
 const SIGALGS_DEFAULT = 'mldsa65:mldsa87:mldsa44:' +
-  'ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:' +
-  'ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:' +
+  'ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed448:' +
+  'rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:' +
   'rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:' +
   'rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512';
 

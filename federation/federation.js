@@ -1693,8 +1693,11 @@ function encryptionFamilyOf(record) {
 
 function defaultKeyTypeFor(protocol) {
   log.debug("Entering defaultKeyTypeFor().");
+  // P-384 for OpenID Connect (#3753). P-256 stays a choice an
+  // administrator names on the relationship. The other protocols stay
+  // RSA-3072.
   log.debug("Leaving defaultKeyTypeFor().");
-  return protocol === 'oidc' ? 'ec-p256' : 'rsa-3072';
+  return protocol === 'oidc' ? 'ec-p384' : 'rsa-3072';
 }
 
 function defaultManagementFor(family, keyType) {

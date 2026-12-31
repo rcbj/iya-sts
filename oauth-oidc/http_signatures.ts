@@ -45,7 +45,7 @@
 //
 // ---------------------------------------------------------------------------
 // THE RESPONSE (section 5.3.2.1). Signed with the realm key
-// `oauth2.httpSignatureResponseAlg` names (ES256 by default), the key the
+// `oauth2.httpSignatureResponseAlg` names (ES384 by default), the key the
 // realm's JWKS publishes with that `alg`, named by its published kid. Under
 // RFC 9421 section 3.3.7 a JWS name never travels as the `alg` parameter, so
 // the JWK's own `alg` is how a client learns the algorithm. That is why the

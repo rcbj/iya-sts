@@ -196,7 +196,7 @@
     "text": "partial : jetons signés en Ed25519 avec des faits portant le modèle de jeton de RFC 9767, blocs d’atténuation Datalog, et vérification par un autorisateur exécuté sous des limites. Les blocs tiers ne sont pas implémentés."
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial : capacités racines et déléguées avec une preuve de délégation Data Integrity — eddsa-jcs-2022 par défaut, mldsa44-jcs-2024 ou slhdsa128-jcs-2024 (post-quantiques), ou Ed25519Signature2020 pour la compatibilité, par domaine (gnap.zcapCryptosuite) — vérifiées contre un document de contrôleur que publie ce service, avec un chargeur de documents hors ligne. L’invocation de capacités sur HTTP n’est pas implémentée ; la capacité est présentée à la place comme jeton d’accès GNAP."
   },
   "stsmetadata.specs.rfc7642.coverage": {

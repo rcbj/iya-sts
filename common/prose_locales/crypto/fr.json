@@ -772,7 +772,7 @@
     "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "LES CINQ FORMATS DE JETON D’ACCÈS, dont trois ne sont pas des JWT. jwt-signed passe par le même signataire que tous les autres JWT ici, avec l’en-tête `typ` gnap-at+jwt (#157) ; un biscuit est signé avec la clé Ed25519 du domaine (la signature de bloc propre à Biscuit) ; une capacité ZCAP-LD porte une preuve Data Integrity dans la suite que nomme gnap.zcapCryptosuite — eddsa-jcs-2022 par défaut, mldsa44-jcs-2024 ou slhdsa128-jcs-2024 avec la clé post-quantique du domaine, ou Ed25519Signature2020 pour la compatibilité ; un macaroon est une chaîne HMAC-SHA256 sous une clé dérivée par serveur de ressources. Il signe également une réponse HTTP avec la RFC 9421 lorsqu’une instance de client en demande une."
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "L’empreinte sous laquelle un ticket ou un PCT est stocké"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "Chaque jeton d’accès et jeton d’actualisation avec `oauth2.accessTokenSigningAlg`, et l’ID Token avec `oauth2.idTokenSigningAlg` (ES384 par défaut pour les deux ; RS256 rétablit la valeur par défaut d’OpenID Connect pour l’ID Token). Un client qui enregistre `id_token_signed_response_alg` obtient cet algorithme à la place, pour son ID Token comme pour son Logout Token back-channel (section 2.4 : les mêmes clés que les ID Tokens), tiré de la table JWS partagée — chaque courbe, les deux courbes d’Edwards, et les algorithmes post-quantiques et composites. Une réponse UserInfo signée de la même manière, plus la famille HMAC (signée avec le propre `client_secret` de ce client, raison pour laquelle elle ne nécessite aucune clé publiée) et `none`. **AINSI QU’UNE RÉPONSE D’INTROSPECTION JWT RFC 9701** (2026-09-13), de type `token-introspection+jwt`, en RS256 ou avec l’`introspection_signed_response_alg` que le serveur de ressources a enregistré — la même table et la famille HMAC, jamais `none`. **AINSI QU’UNE RÉPONSE DE RESSOURCE** (#178) : une signature de message HTTP RFC 9421 étiquetée `fapi-2-response`, avec la clé du domaine que nomme `oauth2.httpSignatureResponseAlg` (ES256 par défaut ; ML-DSA proposé), sur la réponse et, par `;req`, sur la requête à laquelle elle répond."
   },
   "crypto.families.oauth2-oidc.verifies": {

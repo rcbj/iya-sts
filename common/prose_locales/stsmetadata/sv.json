@@ -196,7 +196,7 @@
     "text": "partial: Ed25519-signerade tokener med fakta som bär RFC 9767:s tokenmodell, Datalog-block för försvagning, och verifiering med en auktoriserare som körs under gränser. Tredjepartsblock är inte implementerade."
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial: rot- och delegerade capabilities med ett Data Integrity-delegeringsbevis — eddsa-jcs-2022 som standard, mldsa44-jcs-2024 eller slhdsa128-jcs-2024 (postkvant), eller Ed25519Signature2020 för kompatibilitet, per sfär (gnap.zcapCryptosuite) — verifierade mot ett kontrollantdokument som den här tjänsten publicerar, med en dokumentladdare som arbetar offline. Anrop av capabilities över HTTP är inte implementerat; capability presenteras i stället som en GNAP-åtkomsttoken."
   },
   "stsmetadata.specs.rfc7642.coverage": {

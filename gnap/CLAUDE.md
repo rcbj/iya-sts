@@ -1179,9 +1179,10 @@ which since #578 reads the approval page's view and answers it over
 token's Ed25519Signature2020 proof needed RDF dataset canonicalization, which
 the RS job does not write out, so it only resolved the verification method to
 the published key. The default suite is now `eddsa-jcs-2022` and the job checks
-the proof itself: RFC 8785, two SHA-256 hashes, node's Ed25519. The
-compatibility suite is still checked only by the service, which is one of the
-reasons it is not the default.
+the proof itself: RFC 8785, two SHA-256 hashes, node's Ed25519. Since #3753
+the default suite is `mldsa44-jcs-2024`. `eddsa-jcs-2022` stays selectable.
+The compatibility suite is still checked only by the service, which is one of
+the reasons it is not the default.
 
 ## The documents, answers and codes are the model's (#1579, 2026-11-10)
 
@@ -1377,8 +1378,9 @@ refused when the list does not admit it (#2587) — one code,
 
 ## ZCAP PROOF SUITES (2026-09-22, #43)
 
-`gnap.zcapCryptosuite`, per realm: **`eddsa-jcs-2022` by default**,
-`mldsa44-jcs-2024` and `slhdsa128-jcs-2024` (post-quantum, W3C FPWD), and
+`gnap.zcapCryptosuite`, per realm: **`mldsa44-jcs-2024` by default** since
+#3753, `slhdsa128-jcs-2024` (post-quantum, W3C FPWD), `eddsa-jcs-2022`
+(selectable; it was the default from #43), and
 `Ed25519Signature2020` **for compatibility only, with a warning in
 `docs/v1.3.x/gnap.md`**. `token_zcap.ts`'s header argues the choice from the texts:
 RFC 9767 names ZCAP-LD v0.3, which requires a Data Integrity proof and pins no

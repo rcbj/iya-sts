@@ -127,11 +127,11 @@ async function run(t) {
   try {
     t.log.info('=== A. the policy every TLS listener is built from ===');
     const opts = tlsServer.protocolOptions();
-    t.check(/^X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 \//
+    t.check(/^SecP384r1MLKEM1024 \/ X448:P-384:P-521$/
               .test(String(opts.ecdhCurve || '')) &&
             !/ffdhe/i.test(String(opts.ecdhCurve)),
-            'the groups are the three post-quantum hybrids first, and no ' +
-            'finite-field group', String(opts.ecdhCurve));
+            'the groups are SecP384r1MLKEM1024, then X448, P-384 and ' +
+            'P-521, and no finite-field group', String(opts.ecdhCurve));
     t.check(!!opts.sigalgs && !/dsa_sha|sha224|brainpool/i.test(
               opts.sigalgs.replace(/mldsa\d+/g, '')),
             'the signature list has no DSA and no SHA-224 scheme, and ' +

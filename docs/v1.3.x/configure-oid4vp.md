@@ -208,7 +208,7 @@ the realm's CA the first time a request needs it.
 
 The wallet must trust the service Root (`trust_anchor_pem`). The
 `x509_hash` value changes whenever the certificate does: on renewal, on key
-rotation, or when `oid4vp.x509SigningAlgorithm` (default `ES256`) changes.
+rotation, or when `oid4vp.x509SigningAlgorithm` (default `ES384`) changes.
 
 ### The other prefixes
 
@@ -400,7 +400,7 @@ for a wallet that needs it:
 | `oid4vp.signInResponseMode` | `direct_post.jwt` | `direct_post` for a wallet that cannot encrypt. |
 | `oid4vp.signInClientIdPrefix` | `x509_hash` | `pre-registered` for a wallet that knows `oid4vp.clientId` out of band. |
 | `oid4vp.signInDcApiResponseMode` | `dc_api.jwt` | `dc_api` for a Digital Credentials API answer in the clear. |
-| `oid4vp.responseEncryptionKeyAlgs` | `HPKE-10-KE,ECDH-ES` | The keys an encrypted answer may be encrypted to. Leaving out `ECDH-ES` refuses every wallet that has only it. |
+| `oid4vp.responseEncryptionKeyAlgs` | `HPKE-12-KE,ECDH-ES` | The keys an encrypted answer may be encrypted to. HPKE-12-KE is ML-KEM-1024 + P-384; X-Wing stays selectable. Leaving out `ECDH-ES` refuses every wallet that has only it. |
 | `oid4vp.walletInvocation` | `openid4vp` | `haip-vp` hands the request over under `haip-vp://`. |
 | `oid4vp.signInCrossDevice` | `false` | `true` offers **Show a QR code instead**, for a wallet on another device. A QR code can be relayed to a victim, so it is off. |
 | `oid4vp.signInTtlS` | `300` | How long a sign-in waits for the wallet and the browser. |

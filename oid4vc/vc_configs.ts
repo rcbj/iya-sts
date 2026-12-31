@@ -463,7 +463,7 @@ class VcConfigs {
       // an issuance under the setting is then refused rather than signed
       // classically in its place (`vc_mdoc_issue.ts`, `signingRefusal()`).
       const chosen = String(this.deps.config.value(
-        'oid4vci.mdocSigningAlgorithm') || 'ES256');
+        'oid4vci.mdocSigningAlgorithm') || 'ML-DSA-87');
       const row = algorithmRegistry.byId(chosen);
       const pq = row && row.pqc !== null &&
         algorithmRegistry.coseIds('cose.mdoc').indexOf(row.cose) >= 0

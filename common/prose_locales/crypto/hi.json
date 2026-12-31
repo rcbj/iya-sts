@@ -772,7 +772,7 @@
     "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "पाँच एक्सेस-टोकन प्रारूप, जिनमें से तीन JWT नहीं हैं। jwt-signed उसी हस्ताक्षरकर्ता से गुजरता है जिससे यहाँ प्रत्येक अन्य JWT गुजरता है, उसके हेडर का `typ` gnap-at+jwt है (#157); biscuit क्षेत्र की Ed25519 कुंजी से हस्ताक्षरित होता है (Biscuit का अपना ब्लॉक हस्ताक्षर); ZCAP-LD क्षमता उस सुइट में Data Integrity प्रमाण रखती है जिसे gnap.zcapCryptosuite नाम देता है — डिफ़ॉल्ट eddsa-jcs-2022, क्षेत्र की पोस्ट-क्वांटम कुंजी के साथ mldsa44-jcs-2024 या slhdsa128-jcs-2024, अथवा संगतता के लिए Ed25519Signature2020; मैकरून प्रत्येक संसाधन सर्वर के लिए व्युत्पन्न कुंजी के अधीन HMAC-SHA256 शृंखला है। जब कोई क्लाइंट इंस्टेंस माँगे, तो यह RFC 9421 से HTTP उत्तर पर भी हस्ताक्षर करता है।"
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "वह डाइजेस्ट जिसके अंतर्गत टिकट या PCT संग्रहीत होता है"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "प्रत्येक एक्सेस टोकन और रिफ्रेश टोकन `oauth2.accessTokenSigningAlg` से, तथा ID Token `oauth2.idTokenSigningAlg` से (दोनों डिफ़ॉल्ट रूप से ES384; RS256 ID Token के लिए OpenID Connect का अपना डिफ़ॉल्ट बहाल करता है)। जो क्लाइंट `id_token_signed_response_alg` पंजीकृत करता है, उसे अपने ID Token और अपने बैक-चैनल Logout Token, दोनों के लिए वही एल्गोरिदम मिलता है (अनुभाग 2.4: ID Token जैसी ही कुंजियाँ), साझा JWS तालिका में से — प्रत्येक वक्र, दोनों Edwards वक्र, तथा पोस्ट-क्वांटम और कम्पोजिट वाले। हस्ताक्षरित UserInfo उत्तर भी उसी तरह, साथ में HMAC परिवार (उस क्लाइंट के अपने `client_secret` से हस्ताक्षरित, इसीलिए प्रकाशित कुंजी की ज़रूरत नहीं) और `none`। **तथा एक RFC 9701 JWT इंट्रोस्पेक्शन उत्तर** (2026-09-13), प्रकार `token-introspection+jwt`, RS256 में या संसाधन सर्वर द्वारा पंजीकृत `introspection_signed_response_alg` में — वही तालिका और HMAC परिवार, कभी `none` नहीं। **तथा एक संसाधन उत्तर** (#178): `fapi-2-response` टैग वाला RFC 9421 HTTP संदेश हस्ताक्षर, विश्वास क्षेत्र की उस कुंजी से जिसे `oauth2.httpSignatureResponseAlg` नाम देता है (डिफ़ॉल्ट ES256; ML-DSA प्रस्तावित), उत्तर पर और, `;req` द्वारा, उस अनुरोध पर जिसका वह उत्तर है।"
   },
   "crypto.families.oauth2-oidc.verifies": {

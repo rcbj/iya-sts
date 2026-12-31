@@ -103,6 +103,9 @@ async function test() {
             LDP_CONFIG_ID + "\". Offered: " +
     Object.keys(configs).join(", "));
 
+  // bbs-2023 is signed only where the list names it (#3753).
+  await common.allowBbs(issuerBase);
+
   // The wallet, after the checks above so a missing service still fails with
   // the message naming what to start.
   await common.provisionWallet(issuerBase,

@@ -605,7 +605,8 @@ class EstConsole {
     }
     const profile = asked.profile ||
       core.defaultProfile(FAMILY, { kind: asked.kind, id: asked.identifier });
-    const keyAlg = asked.keyAlg || 'ec-p256';
+    // P-384 when the form names none (#3753). P-256 stays selectable.
+    const keyAlg = asked.keyAlg || 'ec-p384';
     const described = stsCrypto.certificateKeyAlgorithm(keyAlg) || {};
     if (described.kind === 'pqc' && described.use === 'kem' &&
         profile !== 'key-encipherment') {

@@ -466,6 +466,8 @@ let ACCESS_TOKEN = "";
 async function test() {
   log.debug("Entering test().");
   log.info("Running the DID-named issuer checks against " + issuerBase);
+  // The ldp_vc configurations are bbs-2023, signed only where named (#3753).
+  await common.allowBbs(issuerBase);
   ACCESS_TOKEN = await common.holderAccessToken(issuerBase, "vc-did-holder");
   const meta = await metadataAdvertisesTheDid();
   await theDidResolvesAndTheOriginProvesIt(meta);

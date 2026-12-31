@@ -180,10 +180,10 @@ function familyOf(alg, curveSpecs) {
              keyAlg: name.toLowerCase() };
   }
   const curve = name === 'EdDSA'
-    ? String(config.value('oauth2.eddsaCurve') || 'Ed25519') : '';
+    ? String(config.value('oauth2.eddsaCurve') || 'Ed448') : '';
   const spec = (curveSpecs || []).filter(function (one) {
     return one.alg === name &&
-           (name !== 'EdDSA' || (one.curve || 'Ed25519') === curve);
+           (name !== 'EdDSA' || (one.curve || 'Ed448') === curve);
   })[0];
   if (!spec) {
     log.debug("Leaving familyOf(). No key family.");
@@ -1111,7 +1111,7 @@ function familyForSlot(familySlot, current, curveSpecs) {
   if (/^EdDSA:/.test(familySlot)) {
     const curve = familySlot.slice('EdDSA:'.length);
     const spec = (curveSpecs || []).filter(function (one) {
-      return one.alg === 'EdDSA' && (one.curve || 'Ed25519') === curve;
+      return one.alg === 'EdDSA' && (one.curve || 'Ed448') === curve;
     })[0];
     log.debug("Leaving familyForSlot(). EdDSA.");
     return { slot: familySlot, kind: 'curve', alg: 'EdDSA',

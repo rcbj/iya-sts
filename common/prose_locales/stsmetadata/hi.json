@@ -196,7 +196,7 @@
     "text": "partial: Ed25519-हस्ताक्षरित टोकन, RFC 9767 का टोकन मॉडल लेकर आने वाले facts के साथ, Datalog क्षीणन ब्लॉक, और सीमाओं के अंतर्गत चलाए authorizer से सत्यापन। तृतीय-पक्ष ब्लॉक लागू नहीं हैं।"
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial: Data Integrity प्रत्यायोजन प्रमाण के साथ मूल और प्रत्यायोजित capability — डिफ़ॉल्ट eddsa-jcs-2022, mldsa44-jcs-2024 या slhdsa128-jcs-2024 (post-quantum), या संगतता के लिए Ed25519Signature2020, प्रति क्षेत्र (gnap.zcapCryptosuite) — इस सेवा द्वारा प्रकाशित नियंत्रक दस्तावेज़ के विरुद्ध सत्यापित, ऑफ़लाइन दस्तावेज़ लोडर के साथ। HTTP पर capability आमंत्रण लागू नहीं है; capability इसके बजाय GNAP एक्सेस टोकन के रूप में प्रस्तुत की जाती है।"
   },
   "stsmetadata.specs.rfc7642.coverage": {

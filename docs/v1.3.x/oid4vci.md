@@ -684,7 +684,7 @@ See [Configuration](configuration.md) for how a value is resolved. Every
 **Yes.** `dc+sd-jwt` and `jwt_vc_json` credentials can be signed with any
 asymmetric JWS algorithm, ML-DSA (RFC 9964), SLH-DSA and composite ML-DSA
 included (`oid4vci.credentialSigningAlgorithm`, ES384 by default), and proofs
-of possession verify under them. `mso_mdoc` credentials are ES256 by default.
+of possession verify under them. `mso_mdoc` credentials are ML-DSA-87 by default. ES256 stays selectable, and a stock ISO/IEC 18013-5 wallet verifies only that.
 `oid4vci.mdocSigningAlgorithm` may name ML-DSA-44, ML-DSA-65 or ML-DSA-87
 (RFC 9964, COSE `-48` to `-50`) or one of the five composites of
 draft-ietf-jose-pq-composite-sigs-07 (ML-DSA-87-ES384 `-57`, ML-DSA-65-ES384

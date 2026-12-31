@@ -196,7 +196,7 @@
     "text": "partial: mga token na naka-sign sa Ed25519 na may mga fact na nagdadala ng token model ng RFC 9767, mga Datalog attenuation block, at verification na may authorizer na pinatatakbo sa ilalim ng mga limitasyon. Hindi naipatupad ang mga third-party block."
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial: mga root at delegated capability na may Data Integrity delegation proof — eddsa-jcs-2022 bilang default, mldsa44-jcs-2024 o slhdsa128-jcs-2024 (post-quantum), o Ed25519Signature2020 para sa compatibility, bawat realm (gnap.zcapCryptosuite) — vine-verify laban sa controller document na inilalathala ng serbisyong ito, gamit ang offline document loader. Hindi naipatupad ang capability invocation sa HTTP; sa halip, ipinapakita ang capability bilang GNAP access token."
   },
   "stsmetadata.specs.rfc7642.coverage": {

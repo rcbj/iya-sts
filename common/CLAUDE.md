@@ -950,9 +950,11 @@ to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
   asks RS256 only of a client that registers it (`oidcc-idtoken-rs256`). No
   upgrade pin: an upgraded install moves too, and the release note says how
   to put RS256 back. `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
-  falls back to, is still NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
-  (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
-  has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
+  falls back to, is still NOT changed. `oid4vp.x509SigningAlgorithm` and
+  `oauth2.httpSignatureResponseAlg` are ES384 since #3753 (ES256 stays
+  selectable; HAIP still requires a wallet to accept ES256, and FAPI 2.0
+  Message Signing allows it). `scep.raKeyAlgorithm` stays RSA (RFC 8894
+  key transport), DKIM
   has no ECDSA, and **`ssf.signingAlgorithm` RS256**: the CAEP
   Interoperability Profile 1.0 has a transmitter sign every SET with RS256,
   and the OpenID SSF conformance suite refuses ES384
@@ -1118,8 +1120,9 @@ whole set.
   36415737694).
 
 **THE OTHER TWO DECISIONS.**
-* **OpenID4VP offers the X-Wing key first and the HAIP P-256 ECDH-ES key
-  second** (`oid4vp.responseEncryptionKeyAlgs`, `oid4vc/CLAUDE.md`).
+* **OpenID4VP offers HPKE-12-KE (ML-KEM-1024 + P-384) first and the HAIP
+  P-256 ECDH-ES key second** (`oid4vp.responseEncryptionKeyAlgs`,
+  `oid4vc/CLAUDE.md`). X-Wing stays selectable (#3753).
 * **A refresh token's KEM key pair is DERIVED**, from the realm's
   refresh-token secret through the KEM's own DeriveKeyPair
   (`deriveJweKemKeyPair()`). That secret is already persisted, sealed, shared

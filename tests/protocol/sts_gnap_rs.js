@@ -31,10 +31,12 @@
 //   biscuit        the protobuf walked here and the authority block's Ed25519
 //                  signature verified against the published root key, and the
 //                  proof's next secret shown to be the next key's private half
-//   zcap           the realm's default suite, eddsa-jcs-2022 (#43): the
-//                  verification method resolved through the published
-//                  controller document to a Multikey that is the published
-//                  Ed25519 key, then the Data Integrity proof verified HERE —
+//   zcap           eddsa-jcs-2022, which this job names (#3753: the shipped
+//                  default is mldsa44-jcs-2024, and this file verifies
+//                  Ed25519 with node's crypto): the verification method
+//                  resolved through the published controller document to a
+//                  Multikey that is the published Ed25519 key, then the
+//                  Data Integrity proof verified HERE —
 //                  RFC 8785 written out below, SHA-256 of the proof
 //                  configuration and of the capability, and node's Ed25519.
 //                  Until 2026-09-22 the proof was Ed25519Signature2020, which
@@ -521,6 +523,9 @@ async function test() {
   log.info("=== 0. the realm and a registered resource server ===");
   await h.createRealm("GNAP resource servers");
   await h.setting("gnap.continueWaitS", 0);
+  // This file verifies the zcap proof with node's Ed25519. The shipped
+  // default is mldsa44-jcs-2024 (#3753), so the suite is named here.
+  await h.setting("gnap.zcapCryptosuite", "eddsa-jcs-2022");
   // The resource server sections 2, 2b and 6 present tokens at (#586).
   await h.usePeer();
   await h.ensurePerson(OWNER);
@@ -760,7 +765,7 @@ async function test() {
                           "exactly one proof");
                 const proof = cap.proof;
                 assert.strictEqual(material.zcap.cryptosuite, "eddsa-jcs-2022",
-                                   "/gnap/keys names the realm's suite");
+                                   "/gnap/keys names the suite this job set");
                 assert.strictEqual(proof.type, "DataIntegrityProof");
                 assert.strictEqual(proof.cryptosuite, "eddsa-jcs-2022");
                 assert.strictEqual(proof.proofPurpose, "capabilityDelegation");

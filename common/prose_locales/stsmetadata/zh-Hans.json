@@ -196,7 +196,7 @@
     "text": "partial：Ed25519 签名的令牌，其事实承载 RFC 9767 的令牌模型，支持 Datalog 衰减块，并通过在限制下运行的授权器进行验证。未实现第三方块。"
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial：带 Data Integrity 委托证明的根能力和委托能力——默认 eddsa-jcs-2022，也可选 mldsa44-jcs-2024 或 slhdsa128-jcs-2024（后量子），或为兼容起见使用 Ed25519Signature2020，按领域设置（gnap.zcapCryptosuite）——针对本服务发布的控制器文档进行验证，使用离线文档加载器。未实现通过 HTTP 调用能力；能力改为作为 GNAP 访问令牌出示。"
   },
   "stsmetadata.specs.rfc7642.coverage": {

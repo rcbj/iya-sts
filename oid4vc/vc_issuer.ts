@@ -2599,7 +2599,7 @@ class VcIssuer {
     if (format === 'mso_mdoc') {
       const mdocIssue = require('./vc_mdoc_issue');
       const configured = String(this.deps.config.value(
-        'oid4vci.mdocSigningAlgorithm') || 'ES256');
+        'oid4vci.mdocSigningAlgorithm') || 'ML-DSA-87');
       const configuredId = mdocIssue.postQuantumAlgs()[configured];
       if (!chosen) {
         chosen = configuredId !== undefined ? String(configuredId) : '-7';
@@ -3991,10 +3991,13 @@ class VcIssuer {
         // where `oid4vci.mdocSigningAlgorithm` names a post-quantum
         // algorithm this realm may sign with now, and published wherever
         // one is held, so a wallet that kept such an mdoc still finds its
-        // anchor after the setting goes back. The P-256 IACA stays FIRST
-        // and alone by default: what every stock wallet reads.
+        // anchor after the setting goes back. The P-256 IACA stays first.
+        // The post-quantum IACA is published when the setting names a
+        // post-quantum algorithm, which is ML-DSA-87 by default (#3753).
+        // A stock wallet still reads the first certificate; set the
+        // algorithm to ES256 to publish only that one.
         const configured = String(config.value(
-          'oid4vci.mdocSigningAlgorithm') || 'ES256');
+          'oid4vci.mdocSigningAlgorithm') || 'ML-DSA-87');
         const mdocIssue = require('./vc_mdoc_issue');
         let pqPem = String(authority.currentPqPem() || '');
         if (authority.isPostQuantum(configured) &&

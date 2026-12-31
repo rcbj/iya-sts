@@ -452,6 +452,11 @@ async function test() {
   });
 
   const rb = await makeRealm(REALM);
+  // The shipped default's first classical authority is
+  // ecdsa-sha2-nistp384 (#3753). This job verifies ssh-ed25519 with node's
+  // crypto, so it names that algorithm before the authority is built.
+  await realmSet(REALM, "pki.sshUserCaAlgorithms",
+                 "ssh-mldsa-65,ssh-ed25519");
   await realmSet(REALM, "risk.assessSignIns", false);
   await createPerson(rb, OWNER);
   await createPerson(rb, OTHER);

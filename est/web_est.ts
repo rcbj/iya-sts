@@ -217,7 +217,7 @@ class EstPage {
       '</select></td></tr>' +
       '<tr><th>' + t.html('consoleEst.keyAlgorithm') +
       '</th><td><select name="keyAlg">' +
-      this.options(json.keyAlgorithms, 'ec-p256') +
+      this.options(json.keyAlgorithms, 'ec-p384') +
       '</select></td></tr></table><button type="submit">' +
       t.html('consoleEst.issueServerKey') + '</button></form>';
     const hostRows = json.hostNames.length ? json.hostNames.map(function (row) {

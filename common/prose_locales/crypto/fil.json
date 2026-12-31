@@ -772,7 +772,7 @@
     "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "ANG LIMANG ACCESS TOKEN FORMAT, tatlo sa mga ito ay hindi JWT. Dumadaan ang jwt-signed sa parehong signer ng bawat iba pang JWT dito, ang header nitong `typ` ay gnap-at+jwt (#157); ang biscuit ay pinipirmahan gamit ang Ed25519 key ng realm (ang sariling block signature ng Biscuit); ang isang ZCAP-LD capability ay may dalang Data Integrity proof sa suite na pinangangalanan ng gnap.zcapCryptosuite — eddsa-jcs-2022 bilang default, mldsa44-jcs-2024 o slhdsa128-jcs-2024 gamit ang post-quantum key ng realm, o Ed25519Signature2020 para sa compatibility; ang macaroon ay isang HMAC-SHA256 chain sa ilalim ng key na hinango bawat resource server. Pumipirma rin ito ng HTTP response gamit ang RFC 9421 kapag humingi ang isang client instance."
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "Ang digest kung saan iniimbak ang ticket o PCT"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "Bawat access token at refresh token gamit ang `oauth2.accessTokenSigningAlg`, at ang ID Token gamit ang `oauth2.idTokenSigningAlg` (ES384 bilang default para sa dalawa; ibinabalik ng RS256 ang sariling default ng OpenID Connect para sa ID Token). Ang client na nagre-register ng `id_token_signed_response_alg` ay nakakakuha ng algorithm na iyon sa halip, para sa ID Token nito at sa back-channel Logout Token nito (section 2.4: ang parehong mga key ng ID Token), mula sa shared JWS table — bawat curve, ang parehong Edwards curve, at ang mga post-quantum at composite. Ang pinirmahang UserInfo response sa parehong paraan, dagdag ang HMAC family (pinirmahan gamit ang sariling `client_secret` ng client na iyon, kaya hindi ito nangangailangan ng inilathalang key) at `none`. **AT ISANG RFC 9701 JWT INTROSPECTION RESPONSE** (2026-09-13), na may type na `token-introspection+jwt`, sa RS256 o sa `introspection_signed_response_alg` na ni-register ng resource server — ang parehong table at ang HMAC family, hindi kailanman `none`. **AT ISANG RESOURCE RESPONSE** (#178): isang RFC 9421 HTTP message signature na naka-tag na `fapi-2-response`, gamit ang realm key na pinangangalanan ng `oauth2.httpSignatureResponseAlg` (ES256 bilang default; inaalok ang ML-DSA), sa response at, sa pamamagitan ng `;req`, sa request na sinasagot nito."
   },
   "crypto.families.oauth2-oidc.verifies": {

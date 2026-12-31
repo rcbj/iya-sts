@@ -106,7 +106,7 @@ All five formats RFC 9767 registers are minted and verified.
 | `jwt-encrypted` | that JWT inside a JWE | to the resource server's own `gnapJweKey` (RSA-OAEP-256 or ECDH-ES+A256KW), else `dir` A256GCM that only introspection can open |
 | `macaroon` | the libmacaroons V2 binary format, HMAC-SHA256 computed by node's OpenSSL, first-party caveats only | the root key written onto the resource server's application entry as `gnapMacaroonKey`, with any libmacaroons implementation |
 | `biscuit` | Biscuit v3, Ed25519, Datalog facts and checks | the root public key in `/gnap/keys` |
-| `zcap` | a ZCAP-LD capability with a Data Integrity `eddsa-jcs-2022` proof (see [below](#zcap-proof-suites)) | the controller document at `/gnap/zcap/controller` |
+| `zcap` | a ZCAP-LD capability with a Data Integrity proof, `mldsa44-jcs-2024` by default (see [below](#zcap-proof-suites)) | the controller document at `/gnap/zcap/controller` |
 
 Which format a token gets is decided in this order: a registered resource set
 that accepts only some formats, then the resource server's
@@ -211,8 +211,8 @@ accepts only the suite it is set to** — a token signed any other way is refuse
 
 | `gnap.zcapCryptosuite` | Specification | Signs | The controller document publishes |
 |---|---|---|---|
-| **`eddsa-jcs-2022`** (default) | W3C Data Integrity EdDSA Cryptosuites v1.0 (Recommendation), section 3.3 | the JSON itself, canonicalized by RFC 8785 (JCS), with the realm's Ed25519 key | a `Multikey`, `z6Mk…` |
-| `mldsa44-jcs-2024` | W3C Quantum-Resistant Cryptosuites v1.0 (First Public Working Draft), section 3.3 | the JSON (JCS), with the realm's ML-DSA-44 key | a `Multikey`, base64url (`u…`) |
+| `eddsa-jcs-2022` | W3C Data Integrity EdDSA Cryptosuites v1.0 (Recommendation), section 3.3 | the JSON itself, canonicalized by RFC 8785 (JCS), with the realm's Ed25519 key | a `Multikey`, `z6Mk…` |
+| **`mldsa44-jcs-2024`** (default) | W3C Quantum-Resistant Cryptosuites v1.0 (First Public Working Draft), section 3.3 | the JSON (JCS), with the realm's ML-DSA-44 key | a `Multikey`, base64url (`u…`) |
 | `slhdsa128-jcs-2024` | the same draft, section 3.4 | the JSON (JCS), with the realm's SLH-DSA-SHA2-128s key — each signature takes about two seconds | a `Multikey`, base64url (`u…`) |
 | `Ed25519Signature2020` | EdDSA Cryptosuites v1.0, Appendix A — kept there as "an earlier version" | the **RDF canonicalization** (URDNA2015) of the capability | an `Ed25519VerificationKey2020` |
 
@@ -925,7 +925,7 @@ it then publishes is what its grant endpoint enforces.
 | `gnap.enabled` | `STS_GNAP_ENABLED` | `true` | yes | Off makes every `/gnap` endpoint and the resource-owner pages answer that GNAP is off in this realm; grants and tokens are kept. |
 | `gnap.accessTokenFormat` | `STS_GNAP_ACCESS_TOKEN_FORMAT` | `jwt-signed` | yes | The RFC 9767 format issued when no resource set, resource server or client decides (`jwt-signed`, `jwt-encrypted`, `macaroon`, `biscuit`, `zcap`). |
 | `gnap.tokenFormats` | `STS_GNAP_TOKEN_FORMATS` | `jwt-signed,jwt-encrypted,macaroon,biscuit,zcap` | yes | `token_formats_supported`: a format not listed is never issued, and a resource set accepting only unlisted formats is refused. |
-| `gnap.zcapCryptosuite` | `STS_GNAP_ZCAP_CRYPTOSUITE` | `eddsa-jcs-2022` | yes | The proof a zcap token is signed with, and the only one accepted: `eddsa-jcs-2022`, `mldsa44-jcs-2024`, `slhdsa128-jcs-2024`, or — **with the [warning above](#zcap-proof-suites)** — `Ed25519Signature2020`. |
+| `gnap.zcapCryptosuite` | `STS_GNAP_ZCAP_CRYPTOSUITE` | `mldsa44-jcs-2024` | yes | The proof a zcap token is signed with, and the only one accepted. `mldsa44-jcs-2024` by default. `eddsa-jcs-2022` and `slhdsa128-jcs-2024` stay selectable, as does — **with the [warning above](#zcap-proof-suites)** — `Ed25519Signature2020`. Changing it strands zcap tokens already issued. |
 | `gnap.accessTokenLifetimeS` | `STS_GNAP_ACCESS_TOKEN_LIFETIME_S` | `3600` | yes | The `expires_in` of every access token; a client may override it with `gnapAccessTokenLifetimeS`. |
 | `gnap.grantLifetimeS` | `STS_GNAP_GRANT_LIFETIME_S` | `86400` | yes | How long a grant lives, separate from its tokens: past it the grant cannot be continued, modified or have a token rotated, and no token issued under it expires later. **A longer one lets a client keep access by rotation for longer on one approval.** |
 | `gnap.interactionLifetimeS` | `STS_GNAP_INTERACTION_LIFETIME_S` | `600` | yes | How long a pending grant's interaction start URIs and user codes stay usable. |

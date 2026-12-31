@@ -289,9 +289,9 @@ function signersAnswer(t) {
 
   // HTTP message signatures.
   const http = 'oauth2.httpSignatureResponseAlg';
-  is('F. HTTP signatures: keys.pqcOnly does not replace the ES256 a ' +
+  is('F. HTTP signatures: keys.pqcOnly does not replace the ES384 a ' +
      'response is signed with', row('httpSignatures', { 'keys.pqcOnly': true }),
-     'available', ['ES256']);
+     'available', ['ES384']);
   is('F. HTTP signatures: no JOSE list replaces an ML-DSA one',
      row('httpSignatures', { [http]: 'ML-DSA-65',
                              'keys.signingAlgorithms': 'RS256' }),

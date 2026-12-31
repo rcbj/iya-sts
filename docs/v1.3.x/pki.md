@@ -147,13 +147,14 @@ on. At least one name must stay ticked; a save of an empty list is refused
 [The SSH user CA](#the-ssh-user-ca) below and in
 [Configuration](configuration.md).
 
-The default, in this order, is `ssh-mldsa-65`, `ssh-ed25519`,
-`ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`,
-`rsa-sha2-256`, `rsa-sha2-512`. A name outside that list is dropped.
+The default, in this order, is `ssh-mldsa-65`,
+`ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`,
+`rsa-sha2-256`, `rsa-sha2-512`. `ssh-ed25519` and `ecdsa-sha2-nistp256` stay selectable. A name outside that list is dropped.
 `ssh-rsa` (SHA-1) is absent from the list.
 
 The line published for `TrustedUserCAKeys` is the first classical name in
-the list, or `ssh-ed25519` when the list names only `ssh-mldsa-65`.
+the list. With the default above, that line is `ecdsa-sha2-nistp384`. A
+list that names only `ssh-mldsa-65` still publishes `ssh-ed25519`.
 OpenSSH defines no post-quantum signature. `ssh-mldsa-65` is this service's
 own wire name for a raw ML-DSA-65 public key and signature, in the shape
 `ssh-ed25519` uses. It is a second authority and is left off that line. The
@@ -2411,7 +2412,7 @@ defaults did not change.
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `pki.sshUserCaOffered` | `STS_PKI_SSH_USER_CA_OFFERED` | `true` | yes | Whether the user portal offers the SSH tab of Tokens and keys, so a person may ask this realm's SSH user CA for a certificate. On by default. A certificate already issued stays valid until it expires. |
-| `pki.sshUserCaAlgorithms` | `STS_PKI_SSH_USER_CA_ALGORITHMS` | `ssh-mldsa-65,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512` | yes | Which algorithms the SSH user CA may sign with, in preference order. Each name is a checkbox and an order number. The published `TrustedUserCAKeys` line is the first classical name, or `ssh-ed25519` when the list names only `ssh-mldsa-65`. `ssh-mldsa-65` is a second authority and is left off that line. `ssh-rsa` (SHA-1) is absent. |
+| `pki.sshUserCaAlgorithms` | `STS_PKI_SSH_USER_CA_ALGORITHMS` | `ssh-mldsa-65,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512` | yes | Which algorithms the SSH user CA may sign with, in preference order. Each name is a checkbox and an order number. The published `TrustedUserCAKeys` line is the first classical name, or `ssh-ed25519` when the list names only `ssh-mldsa-65`. `ssh-mldsa-65` is a second authority and is left off that line. `ssh-rsa` (SHA-1) is absent. |
 | `pki.sshUserCaPqcOnly` | `STS_PKI_SSH_USER_CA_PQC_ONLY` | `false` | yes | A new certificate is signed by the ML-DSA authority only. Stock OpenSSH cannot verify it yet. Without an ML-DSA authority the request is refused (`STS-PKI-0297`). The default published line stays classical; the ML-DSA key is at `?algorithm=ssh-mldsa-65`. Cannot be on while `pki.sshUserCaPqcAlongsideClassical` is on (`STS-PKI-0296`). |
 | `pki.sshUserCaPqcAlongsideClassical` | `STS_PKI_SSH_USER_CA_PQC_ALONGSIDE_CLASSICAL` | `false` | yes | A new certificate is issued twice when the ML-DSA authority exists: the classical certificate and an ML-DSA certificate beside it. Cannot be on while `pki.sshUserCaPqcOnly` is on (`STS-PKI-0296`). |
 | `pki.sshSoftwareLifetimeSeconds` | `STS_PKI_SSH_SOFTWARE_LIFETIME_SECONDS` | `300` | yes | The longest lifetime, in seconds, an SSH user certificate may be issued with for a key no verified hardware evidence covers: a plain key, or an sk- security key sent without a trusted attestation. The request may ask for less. Five minutes by default. |
