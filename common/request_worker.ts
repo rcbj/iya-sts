@@ -881,7 +881,11 @@ class RequestWorker {
     log.debug('Entering RequestWorker.installDirectoryMirror().');
     const ldapServer = require('../ldap/ldap_server');
     ldapServer.setConnectionMirror(seed || []);
-    ldapServer.setRemoteDropper(function (key: unknown) {
+    ldapServer.setRemoteDropper(function (key: unknown, holder: unknown) {
+      // WHO, AND NOT ONLY THE NAME: the front process may not be able to ask
+      // the entry any more, or may find somebody else under the name.
+      const wire = encodeURIComponent(JSON.stringify(
+        holder || { key: String(key || '') }));
       const res = currentResponse.getStore();
       if (!res) {
         // A SIGN-OUT THAT DID NOT ARRIVE OVER HTTP, which since #408 is a
@@ -891,7 +895,7 @@ class RequestWorker {
         // before the client reads the answer) has no client here. So the
         // instruction goes on the channel, which the front reads in order.
         WorkerChannel.send({
-          ldapDrop: encodeURIComponent(String(key || ''))
+          ldapDrop: wire
         });
         log.debug('installDirectoryMirror(): asked the front process, over ' +
                   'the channel, to sign ' + key + ' out of the directory.');
@@ -903,14 +907,13 @@ class RequestWorker {
       }
       // APPENDED, because one sign-out can end more than one person's
       // connections — `/admin/logout` acts on a key that is not the caller's —
-      // and because the header is the only channel. Percent-encoded: a key is
-      // a username and a header is bytes, and a comma in one would otherwise
-      // become two keys.
+      // and because the header is the only channel. Percent-encoded: it
+      // holds usernames and a header is bytes, and a comma in one would
+      // otherwise become two people.
       const had = String(res.getHeader(LDAP_DROP_HEADER) || '');
-      const one = encodeURIComponent(String(key || ''));
       const all = had ? had.split(',') : [];
-      if (all.indexOf(one) < 0) {
-        all.push(one);
+      if (all.indexOf(wire) < 0) {
+        all.push(wire);
       }
       res.setHeader(LDAP_DROP_HEADER, all.join(','));
       log.debug('installDirectoryMirror(): asked the front process to sign ' +

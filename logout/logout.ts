@@ -671,7 +671,9 @@ class Logout {
     const saml2 = new Map();
     const partner = new Map();
     for (let k = 0; k < keys.length; k++) {
-      const sessions = this.sessionsForKey(keys[k]);
+      const sessions = this.withHolder(keys[k], (holder) => {
+        return this.sessionsForKey(holder.key);
+      });
       for (let i = 0; i < sessions.length; i++) {
         const session = sessions[i];
         if (!session) {
@@ -784,6 +786,70 @@ class Logout {
     });
   }
 
+  // WHOSE A SIGN-OUT IS, before anything of theirs is read: the person's
+  // entry and every name it answers to (`ldap_server.js`'s `holderNamed()`),
+  // so that a sign-out by any one of them ends what is filed under another,
+  // and a connection or a subject that is somebody else's is left alone. A
+  // name nobody has is itself, and `holder` is passed for somebody deleted.
+  //
+  // A DIRECTORY THAT CANNOT BE READ leaves the name as it was given, and
+  // `unread` says so: what is filed under it is still ended.
+  private holderOf(who?: any): Loose {
+    const { log, ldapServer, errorCodes } = this.deps;
+    log.debug("Entering Logout.holderOf().");
+    if (who && typeof who === 'object') {
+      log.debug("Leaving Logout.holderOf(). Given.");
+      return who;
+    }
+    const key = String(who || '');
+    let holder: Loose | null = null;
+    let unread = '';
+    try {
+      holder = key && typeof ldapServer.holderNamed === 'function'
+        ? ldapServer.holderNamed(key) : null;
+    } catch (e) {
+      log.debug("Caught in Logout.holderOf(): " + ((e && e.message) || e));
+      unread = String((e && e.message) || e);
+      log.warn(errorCodes.tag('STS-LOGOUT-0017') + 'logout: whose ' + key +
+               ' is could not be read from the directory, so only what is ' +
+               'filed under that name is reached: ' + unread);
+    }
+    log.debug("Leaving Logout.holderOf().");
+    return holder && holder.key ? holder
+      : { key: key, uuids: [], names: key ? [key] : [], unread: unread };
+  }
+
+  // Runs `fn` with the holder in hand, for everything it reads by key.
+  private withHolder<T>(who: any, fn: (holder: Loose) => T): T {
+    const { log, stats } = this.deps;
+    log.debug("Entering Logout.withHolder().");
+    const holder = this.holderOf(who);
+    log.debug("Leaving Logout.withHolder().");
+    return stats.withHolders([holder], () => {
+      return fn(holder);
+    });
+  }
+
+  // The names and subjects a person's records may be under, from the holder
+  // in hand; of a key no sign-out is about, the key and its subject.
+  private filedAs(key: string): { names: string[]; subjects: string[] } {
+    const { log, stats } = this.deps;
+    log.debug("Entering Logout.filedAs().");
+    const holder = stats.holderInHand(key);
+    if (holder && holder.uuids.length) {
+      log.debug("Leaving Logout.filedAs(). In hand.");
+      return { names: holder.names, subjects: holder.uuids.map((uuid) => {
+        return 'urn:uuid:' + uuid;
+      }) };
+    }
+    // A key that is an unresolved `urn:uuid:` (`personKeyOf()`'s answer for
+    // a session with no username) is its own subject (#820).
+    const subject = /^urn:uuid:/i.test(key) ? key
+      : String(helpers.subjectForName(key) || '');
+    log.debug("Leaving Logout.filedAs().");
+    return { names: [key], subjects: subject ? [subject] : [] };
+  }
+
   // The sessions this identity holds, worked out once per inventory because
   // four families hang off them. `holderKeyOf()` is applied to the session's
   // username and subject so that a session started as `alice@REALM` is found by
@@ -884,16 +950,20 @@ class Logout {
       log.debug("Leaving Logout.sessionsOfOne(). No such read.");
       return null;
     }
-    // A key that is an unresolved `urn:uuid:` (`personKeyOf()`'s answer for
-    // a session with no username) is its own subject (#820).
-    const subject = /^urn:uuid:/i.test(key) ? key
-      : String(helpers.subjectForName(key) || '');
-    const found = authn.sessionsHeldUnder(key, subject);
-    if (found == null) {
-      log.debug("Leaving Logout.sessionsOfOne(). Unread.");
-      throw new Error('the sessions could not be read');
+    // Each name and each subject of theirs: one of each, for nearly everybody.
+    const filed = this.filedAs(key);
+    const found = new Map();
+    for (let i = 0; i < Math.max(filed.names.length, filed.subjects.length);
+      i += 1) {
+      const some = authn.sessionsHeldUnder(filed.names[i] || '',
+                                           filed.subjects[i] || '');
+      if (some == null) {
+        log.debug("Leaving Logout.sessionsOfOne(). Unread.");
+        throw new Error('the sessions could not be read');
+      }
+      some.forEach((session) => { found.set(session.id, session); });
     }
-    const mine = found.filter((session) => {
+    const mine = Array.from(found.values()).filter((session) => {
       const username = (session.user && session.user.username) || '';
       const sub = (session.user && session.user.sub) || '';
       return stats.holderKeyOf(username, sub) === key;
@@ -990,7 +1060,7 @@ class Logout {
     log.debug("Entering Logout.holderSubject().");
     let subject = '';
     try {
-      subject = String(helpers.subjectForName(key) || '');
+      subject = this.filedAs(key).subjects[0] || '';
     } catch (e) {
       log.debug("Caught in Logout.holderSubject(): " + ((e && e.message) || e));
     }
@@ -1998,7 +2068,7 @@ class Logout {
               'access tokens and end with those.',
         collect: (ctx) => {
           log.debug("Entering uma.collect().");
-          const subject = helpers.subjectForName(String(ctx.key || ''));
+          const subject = this.filedAs(String(ctx.key || '')).subjects[0];
           const store = subject ? require('../uma/uma_store') : null;
           const rows = store ? store.pctsOf(subject).map((pct) => {
             return this.row('uma', 'pct', String(pct.key), {
@@ -2044,9 +2114,7 @@ class Logout {
             // when its setting was off would make a global logout look
             // complete.
             log.debug("Leaving ldap.collect().");
-            return ldapServer.boundConnections().filter((c) => {
-              return c.key && c.key === ctx.key;
-            }).map((c) => {
+            return ldapServer.boundConnectionsOf(ctx.holder).map((c) => {
               return this.row('ldap', 'connection', c.id, {
                 label: c.dn, terminable: false,
                 detail: 'bound on ' + (c.secure ? 'LDAPS ' : 'plain ') + c.port,
@@ -2057,9 +2125,7 @@ class Logout {
             });
           }
           log.debug("Leaving ldap.collect().");
-          return ldapServer.boundConnections().filter((c) => {
-            return c.key && c.key === ctx.key;
-          }).map((c) => {
+          return ldapServer.boundConnectionsOf(ctx.holder).map((c) => {
             return this.row('ldap', 'connection', c.id, {
               label: c.dn,
               detail: 'bound on ' + (c.secure ? 'LDAPS ' : 'plain ') + c.port +
@@ -2074,7 +2140,7 @@ class Logout {
         },
         terminate: (r, ctx) => {
           log.debug("Entering terminate().");
-          const dropped = ldapServer.dropConnectionsFor(ctx.key)
+          const dropped = ldapServer.dropConnectionsFor(ctx.holder)
                                     .filter((one) => {
             return one.id === r.handle;
           });
@@ -2156,9 +2222,12 @@ class Logout {
                    'stamp a sign-out instant on.'
             })];
           }
-          const already = krb5Principals.signedOutAt([ctx.key], realm);
-          const principal = krb5Principals.find([ctx.key], realm);
-          if (!principal) {
+          // EACH NAME OF THEIRS THAT HAS AUTHENTICATED is a principal of its
+          // own, with an instant of its own.
+          const names = ctx.holder.names.filter((name) => {
+            return !!krb5Principals.find([name], realm);
+          });
+          if (!names.length) {
             // No principal means this person has never authenticated to the KDC
             // and there is nothing to stamp. Reported rather than omitted,
             // because the absence is the answer: a global logout did not skip
@@ -2178,30 +2247,36 @@ class Logout {
           }
           if (!config.value('logout.kerberosSignOut')) {
             log.debug("Leaving krb5.collect().");
-            return [this.row('krb5', 'ticket-granting tickets', ctx.key + '@' +
-                             realm, {
-              label: ctx.key + '@' + realm,
-              terminable: false,
-              detail: already ? 'signed out at ' +
-                  already.toISOString() : 'no ' + 'sign-out instant is set',
-              why: 'logout.kerberosSignOut is off, so this logout leaves ' +
-                   'the KDC alone and a ticket-granting ticket already ' +
-                   'issued goes on working. Turn it on to have older ' +
-                   'tickets refused.'
-            })];
+            return names.map((name) => {
+              const already = krb5Principals.signedOutAt([name], realm);
+              return this.row('krb5', 'ticket-granting tickets', name + '@' +
+                              realm, {
+                label: name + '@' + realm,
+                terminable: false,
+                detail: already ? 'signed out at ' +
+                    already.toISOString() : 'no ' + 'sign-out instant is set',
+                why: 'logout.kerberosSignOut is off, so this logout leaves ' +
+                     'the KDC alone and a ticket-granting ticket already ' +
+                     'issued goes on working. Turn it on to have older ' +
+                     'tickets refused.'
+              });
+            });
           }
           log.debug("Leaving krb5.collect().");
-          return [this.row('krb5', 'ticket-granting tickets', ctx.key + '@' +
-                           realm, {
-            label: ctx.key + '@' + realm,
-            startedAt: already ? already.getTime() : 0,
-            detail: already
-              ? 'already signed out at ' + already.toISOString() +
-                '; ending it again moves the instant to now, which catches ' +
-                'any ticket issued since'
-              : 'every ticket-granting ticket authenticated before now will ' +
-                'be refused at the KDC'
-          })];
+          return names.map((name) => {
+            const already = krb5Principals.signedOutAt([name], realm);
+            return this.row('krb5', 'ticket-granting tickets', name + '@' +
+                            realm, {
+              label: name + '@' + realm,
+              startedAt: already ? already.getTime() : 0,
+              detail: already
+                ? 'already signed out at ' + already.toISOString() +
+                  '; ending it again moves the instant to now, which ' +
+                  'catches any ticket issued since'
+                : 'every ticket-granting ticket authenticated before now ' +
+                  'will be refused at the KDC'
+            });
+          });
         },
         terminate: (r, ctx) => {
           log.debug("Entering krb5.terminate().");
@@ -2218,11 +2293,14 @@ class Logout {
                               'sign out.' };
           }
           const realm = krb5Principals.REALM;
-          const principal = krb5Principals.signOut([ctx.key], realm);
+          // The name on the row, which is one of theirs.
+          const name = String(r.handle || '')
+            .slice(0, -(String(realm).length + 1)) || ctx.key;
+          const principal = krb5Principals.signOut([name], realm);
           if (!principal) {
             log.debug("Leaving krb5.terminate().");
             return { ok: false,
-                     message: 'this KDC has no principal named ' + ctx.key +
+                     message: 'this KDC has no principal named ' + name +
                                          '@' + realm +
                                          ', so there was nothing to sign out' };
           }
@@ -2405,29 +2483,30 @@ class Logout {
     log.debug("Entering Logout.walletRowsByKey().");
     const out = new Map();
     keys.forEach((key) => { out.set(String(key || ''), []); });
+    const filedAs = (key: string) => { return this.filedAs(key); };
     out.forEach(function (list, key) {
-      const subject = /^urn:uuid:/i.test(key) ? key
-        : String(helpers.subjectForName(key) || '');
-      if (!subject) {
-        return;
-      }
-      vcIssued.rowsForSubject(subject).forEach(function (row) {
-        if (stats.holderKeyOf(helpers.nameForSubject(row.subject) || '',
-                              row.subject) === key) {
-          list.push(row);
-        }
+      filedAs(key).subjects.forEach(function (subject) {
+        vcIssued.rowsForSubject(subject).forEach(function (row) {
+          if (stats.holderKeyOf(helpers.nameForSubject(row.subject) || '',
+                                row.subject) === key) {
+            list.push(row);
+          }
+        });
       });
     });
     log.debug("Leaving Logout.walletRowsByKey().");
     return out;
   }
 
-  private contextFor(key?, issuer?, by?, initiatingEntity?) {
+  // Built inside `withHolder()`, whose holder it is given.
+  private contextFor(holder: Loose, issuer?, by?, initiatingEntity?) {
     const { log } = this.deps;
     log.debug("Entering Logout.contextFor().");
+    const key = String(holder.key || '');
     log.debug("Leaving Logout.contextFor().");
     return {
-      key: String(key || ''),
+      key: key,
+      holder: holder,
       sessions: this.sessionsForKey(key),
       issuer: issuer || '',
       // WHICH DOOR ASKED, in the caller's own words. It is on the context
@@ -3114,9 +3193,20 @@ class Logout {
    *   not listed under the row cap
    */
   inventoryFor(key?, issuer?) {
-    const { log, audit, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering Logout.inventoryFor(). key=" + key);
-    const ctx = this.contextFor(key, issuer);
+    const result = this.withHolder(key, (holder) => {
+      return this.inventoryOf(holder, issuer);
+    });
+    log.debug("Leaving Logout.inventoryFor().");
+    return result;
+  }
+
+  // inventoryFor(), of the person it found.
+  private inventoryOf(holder: Loose, issuer?) {
+    const { log, audit, errorCodes } = this.deps;
+    log.debug("Entering Logout.inventoryOf().");
+    const ctx = this.contextFor(holder, issuer);
     const families = [];
     let total = 0;
     let listed = 0;
@@ -3173,7 +3263,7 @@ class Logout {
       maxRows: cap,
       at: Date.now()
     };
-    log.debug("Leaving Logout.inventoryFor(). " + total + " row(s), " + listed +
+    log.debug("Leaving Logout.inventoryOf(). " + total + " row(s), " + listed +
         " " + "listed.");
     return result;
   }
@@ -3222,18 +3312,25 @@ class Logout {
    * heldIds() for several identities at once, reading each large store once
    * for the whole set (#351).
    *
-   * @param keys - the identity keys
+   * @param keys - the identity keys; for somebody deleted, their holder
    * @param before - heldIds()' instant, or absent for everything
-   * @returns a Map from each key to the ids of the terminable rows it holds
+   * @returns a Map from each key (a holder's own) to the ids of the
+   *   terminable rows it holds
    */
-  heldIdsFor(keys?: string[], before?: number): Map<string, string[]> {
-    const { log } = this.deps;
-    const wanted = (keys || []).map((key) => { return String(key || ''); });
-    log.debug("Entering Logout.heldIdsFor(). " + wanted.length + " key(s).");
+  heldIdsFor(keys?: any[], before?: number): Map<string, string[]> {
+    const { log, stats } = this.deps;
+    const asked = (keys || []).map((one) => {
+      return { key: String((one && typeof one === 'object' ? one.key : one) ||
+                           ''), holder: this.holderOf(one) };
+    });
+    log.debug("Entering Logout.heldIdsFor(). " + asked.length + " key(s).");
     const out = new Map();
-    this.withIndex(wanted, () => {
-      wanted.forEach((key) => {
-        out.set(key, this.allRows(this.contextFor(key)).filter((r) => {
+    const holders = asked.map((one) => { return one.holder; });
+    stats.withHolders(holders, () => { this.withIndex(holders.map((one) => {
+      return one.key;
+    }), () => {
+      asked.forEach(({ key, holder }) => {
+        out.set(key, this.allRows(this.contextFor(holder)).filter((r) => {
           return r.terminable &&
                  typeof this.familyById[r.family].terminate === 'function' &&
                  (before === undefined ||
@@ -3242,7 +3339,7 @@ class Logout {
           return String(r.id);
         }));
       });
-    }, true);
+    }, true); });
     log.debug("Leaving Logout.heldIdsFor().");
     return out;
   }
@@ -3255,23 +3352,28 @@ class Logout {
    * to debug, for a caller that logs one line for the set.
    *
    * @param list - `{ key, selection }` per identity; an empty selection is
-   *   a global sign-out, as terminate()'s is
+   *   a global sign-out, as terminate()'s is, and `key` is terminate()'s
    * @param opts - terminate()'s options, and `quiet`
    * @returns terminate()'s result per identity, in the order given
    */
   terminateEach(list?: Loose[], opts?: Loose): Loose[] {
     const { log } = this.deps;
+    const { stats } = this.deps;
     const items = (list || []).map((one) => {
-      return { key: String((one && one.key) || ''),
+      return { holder: this.holderOf(one && one.key),
                selection: (one && one.selection) || [] };
     });
     log.debug("Entering Logout.terminateEach(). " + items.length + ".");
-    const results = this.withIndex(items.map((one) => { return one.key; }),
-      () => {
-        return items.map((one) => {
-          return this.terminate(one.key, one.selection, opts);
+    const results = stats.withHolders(items.map((one) => {
+      return one.holder;
+    }), () => {
+      return this.withIndex(items.map((one) => { return one.holder.key; }),
+        () => {
+          return items.map((one) => {
+            return this.terminate(one.holder, one.selection, opts);
+          });
         });
-      });
+    });
     log.debug("Leaving Logout.terminateEach().");
     return results;
   }
@@ -3318,14 +3420,17 @@ class Logout {
     });
     const families = narrowed ? ['token', 'code', 'gnap']
                               : ['oauth-grant', 'token', 'code', 'gnap'];
-    const ids = wanted ? this.allRows(this.contextFor(wanted)).filter((r) => {
+    const rows = !wanted ? [] : this.withHolder(wanted, (holder) => {
+      return this.allRows(this.contextFor(holder));
+    });
+    const ids = rows.filter((r) => {
       return families.indexOf(r.family) >= 0 && r.terminable &&
         (options.before === undefined ||
          (Number(r.startedAt) || 0) < options.before) &&
         (!narrowed || (!!r.sessionId && !!sessions[r.sessionId]));
     }).map((r) => {
       return String(r.id);
-    }) : [];
+    });
     if (!ids.length) {
       log.debug("Leaving Logout.revokeGrantsOf(). Nothing held.");
       return { ok: true, key: wanted, scope: 'selected', terminated: [],
@@ -3404,7 +3509,9 @@ class Logout {
     const ended = {};
     let result: Loose = null;
     try {
-      const ctx = this.contextFor(key);
+      const ctx = this.withHolder(key, (holder) => {
+        return this.contextFor(holder);
+      });
       ctx.sessions.forEach((session) => {
         if (authn.sessionNamesFactor(session, factor)) {
           ended[session.id] = true;
@@ -3421,7 +3528,9 @@ class Logout {
       // selection is a global sign-out to `terminate()`, and there is always
       // at least one `session:` id here.
       const selection = ids.map((id) => { return 'session:' + id; });
-      this.allRows(ctx).forEach((r) => {
+      this.withHolder(ctx.holder, () => {
+        return this.allRows(ctx);
+      }).forEach((r) => {
         if ((r.family === 'token' || r.family === 'code') && r.terminable &&
             r.sessionId && ended[r.sessionId]) {
           selection.push(String(r.id));
@@ -3560,7 +3669,8 @@ class Logout {
    * selected. Rows are collected again rather than taken from a drawn page,
    * and ended in each family's `endOrder`, the session last.
    *
-   * @param key - the identity key
+   * @param key - the identity key; any name the person's entry answers to, or
+   *   the holder of somebody whose entry is gone
    * @param selection - row ids to end; empty or absent for global
    * @param opts - `issuer`, `by`, `actor`, `initiatingEntity`, `channel`,
    *   `base` and `browser`, `providerCommand: false` to send no OpenID
@@ -3573,16 +3683,28 @@ class Logout {
    *   that follow
    */
   terminate(key?, selection?, opts?) {
+    const { log } = this.deps;
+    log.debug("Entering Logout.terminate().");
+    const result = this.withHolder(key, (holder) => {
+      return this.terminateHeld(holder, selection, opts);
+    });
+    log.debug("Leaving Logout.terminate().");
+    return result;
+  }
+
+  // terminate(), of the person it found.
+  private terminateHeld(holder: Loose, selection?, opts?) {
     const { log, audit, config, errorCodes, ldapServer,
             backchannel } = this.deps;
-    log.debug("Entering Logout.terminate(). key=" + key + ", selected=" +
+    const key = holder.key;
+    log.debug("Entering Logout.terminateHeld(). key=" + key + ", selected=" +
               ((selection && selection.length) || 'all'));
     const options = opts || {};
     const began = Date.now();
     // Where the back-channel register stood before this act, so the result
     // lists what THIS act queued (2026-09-17, #36).
     const backchannelMark = backchannel.mark();
-    const ctx = this.contextFor(key, options.issuer, options.by,
+    const ctx = this.contextFor(holder, options.issuer, options.by,
                                 options.initiatingEntity);
     ctx.base = String(options.base || '');
     ctx.browser = options.browser === true && !!ctx.base;
@@ -3605,6 +3727,15 @@ class Logout {
 
     const done = [];
     const skipped = [];
+    if (holder.unread) {
+      // Ended by the name alone, and said: there may be more.
+      skipped.push({ id: 'person:*', family: 'person',
+                     message: 'whose name this is could not be read: ' +
+                       holder.unread });
+      if (options.failures) {
+        options.failures.push('person:*');
+      }
+    }
     const unknown = {};
     wanted.forEach((id) => { unknown[id] = true; });
 
@@ -3751,7 +3882,7 @@ class Logout {
     // -------------------------------------------------------------------------
     const acrossCluster = [];
     if (global && config.value('logout.ldapDisconnect') && ctx.key) {
-      const instructed = ldapServer.signOutAcrossCluster(ctx.key);
+      const instructed = ldapServer.signOutAcrossCluster(ctx.holder);
       if (instructed) {
         acrossCluster.push({ family: 'ldap', at: instructed.at,
           message: 'every other node was instructed to close the directory ' +
@@ -3772,7 +3903,8 @@ class Logout {
         why: 'a protocol-independent logout at /logout',
         // By name and by subject: the entry that says whose a subject is may
         // be gone when the job runs (a disabled or removed person).
-        units: [String(ctx.key), this.holderSubject(ctx.key)].filter(Boolean)
+        units: ctx.holder.names.concat(this.holderSubject(ctx.key))
+          .filter(Boolean)
           .map((one) => {
             return { person: one, everything: true, carried: {},
                      entity: options.initiatingEntity || undefined };
@@ -3885,7 +4017,7 @@ class Logout {
         log.debug("Caught in Logout.terminate(): " + ((e && e.message) || e));
       }
     }
-    log.debug("Leaving Logout.terminate(). " + done.length + " ended.");
+    log.debug("Leaving Logout.terminateHeld(). " + done.length + " ended.");
     return result;
   }
 
@@ -4195,10 +4327,12 @@ class Logout {
     const username = (session && session.user && session.user.username) || '';
     const sub = (session && session.user && session.user.sub) || '';
     const key = stats.holderKeyOf(username, sub);
-    const ctx = this.contextFor(key, options.issuer);
     const riding = ['oidc-rp', 'wsfed-rp', 'saml2-sp'];
+    const rows = this.withHolder(key, (holder) => {
+      return this.allRows(this.contextFor(holder, options.issuer));
+    });
     const selection = ['session:' + session.id].concat(
-      this.allRows(ctx).filter((r) => {
+      rows.filter((r) => {
         return r.sessionId === session.id && riding.indexOf(r.family) >= 0;
       }).map((r) => { return r.id; }));
     const result = this.terminate(key, selection, {

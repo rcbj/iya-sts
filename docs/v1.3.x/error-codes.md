@@ -7829,6 +7829,7 @@ Raised from: logout/.
 | `STS-LOGOUT-0014` | POST /logout in its JSON form came from a page of another site (#1442). | HTTP 403 |
 | `STS-LOGOUT-0015` *(retired)* | A sign-out no longer refuses because the sign-in was not recent enough. Ending another session proceeds on the session already held, however old the sign-in (rcbj, 2026-12-07, #2457). | — |
 | `STS-LOGOUT-0016` | A sign-out with the realm's keys in the HSM could not sign, off the event loop, the SAML 2.0 LogoutRequests or a federation partner's sign-out of one of its sessions, so none is offered for that session (or the partner is not told); the sign-out itself goes on (#1955). | — |
+| `STS-LOGOUT-0017` | Whose a name is could not be read from the directory at a sign-out, so only what is filed under that very name was reached: the act says so, and it is to be asked again. | — |
 
 ## STS-LAUNCH
 
