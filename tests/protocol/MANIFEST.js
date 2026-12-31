@@ -513,6 +513,10 @@ const JOBS = [
   // own code. `local: true`: the registry and the operations are ours. The
   // realm is removed.
   { file: 'sts_a2a_agent_cards.js',      browser: false, local: true },
+  // AND THE CONSOLE'S TAB OF ONE, in Chrome: written, refused, its skills made
+  // permissions, and a platform's card checked. One realm, which the runner
+  // removes when it passed.
+  { file: 'sts_a2a_agent_card_console.js', browser: true, local: true },
   // THE SAME IN THE CONSOLE, IN CHROME: an administrator scores and marks an
   // agent and is refused taking the mark off, a Security Administrator takes
   // it off, and a person with no role sees nothing. `local: true`: the page
