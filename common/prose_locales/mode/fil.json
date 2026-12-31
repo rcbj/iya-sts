@@ -1379,6 +1379,18 @@
     "en": "3c64430130525f3e",
     "text": "Tinatanggihan ang publicBaseUrl na hindi https (STS-XACML-0188): nagbabalik doon ang sign-in ng session mechanism ng authorization code at Secure ang session cookie nito."
   },
+  "mode.requirements.own-audiences.what": {
+    "en": "81c80061e9773cbd",
+    "text": "Tinatanggap lamang ang isang assertion na nilagdaan ng ibang partido kapag pinangangalanan nito ang serbisyong ito"
+  },
+  "mode.requirements.own-audiences.development": {
+    "en": "5889a6751da8fc42",
+    "text": "Kapag walang nakapirming pampublikong base URL, ang base kung saan dumating ang isang request ay itinuturing na sariling pangalan ng serbisyong ito, anuman ang host nito, kaya sumasagot ang isang proseso sa bawat pangalang ginagamit para maabot ito. Kapag walang nakapirming base, tinatanggihan sa mga pintuang ito ang isang Host na hindi payak na host[:port] (STS-OAUTH-1132, STS-FED-0276)."
+  },
+  "mode.requirements.own-audiences.product": {
+    "en": "8f9c0f5c0c8fd655",
+    "text": "Ang isang nakapirming base (global.publicBaseUrl, ang publicBaseUrl ng isang listener) at isang nakapirming oauth2.issuer ay mga sariling pangalan ng serbisyong ito. Kapag walang nakapirmi, binibilang lamang ang base ng request kapag ang host nito ay sakop ng tls.hostnames (sumasaklaw ang isang *. na entry sa isang antas) o ng tls.ips, o ito ang host ng isang nakapirming base, sa isa sa mga port ng serbisyong ito. Iyon ang audience ng isang RFC 7523 o RFC 7522 grant (at ang Recipient), ng isang RFC 8693 assertion o actor token, ng isang client assertion, ng isang Client Attestation PoP at ng isang OpenID Federation registration; ang Audience, Recipient at Destination ng SAML o WS-Federation na sagot ng isang partner sa isang relasyong walang fedLocalEntityId, at, anuman ang hawak ng relasyon, ang Destination ng mensahe nito sa pag-sign out at ang address na binabalikan ng isang sagot mula sa OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse o AT Protocol (STS-FED-0276); at ang mga pangalang sinasagot ng WS-Trust bilang audience."
+  },
   "mode.notYet.certificate-revocation.what": {
     "en": "90de04e6940f9577",
     "text": "KINOKONSULTA ang revocation para sa ipinapakitang certificate (tingnan ang requirement sa itaas) at para sa NAKA-REGISTER na certificate kapag may vine-verify ito — ang register, ang OCSP responder (kasama ang sariling status ng delegated responder) at ang CRL na pinangangalanan ng foreign certificate, sa http, https at ldaps, pinagsasama ang mga delta CRL, binabasa ang mga indirect CRL bawat issuer at kinukuha ang signer nito mula sa caIssuers address ng list kung saan walang humahawak nito rito. Ang natitira ay mga limitasyon sa halip na trabaho: ang BARE key na naka-register nang walang certificate (JWK na walang x5c) ay walang pinangangalanang issuer at list, kaya ang pag-alis lang nito sa entry ang pumipigil sa pag-verify nito; dina-dial lang ang plain ldap: kapag pinapayagan ito ng pki.revocationLdap; ginagamit lang ang distribution point na pinangalanan nang relative sa CRL issuer nito kapag nakatakda ang pki.revocationLdapDirectory at single-valued ang bawat RDN; at walang hinihinging client certificate ang LDAPS 636, kaya walang kinokonsulta roon."

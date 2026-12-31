@@ -129,8 +129,18 @@ class ExchangeAssertions {
   static async verify(input: Json): Promise<Json> {
     log.debug("Entering ExchangeAssertions.verify(). " + input.type);
     const base = String(input.base || '');
-    const asServer = [helpers.rebaseTo(base, 'oauth-oidc') + '/oauth2/token',
-                      String(input.issuer || ''), base].filter(Boolean);
+    // THIS SERVER'S NAMES ARE ITS OWN: each is kept only where it is one of
+    // this service's own names (`helpers.ownAudiences()`), and a request
+    // whose host is not a bare host[:port] is refused here.
+    const own = helpers.ownAudiences(input.request,
+      [helpers.rebaseTo(base, 'oauth-oidc') + '/oauth2/token',
+       String(input.issuer || ''), base]);
+    if (!own.ok) {
+      log.debug("Leaving ExchangeAssertions.verify(). The host is not bare.");
+      return { ok: false, errorCode: own.errorCode, error: 'invalid_request',
+               description: own.description };
+    }
+    const asServer: string[] = own.audiences;
     const rule = ExchangeAssertions.audienceRule();
     const forwarding = rule === 'any-declared-relying-party';
     // THE AUDIENCE RULE: this authorization server always; under
