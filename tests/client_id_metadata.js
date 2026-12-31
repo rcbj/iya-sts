@@ -1314,7 +1314,7 @@ function childMain() {
     const preMade = applications.createApplication({ identifier:
       'pre-registered-app', kinds: ['oauth2-client'], fields: {
         oauthClientId: [PRE], oauthRedirectUri: [PRE_CB] }, actor: 'admin' });
-    const FED = 'https://federated-rp.example';
+    const FED = 'https://federated-rp.example/rp';
     const FED_CB = 'http://localhost:3002/cb';
     const fedMade = applications.register(FED, { client_id: FED,
       redirect_uris: [FED_CB], response_types: ['code'],
