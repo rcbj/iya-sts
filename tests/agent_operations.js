@@ -12,7 +12,9 @@
 //
 //   1. how the lists are written and read, and who may change the realm's
 //   2. the never list, the realm's and an agent's, at every door: it beats a
-//      delegation and an approval, and counts at an agent below
+//      delegation and an approval, and counts at an agent below when its
+//      hop is issued; a call made with a token already issued below reads
+//      the lists of its own agent and the realm's (rcbj, 2026-12-30, #3689)
 //   3. the class of an operation decides whether it runs alone, needs an
 //      approval, or is left out of a token
 //   4. only the class changes, or only the policy, and the answer changes
@@ -165,11 +167,20 @@ async function never(t, k) {
     relationshipId: child.id } }).code, '', '2. fixture: the agent below');
   world.must(k.agents.act('update', { id: above.id,
     forbiddenResources: [API] }, 'the-admin'), 'never list');
+  const verdicts = require('../xacml/agent_verdicts');
+  const issued = verdicts.ask({ action: verdicts.ACTION.ISSUE,
+    about: require('../common/agent_question').gather({
+      agentId: below.urn, relationshipId: child.id, door: 'oauth',
+      grant: 'token-exchange' }),
+    questions: [{ operation: 'read', resource: API }] });
+  t.equal(issued.ok ? '' : String(issued.refused.code), 'STS-AGENT-0710',
+    '2. what the agent above never does, the one below is not issued');
   t.equal(world.ask(k, below.urn, { named: {
-    relationshipId: child.id } }).code, 'STS-AGENT-0710',
-  '2. what the agent above never does, the one below does not either');
-  t.equal(await world.doorsOf(next).use(), 'STS-AGENT-0710',
-    '2. and its token is good no more');
+    relationshipId: child.id } }).code, '',
+  '2. while a call made on its hop is decided by its own lists until the ' +
+    'next exchange');
+  t.equal(await world.doorsOf(next).use(), '',
+    '2. and so is a use of its token');
   log.debug('Leaving never().');
 }
 

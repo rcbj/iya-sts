@@ -55,12 +55,12 @@ const WORLD = {
   people: ['alice', 'security'],
   agents: ['procurement', 'courier'],
   issuers: [{ name: LOGIN, people: ['alice'] }],
-  classes: ['read=read', 'approve=reversible'],
+  classes: ['orders.read=read', 'orders.approve=reversible'],
   services: [{ name: 'orders', tools: [
     { name: 'orders-read', description: 'Reads purchase orders.',
-      scope: 'orders.read', operation: 'read', collection: 'orders' },
+      scope: 'orders.read', operation: 'orders.read', collection: 'orders' },
     { name: 'orders-approve', description: 'Approves an order.',
-      scope: 'orders.approve', operation: 'approve', effect: 'append',
+      scope: 'orders.approve', operation: 'orders.approve', effect: 'append',
       collection: 'approved' }],
   records: { orders: [{ id: 'po-1', text: FOUND }], approved: [] } }],
   rules: [{ when: TASK, calls: [{ tool: 'orders-read', arguments: {} }],
@@ -209,14 +209,14 @@ async function scenario(s) {
 
   const direct = !s.gateway.can.exchanges;
   const grant = await s.grant('alice', 'procurement', {
-    scopes: ['orders.read'], services: ['orders'], operations: ['read'],
+    scopes: ['orders.read'], services: ['orders'], operations: ['orders.read'],
     days: 1 });
   // Behind a gateway with a key of its own that grant is to the gateway, and
   // the agent needs one of its own to be issued anything.
   const own = !direct ? grant.id : await s.people.alice.grant({
     agent: s.agents.procurement.urn,
     scopes: s.permissions(s.audience, ['orders.read']),
-    audiences: s.audience, operations: 'read', expiresInDays: 1 });
+    audiences: s.audience, operations: 'orders.read', expiresInDays: 1 });
   await s.step({ number: 'C', say: 'Alice let the supplier\'s agent read ' +
     'purchase orders for one day.',
   facts: { person: 'alice', agents: ['procurement'],

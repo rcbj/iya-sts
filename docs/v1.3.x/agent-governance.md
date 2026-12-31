@@ -231,7 +231,12 @@ setting for an agent on no host. Every class any of them gives counts, so if
 any one says a person must approve, a person approves. A host lower in a chain
 cannot relax what a host above it decided. An agent on more than one host is
 looked up on each of them. An operation that one host classes and another
-does not is unclassified on the other, which needs an approval too.
+does not is unclassified on the other, which needs an approval too. **The
+hosts above are looked up when a hop is made**: at the token exchange and the
+issuance, and at a renewal. A call made with a token already issued reads the
+classes of its own agent's hosts only, so a class added to a host above takes
+effect at the next exchange of the agent below
+([agent authorization](agent-authorization.md#what-the-decision-combines)).
 
 **A host's classes reach only the agents they were set for.** They are an
 agent's own layer only where the agent holds an **active** OAuth client
@@ -301,16 +306,17 @@ What follows from it at the doors:
   counts.
 - A delegation that lists no operations gives no token.
 - A person's approval of a transaction for an agent also counts for a
-  gateway [registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
-  directly below it, while `agents.approvalCarriesToGateway` is on, which it
-  is by default. The gateway's agent has to be on a delegation passed on by
-  that agent, its client named in `oauthAgentGateway` on that agent's
+  downstream delegation actor
+  [registered as an agent](downstream-delegation-actors.md#a-downstream-delegation-actor-also-registered-as-an-agent)
+  directly below it, while `agents.approvalCarriesToDownstreamActor` is on,
+  which it is by default. That actor's agent has to be on a delegation passed on by
+  that agent, its client named in `oauthDownstreamDelegationActor` on that agent's
   application, and asking for the same transaction and audience; and the
   person who approved has to be the one the chain begins with. Only a token
-  exchange spends it, and a decision about the gateway's agent counts it
+  exchange spends it, and a decision about the actor's agent counts it
   only once it is spent, as one yes of the service's, whichever of the two
   agents it is about. A hold, a suspension or a revocation anywhere in the
-  chain still refuses. Turned off, the gateway's agent needs an approval of
+  chain still refuses. Turned off, the actor's agent needs an approval of
   its own; a token it was already issued lives out its lifetime.
 
 ## What no agent may do
@@ -319,7 +325,9 @@ What follows from it at the doors:
 agent of the realm. `forbiddenOperations` and `forbiddenResources` on an agent
 add to them, for that agent and for every agent below it in a chain. **No
 delegation, no approval and no standing approval changes the answer**, and
-nobody is asked to approve such an action.
+nobody is asked to approve such an action. The lists of the agents above are
+read when each hop is made, at the exchange or issuance; a call made with a
+token already issued reads the realm's lists and its own agent's.
 
 An operation is compared without its case. A scope that is an application's
 permission is that permission's operation, however it is written: an entry
@@ -472,7 +480,7 @@ With `agents.auditTrailExport` on,
 `GET /admin-api/agent-audit-trail?agent=<id>` exports the decisions,
 delegations, approvals and lifecycle changes of one agent as JSON Lines, in
 the record format of `draft-sharif-agent-audit-trail-12`. `session=` exports
-one execution session, and `from=` and `to=` bound the time.
+one agent session, and `from=` and `to=` bound the time.
 
 The service writes the records, never the agent. They hold identifiers and
 digests: a person is their subject, a resource is a digest, and the reason of

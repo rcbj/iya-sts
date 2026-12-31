@@ -454,6 +454,7 @@ import ErrorPage = require('../common/error_page');
 // the registry, the access-token profile and the management API lazily, at
 // request time, so this require closes no cycle.
 import RegisteredTargets = require('../common/registered_targets');
+import OwnResourceMetadata = require('./own_resource_metadata');
 // Identity-provider-initiated sign-in's launch record (#426, #713).
 import LaunchLinks = require('../common/launch_links');
 import HttpStatus = require('../common/http_status');
@@ -1071,6 +1072,13 @@ const PERSONA_CLAIMS = ['name', 'given_name', 'family_name',
 // ---------------------------------------------------------------------------
 const DIRECTORY_PERSONA_CLAIMS = ['name', 'given_name', 'family_name', 'email'];
 
+// What a token of the client_credentials grant is minted with only where it is
+// about more than the client itself: a person, a sign-in of theirs, or an
+// agent and the delegation it acts on (`untypedRefusal()`).
+const NAMES_A_PERSON = ['relationshipId', 'sts_agent', 'act', 'actor',
+  'subject', 'situation', 'sessionId', 'origin', 'sub_profile', 'session_id',
+  'auth_time', 'claims', 'assertionClaims', 'about_person', 'refresh_jti'];
+
 // A subject token whose cell its ID says, and no `jti` (placeBackChannel()).
 const SAML2_TYPE = 'urn:ietf:params:oauth:token-type:saml2';
 
@@ -1569,7 +1577,8 @@ const PAR_NOT_PARAMETERS = ['client_secret', 'client_assertion',
 
 const PAR_PRIVATE_FIELDS = ['authn_error', 'authn_error_description',
                             'consent_error', 'consent_error_description',
-                            'jar_prompt_honoured', 'step_up_honoured'];
+                            'jar_prompt_honoured', 'step_up_honoured',
+                            'consent_answer'];
 
 // The parameters that may repeat in a push: RFC 8707's `resource` and this
 // service's own `claim`, exactly as at the authorization endpoint.
@@ -3650,8 +3659,9 @@ class OAuth2Server {
   // -------------------------------------------------------------------------
   // RFC 9728 SECTION 3 — PROTECTED RESOURCE METADATA (#3028).
   //
-  // Published only for a resource an administrator configured on a
-  // Resource Authorization Server. The URL is the insertion form: the
+  // Published for a resource an administrator configured on a Resource
+  // Authorization Server, and for this service's own APIs (#3716,
+  // `own_resource_metadata.ts`). The URL is the insertion form: the
   // well-known segment between the host and the resource path, so a
   // realm's resource is `/.well-known/oauth-protected-resource/realm/<id>/…`
   // and arrives here with the default realm still ambient. The identifier
@@ -3721,9 +3731,13 @@ class OAuth2Server {
     const profileId = found && found.profileId;
     const at = base + (profileId &&
       profileId !== authorizationServers.DEFAULT_ID ? '/' + profileId : '');
+    // A resource an administrator configured, or one of this service's own
+    // APIs (#3716), whose authorization server is the realm's default one.
     const doc = found
       ? authorizationServers.protectedResourceDocument(found.entry,
-        this.issuerOf(at)) : null;
+        this.issuerOf(at))
+      : OwnResourceMetadata.documentFor(base, path ? '/' + path : '',
+        this.issuerOf(baseUrlOf(req, 'oauth-oidc')));
     if (!doc || doc.resource !== identifier) {
       errorCodes.mark(res, 'STS-OAUTH-1058');
       log.debug("Leaving OAuth2Server.sendProtectedResourceMetadata()." +
@@ -5018,6 +5032,34 @@ class OAuth2Server {
   }
 
   /**
+   * Whether a token is refused because its client's stored subject type is
+   * not known (`pairwise_subjects.issuanceRefusal()`). A token of the
+   * client_credentials grant that names the client itself and no person is
+   * not: no `sub` of anybody is told by it. An agent's client is refused
+   * that one too, since what an agent holds may stand on a person's
+   * delegation; so is one that cannot be asked about.
+   *
+   * @param opts - what the token is minted with, or its `client_id` and
+   *   `grant` where nothing more is known yet
+   * @returns the refusal, or null
+   */
+  private untypedRefusal(opts: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.untypedRefusal().");
+    const untyped = pairwiseSubjects.issuanceRefusal(opts.client_id);
+    let out: Json = untyped || null;
+    if (untyped && opts.grant === 'client_credentials' &&
+        !NAMES_A_PERSON.some(function (name: string): boolean {
+          return !!opts[name];
+        })) {
+      const owner = this.exchangeClientAgent(String(opts.client_id));
+      out = owner.ok === true && !owner.agentId ? null : untyped;
+    }
+    log.debug("Leaving OAuth2Server.untypedRefusal(). " + !!out);
+    return out;
+  }
+
+  /**
    * Reserves the token's status-list index, then mints it: `accessToken()`
    * for every caller that can wait.
    *
@@ -5028,6 +5070,14 @@ class OAuth2Server {
   async accessTokenAsync(base: Json, opts: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.accessTokenAsync().");
+    // Behind the doors, which ask it first: a mint with no request of its own
+    // (the policy enforcement proxy's) meets it here.
+    const untyped = this.untypedRefusal(opts);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.accessTokenAsync(). Subject type.");
+      throw new AccessTokenRefused(log, this.deps.errorCodes.mark(untyped,
+                                                                 untyped.code));
+    }
     const reserved = await this.reserveAccessToken(base, opts);
     // Signed on libuv's thread pool (#820): this caller can wait.
     const plan = this.accessTokenUnsigned(base, reserved);
@@ -7427,7 +7477,9 @@ class OAuth2Server {
       log.debug("tokenSet(): the exchanged token's scope carries no " +
                 "openid, so no ID Token.");
     }
-    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid) {
+    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid &&
+        !(opts.grant === 'client_credentials' &&
+          pairwiseSubjects.issuanceRefusal(opts.client_id))) {
       // From `opts` and not from `issuing`: an ID Token carries no scope claim
       // and its audience is the CLIENT, so neither of the two things above
       // applies to it. Passing the derived audience here would readdress it to
@@ -9227,13 +9279,22 @@ class OAuth2Server {
   // A request that names none is unaffected and gets the default audience,
   // which is what keeps this invisible to every existing caller.
   // ---------------------------------------------------------------------------
+  //
+  // A FOURTH SINCE #3716: a resource written another way that RFC 3986 says is
+  // the same address (the scheme or host in another case, the default port, a
+  // bare root slash) is READ AS THE REGISTERED ONE, here, before anything
+  // compares it, so the token, the consent page and a later narrowing all
+  // carry the registered spelling. The Model Context Protocol asks it of an
+  // authorization server. `RegisteredTargets.canonical()` decides.
   /**
    * Parses a request's RFC 8707 `resource` parameters.
    *
    * @param raw - the parameter, one value or several
-   * @returns `{ resources }`, or `{ error }`
+   * @param req - the request, by whose address this service's own APIs are
+   *   known
+   * @returns `{ resources }`, each as it is registered, or `{ error }`
    */
-  parseResourceIndicators(raw: Json): Json {
+  parseResourceIndicators(raw: Json, req?: Json): Json {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.parseResourceIndicators().");
     const asked = raw === undefined || raw === null ? []
@@ -9266,13 +9327,25 @@ class OAuth2Server {
                         'audience carrying one names something no resource ' +
                         'server can match.' };
       }
-      if (wanted.indexOf(text) < 0) {
-        wanted.push(text);
+      const registered = RegisteredTargets.canonical(text, req);
+      if (wanted.indexOf(registered) < 0) {
+        wanted.push(registered);
       }
     }
     log.debug("Leaving OAuth2Server.parseResourceIndicators(). " +
               wanted.length + " resource(s).");
     return { resources: wanted };
+  }
+
+  // One `resource` of a request already held to the rules above, as it is
+  // registered; anything else as it came.
+  private canonicalResource(raw: Json, req: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.canonicalResource().");
+    const out = typeof raw === 'string' && raw.trim()
+      ? RegisteredTargets.canonical(raw.trim(), req) : raw;
+    log.debug("Leaving OAuth2Server.canonicalResource().");
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -9807,8 +9880,8 @@ class OAuth2Server {
    * may (rcbj, 2026-12-28): the token was issued by this realm to the
    * agent's own OAuth client, it is the agent's (its `act` names that
    * agent and no other above it), that client's application lists the
-   * presenting client, or its application, in `oauthAgentGateway`, and
-   * the token is addressed to the presenting client itself: its `aud`
+   * presenting client, or its application, in `oauthDownstreamDelegationActor`,
+   * and the token is addressed to the presenting client itself: its `aud`
    * names that client_id, `urn:sts:client:<id>`, or its application's
    * identifier or an `oauthAudience` value. Both applications are found
    * by client_id only, and each has to be the one registered entry that
@@ -9884,7 +9957,8 @@ class OAuth2Server {
       if (agentApp && front) {
         const names = [clientId, 'urn:sts:client:' + clientId,
           String(front.identifier || '')].filter(Boolean);
-        const listed = listOf((agentApp.fields || {}).oauthAgentGateway)
+        const listed = listOf((agentApp.fields || {})
+          .oauthDownstreamDelegationActor)
           .some(function (one: string): boolean {
             return names.indexOf(one) >= 0;
           });
@@ -10868,8 +10942,8 @@ class OAuth2Server {
     // A GATEWAY IN FRONT OF AN AGENT IS NO AGENT (rcbj, 2026-12-28). An
     // application that is no agent, presenting a token this realm issued to
     // an agent's own client, stands in that agent's place when that client's
-    // application names it in `oauthAgentGateway`: the exchange is then
-    // the agent's, decided on the delegation the token was issued on and
+    // application names it in `oauthDownstreamDelegationActor`: the exchange is
+    // then the agent's, decided on the delegation the token was issued on and
     // nothing wider, with the agent's host, and the gateway goes on top of
     // the chain the token already carries. No delegation to the gateway is
     // made or read. Any other client is the chain used as the grant
@@ -11446,8 +11520,8 @@ class OAuth2Server {
    * transaction for the audience asked for, which is not carried to the
    * agent exchanging it (#3585, STS-AGENT-1023): that agent is neither the
    * one it was approved for nor its gateway directly below, or
-   * `agents.approvalCarriesToGateway` is off. The exchange is decided as
-   * before, as if the token carried no transaction. An audit row and no log
+   * `agents.approvalCarriesToDownstreamActor` is off. The exchange is decided
+   * as before, as if the token carried no transaction. An audit row and no log
    * line, as one is written for each such exchange.
    *
    * @param input - `projectTokenExchange()`'s input
@@ -11475,14 +11549,15 @@ class OAuth2Server {
         errorCode: 'STS-AGENT-1023',
         summary: 'The approved transaction the subject token carries was ' +
           'not carried to ' + (agentId || 'the client') + ': it is not ' +
-          'the agent the transaction was approved for nor its gateway, or ' +
-          'the carry-over is off. The exchange was decided without it.',
+          'the agent the transaction was approved for nor its downstream ' +
+          'delegation actor, or the carry-over is off. The exchange was ' +
+          'decided without it.',
         detail: { relationshipId: String(relationship.id),
           approvedRelationshipId: String(subject.relationshipId || ''),
           transactionId: String(t.transaction_id),
           operation: String(t.actions[0]), resource: resource,
           carryOver: config.value(
-            'agents.approvalCarriesToGateway') === true } });
+            'agents.approvalCarriesToDownstreamActor') === true } });
     }
     log.debug("Leaving OAuth2Server.leftBehind(). " + forIt);
   }
@@ -11504,7 +11579,7 @@ class OAuth2Server {
       protocol: 'OAuth 2.0 Token Exchange', outcome: 'success',
       summary: 'A token for ' + String(carried.carried.to) + ' was issued ' +
         'on the approval given for ' + String(carried.carried.from) +
-        ', carried over to its gateway.',
+        ', carried over to its downstream delegation actor.',
       detail: { approvalId: String(carried.carried.approvalId),
         carriedFrom: String(carried.carried.from),
         carriedTo: String(carried.carried.to),
@@ -13023,7 +13098,9 @@ class OAuth2Server {
 
   // ---------------------------------------------------------------------------
   // THE NAMES A CLIENT ANSWERS TO AS AN AUDIENCE (#550): its client_id, the
-  // registry identifier of its entry, and every `oauthAudience` it declares.
+  // registry identifier of its entry, every `oauthAudience` it declares, and
+  // (#3682) `urn:sts:client:<client_id>`, the absolute URI its own
+  // client_credentials token is addressed to when it declares none.
   // Two readers: a `client_credentials` token's default audience, and the
   // actor_token rule that a token presented as the actor is addressed to
   // the exchanging client (or to this authorization server).
@@ -13064,6 +13141,9 @@ class OAuth2Server {
       add(all, one);
     });
     add(all, id);
+    if (id) {
+      add(all, OAuth2Server.clientUrn(id));
+    }
     if (entry) {
       add(all, entry.identifier);
     }
@@ -13092,6 +13172,21 @@ class OAuth2Server {
   // OpenID4VCI's, the protected scopes) keeps today's default, so every
   // resource server here still accepts what it accepted.
   // ---------------------------------------------------------------------------
+  /**
+   * The absolute URI a client is named by as a party (#3682): its client_id
+   * itself when that already is one, else `urn:sts:client:<client_id>`.
+   *
+   * @param clientId - the client_id
+   * @returns the URI
+   */
+  static clientUrn(clientId: string): string {
+    helpers.log.debug("Entering OAuth2Server.clientUrn().");
+    const out = /^[a-z][a-z0-9+.-]*:/i.test(clientId) ? clientId
+      : 'urn:sts:client:' + clientId;
+    helpers.log.debug("Leaving OAuth2Server.clientUrn().");
+    return out;
+  }
+
   /**
    * The audience a `client_credentials` token takes when the request named
    * nothing: the client's own, or an empty list to keep the default.
@@ -13129,8 +13224,15 @@ class OAuth2Server {
     }
     const names = self.clientAudienceNames(clientId);
     const id = String(clientId == null ? '' : clientId).trim();
+    // AN ABSOLUTE URI (#3682). RFC 9068 section 3's default is "a default
+    // resource indicator", and RFC 8707 section 2 makes a resource indicator
+    // an absolute URI, which a bare client_id is not. So a client declaring
+    // no `oauthAudience` is named by `urn:sts:client:<client_id>`, the form
+    // this service already writes for the same client in `sub` and in
+    // `act.sub`. Its readers here take it (`clientAudienceNames()`, and
+    // `applications.audienceNamesEntry()` for introspection).
     const audience = names.declared.length ? names.declared
-      : (id ? [id] : []);
+      : (id ? [OAuth2Server.clientUrn(id)] : []);
     log.debug("Leaving OAuth2Server.clientCredentialsAudience(). " +
               (audience.join(', ') || '(none)') + ".");
     return audience;
@@ -13853,6 +13955,15 @@ class OAuth2Server {
     });
     const seen = [];
     const scopes = [];
+    const addressed: string[] = self.audienceList(explicit).map(String);
+    // The address the request names the permission's API by, which may lack
+    // the slash its base ends in (`permissionIsAt()`, #3716).
+    const audienceOf = function (permission: Json): string {
+      return addressed.filter(function (one: string): boolean {
+        return applications.permissionIsAt(permission.identifier,
+                                           permission.audience, one);
+      })[0] || permission.audience;
+    };
     String(scope || '').split(/\s+/).filter(Boolean).forEach(function (one) {
       if (seen.indexOf(one) >= 0) {
         return;
@@ -13862,7 +13973,7 @@ class OAuth2Server {
       if (permission) {
         scopes.push({ value: one, kind: 'permission',
                       name: permission.permission,
-                      audience: permission.audience });
+                      audience: audienceOf(permission) });
         return;
       }
       if (applicationScopes.indexOf(one) >= 0) {
@@ -14068,7 +14179,7 @@ class OAuth2Server {
     // where the client can still be told: an authorization response goes back
     // to a redirect_uri the client controls, and a token endpoint refusal for a
     // parameter sent an interaction earlier is a message nobody is reading for.
-    const parsedResources = self.parseResourceIndicators(query.resource);
+    const parsedResources = self.parseResourceIndicators(query.resource, req);
     if (parsedResources.error) {
       log.debug("Leaving OAuth2Server.issueAuthorizationResponse(). " +
                 parsedResources.error);
@@ -15162,6 +15273,82 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.sendRefusalPage().");
   }
 
+  // The one-time tag a consent screen's round trip carries back (#3716):
+  // beside a request object, as `step_up_honoured` rides, or on the plain
+  // request. '' when the request carries none.
+  private consentAnswerTagOf(req: Req, q: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.consentAnswerTagOf().");
+    const tag = String(((req.stsJar && req.stsJar.outer) || q || {})
+      .consent_answer || '');
+    log.debug("Leaving OAuth2Server.consentAnswerTagOf().");
+    return /^[A-Za-z0-9_-]{16,64}$/.test(tag) ? tag : '';
+  }
+
+  // WHAT A CONSENT ANSWER IS RECORDED AND CLAIMED UNDER is the tag's SHA-256,
+  // never the tag (#3716): the record is persisted and the claim is a row in
+  // the shared store, and a value that spends an answer is a value nothing
+  // here writes down. (A record made before this keyed by the tag itself, or
+  // by no tag, is one no request can spend; it ages out with
+  // `authn.pendingTtlS`.)
+  private consentAnswerKeyOf(tag: string): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.consentAnswerKeyOf().");
+    log.debug("Leaving OAuth2Server.consentAnswerKeyOf().");
+    return stsCrypto.digest('sha256', String(tag), 'base64url');
+  }
+
+  // -------------------------------------------------------------------------
+  // A REDIRECT URI NOBODY HERE VOUCHED FOR (#3716, OAuth 2.1 section 7.12.2,
+  // the Model Context Protocol's authorization specification).
+  //
+  // A client admitted only because the realm accepts any publisher
+  // (`applications.unlistedDocumentClient()`: registered from its document,
+  // not a client an administrator or OpenID Federation registered under an
+  // https client_id) names its redirect URIs in its own document, and no
+  // administrator has looked at them. This service redirects
+  // automatically only to a URI it trusts, so every authorization error such
+  // a client's request meets is shown on this service's error page, with no
+  // link and no timed refresh, until the person has answered THIS request's
+  // consent screen: an Allow spent on this pass, or a Deny the consent
+  // screen recorded (`CONSENT_REFUSED_PREFIX`). After that the person has
+  // seen the client and the host the answer goes to, and chosen.
+  //
+  // IN EVERY MODE, and whatever RFC 9700 mode says: trusting a redirect
+  // target is not a development convenience, so no `mode.js` predicate.
+  // A listed client is not affected. `res.locals.stsRedirectTrust` is set by
+  // the authorization endpoint only; any other caller of `redirectBack()`
+  // is not affected either.
+  // -------------------------------------------------------------------------
+  /**
+   * Shows an authorization error on this service's page instead of sending
+   * it, where the request's client is one nobody listed and the person has
+   * not answered this request's consent screen.
+   *
+   * @param res - the response
+   * @param error - the OAuth error value
+   * @param description - its English description
+   * @param pageText - `{ key, params }` the refusal named, or undefined
+   * @returns true when the page was sent
+   */
+  private untrustedErrorPage(res: Res, error: string, description: string,
+                             pageText?: Json): boolean {
+    const { log, applications } = this.deps;
+    log.debug("Entering OAuth2Server.untrustedErrorPage().");
+    const trust: Json = (res.locals || {}).stsRedirectTrust;
+    if (!trust || trust.answered ||
+        !applications.unlistedDocumentClient(String(trust.clientId || ''))) {
+      log.debug("Leaving OAuth2Server.untrustedErrorPage(). Not held.");
+      return false;
+    }
+    // error-code: none — the caller marked its own code first
+    this.sendRefusalPage(res.req as Req, res, HttpStatus.BAD_REQUEST, error,
+                         description, pageText);
+    log.debug("Leaving OAuth2Server.untrustedErrorPage(). Shown " + error +
+              " for a client nobody listed.");
+    return true;
+  }
+
   /**
    * Sends the page shown instead of a redirect a person must decide on: the
    * error, and a plain link (or, for form_post, a button) to the client.
@@ -15367,6 +15554,16 @@ class OAuth2Server {
     const self = this;
     log.debug("Entering OAuth2Server.redirectBack(). fragment=" + !!fragment +
               ", mode=" + (mode || 'default'));
+    // THE SAME RULE AS `fail()`'s, for the errors the authorization response
+    // itself sends (#3716): one place, so no refusal reaches an address
+    // nobody vouched for by a path that forgot to ask.
+    if (params && params.error &&
+        self.untrustedErrorPage(res, String(params.error),
+                                String(params.error_description || ''))) {
+      log.debug("Leaving OAuth2Server.redirectBack(). Shown on this " +
+                "service's page.");
+      return;
+    }
     const fields: Json = {};
     Object.keys(params)
           .forEach(function (k) {
@@ -15638,13 +15835,13 @@ class OAuth2Server {
   // (draft-ietf-oauth-client-id-metadata-document-03 section 10.12, #3516):
   // an answer given for one resource is not an answer for another. '' for any
   // other client, whose question is its scopes as it always was.
-  private askedResourcesOf(q: Json): string {
+  private askedResourcesOf(q: Json, req: Json): string {
     const { log, applications } = this.deps;
     log.debug("Entering OAuth2Server.askedResourcesOf().");
     const asked = q.resource === undefined ||
       !applications.clientConfigOf(q.client_id).metadata_document
-      ? [] : (this.parseResourceIndicators(q.resource).resources || [])
-        .map(String).sort();
+      ? [] : (this.parseResourceIndicators(q.resource, req).resources ||
+              []).map(String).sort();
     log.debug("Leaving OAuth2Server.askedResourcesOf(). " + asked.length);
     return asked.map(function (one: string): string {
       return ' resource=' + encodeURIComponent(one);
@@ -15751,7 +15948,8 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.authorizationReturnQuery(). A plain " +
                 "request.");
       return self.queryString(stepping
-        ? Object.assign({}, q, { step_up_honoured: '1' }) : q, ['prompt']);
+        ? Object.assign({}, q, { step_up_honoured: '1' }) : q,
+        ['prompt', 'consent_answer']);
     }
     const back: Json = { client_id: String(jar.outer.client_id || '') };
     if (jar.outer.request !== undefined) {
@@ -16248,6 +16446,14 @@ class OAuth2Server {
         'tenant ("' + realms.current().id + '"); a tenant is chosen by the ' +
         'path the request is sent to.');
     }
+    // A subject type this service does not know (`issuanceRefusal()`), before
+    // anybody signs in for a response that could not be issued.
+    const untyped = pairwiseSubjects.issuanceRefusal(q.client_id);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). Subject " +
+                "type.");
+      return redirectable(untyped.code, untyped.error, untyped.description);
+    }
     const types = String(q.response_type || '').split(/\s+/).filter(Boolean);
     const known = ['code', 'token', 'id_token', 'none'];
     // OAuth 2.0 Multiple Response Type Encoding Practices section 4 (#125):
@@ -16657,7 +16863,7 @@ class OAuth2Server {
     // refused. A malformed resource is left for the shape check after
     // sign-in (STS-OAUTH-0154), which answers it as it always did. The token
     // exchange's own targets are `resolveTarget()`'s.
-    const askedResources = self.parseResourceIndicators(q.resource);
+    const askedResources = self.parseResourceIndicators(q.resource, req);
     const unregisteredResources = askedResources.error ? []
       : RegisteredTargets.unregistered(askedResources.resources, req);
     if (unregisteredResources.length) {
@@ -17111,12 +17317,24 @@ class OAuth2Server {
     }
     const q = vetted.q;
     const redirectUri = vetted.redirectUri;
+    // WHETHER AN ERROR MAY GO BACK TO THIS REQUEST'S redirect_uri AT ALL
+    // (#3716), read by `untrustedErrorPage()` from `fail()` and from
+    // `redirectBack()`: for a client nobody here listed, only once the person
+    // has answered this request's consent screen.
+    res.locals.stsRedirectTrust = { clientId: String(q.client_id || ''),
+                                    answered: false };
 
     // `trusted` (#26) is `{ verifiedRedirect }` from the one refusal that may
     // go back to a verified address with nobody signed in; see
     // `redirectPolicyFor()`.
     const fail = function (error, description, pageText?, trusted?) {
       log.debug("Entering fail().");
+      // Before anything below: a client whose redirect URIs nobody here
+      // vouched for is shown its error, in every mode (#3716).
+      if (self.untrustedErrorPage(res, error, description, pageText)) {
+        log.debug("Leaving fail(). Shown on this service's page.");
+        return;
+      }
       // RFC 9700 section 4.11.2: an authorization server must authenticate the
       // user BEFORE redirecting them. With nobody signed in, an error
       // redirected to a client's registered redirect_uri turns this endpoint
@@ -17293,7 +17511,27 @@ class OAuth2Server {
                 "reported " +
                 q.consent_error + ".");
       errorCodes.mark(res, 'STS-OAUTH-0167');
+      // A CLIENT NOBODY LISTED IS SENT THE REFUSAL ONLY WHEN THE PERSON GAVE
+      // IT (#3716): the Deny the consent screen recorded for this person,
+      // this client and these scopes, spent here. Anything else is shown on
+      // this service's page by `fail()`.
+      // The Deny is THIS request's: it is recorded under the one-time
+      // `consent_answer` the screen's round trip carries, which another
+      // request does not have.
+      const refusing = sessionOf(req);
+      const refusedTag = self.consentAnswerTagOf(req, q);
+      if (refusing && refusedTag &&
+          applications.unlistedDocumentClient(String(q.client_id || '')) &&
+          await richAuthorization.consumeConsented(
+            (refusing.user || {}).username, q.client_id,
+            OauthOidcProperties.CONSENT_REFUSED_PREFIX +
+            richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
+              self.askedResourcesOf(q, req)) + '!' +
+            self.consentAnswerKeyOf(refusedTag))) {
+        res.locals.stsRedirectTrust.answered = true;
+      }
       log.debug("Leaving OAuth2Server.authorizeEndpoint().");
+      // error-code: none — STS-OAUTH-0167, marked above
       return fail(String(q.consent_error),
                   String(q.consent_error_description ||
                          'Consent was not given.'));
@@ -17545,25 +17783,45 @@ class OAuth2Server {
       // it under the scopes' digest, and the pass that follows consumes it.
       // Without it the second pass asked again, and the person went round
       // for ever. A later request finds nothing to spend and is asked.
-      const scopeAnswerDigest = consent.required() &&
+      const consentAsked = consent.required(q.client_id);
+      const scopeAnswerDigest = consentAsked &&
         consent.alwaysAsks(String(q.client_id || '').trim())
         ? richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
-            self.askedResourcesOf(q)) : '';
-      const scopesAnswered = !!scopeAnswerDigest && !wantsConsent &&
+            self.askedResourcesOf(q, req)) : '';
+      // AND THE ANSWER IS THIS REQUEST'S (#3716): it is recorded under the
+      // scopes' digest and a one-time `consent_answer` the screen's round
+      // trip carries (`consentAnswerTagOf()`), so a later request for the
+      // same scopes, with another state or response mode, has none to spend.
+      const answerTag = self.consentAnswerTagOf(req, q);
+      const scopesAnswered = !!scopeAnswerDigest && !!answerTag &&
+        !wantsConsent &&
         await richAuthorization.consumeConsented((session.user || {}).username,
                                                  q.client_id,
-                                                 scopeAnswerDigest);
-      const decision: Json = consent.required()
+                                                 scopeAnswerDigest + '!' +
+                                                 self.consentAnswerKeyOf(
+                                                   answerTag));
+      // The person answered this request's screen, so an error from here on
+      // may go to the address it named (`untrustedErrorPage()`, #3716).
+      if (scopesAnswered) {
+        res.locals.stsRedirectTrust.answered = true;
+      }
+      const decision: Json = consentAsked
         ? consent.outstanding({ username: (session.user || {}).username,
                                 clientId: q.client_id,
                                 scope: q.scope, all: wantsConsent,
                                 answered: scopesAnswered })
-        : { outstanding: [], scopes: [] };
+        : { outstanding: [], scopes: [], names: [] };
+      // A CLIENT THAT DESCRIBES ITSELF IS ASKED ABOUT EVEN WHEN IT NAMES NO
+      // SCOPE (#3716). There is then no scope to be outstanding, and the
+      // person would be sent straight on to an address they were never shown.
+      const askedWithNoScope = !!scopeAnswerDigest && !scopesAnswered &&
+        !decision.scopes.length &&
+        applications.clientConfigOf(q.client_id).metadata_document === true;
       // RFC 9396: details of a declared type are asked about EVERY time, and an
       // Allow is spent here, on the pass that follows it — see
       // `authorization_details.ts`'s header. Unusable details are left for
       // issueAuthorizationResponse() to refuse, rather than asked about.
-      const consentDetails = consent.required()
+      const consentDetails = consentAsked
         ? self.parseAuthorizationDetails(q.authorization_details,
                                          { clientId: q.client_id, req: req })
         : { details: null };
@@ -17573,7 +17831,7 @@ class OAuth2Server {
       const detailsPlannable = !!consentDetails.details &&
         !self.accessTokenPlan(
           self.asBaseOf(req), String(q.scope || ''), q.client_id,
-          self.parseResourceIndicators(q.resource).resources || [],
+          self.parseResourceIndicators(q.resource, req).resources || [],
           consentDetails.details, req).refusal;
       const detailsDigest = detailsPlannable &&
         richAuthorization.needsConsent(consentDetails.details)
@@ -17637,7 +17895,8 @@ class OAuth2Server {
           }
         }
       }
-      if (decision.outstanding.length || detailsOutstanding) {
+      if (decision.outstanding.length || detailsOutstanding ||
+          askedWithNoScope) {
         // prompt=none FORBIDS ANY UI, and OIDC Core section 3.1.2.6 gives this
         // exact case its own error code. Answering `interaction_required` — the
         // general one — would be true and less useful: a client that gets
@@ -17656,6 +17915,7 @@ class OAuth2Server {
               .concat(detailsOutstanding
                 ? ['this request\'s authorization_details (RFC 9396), which ' +
                    'are asked about every time'] : [])
+              .concat(askedWithNoScope ? ['access with no scope'] : [])
               .join(', ') +
             ' for the client "' + (q.client_id || '') + '", and prompt=none ' +
             'forbids showing the consent screen. Retry without prompt=none, ' +
@@ -17669,8 +17929,14 @@ class OAuth2Server {
         // time they come back, and leaving `prompt=consent` on would ask again
         // for ever. Everything else goes back untouched, because the second
         // pass has to be the request the client actually made.
+        // The answer's one-time tag rides on it, for the pass that follows
+        // to spend the answer under (`consentAnswerTagOf()`).
+        const nextAnswerTag = scopeAnswerDigest
+          ? stsCrypto.randomToken(OauthOidcProperties.CONSENT_ANSWER_BITS) : '';
         const consentReturnTo = self.asPathOf(req) + '/oauth2/authorize?' +
-                                self.authorizationReturnQuery(req, q);
+                                self.authorizationReturnQuery(req, q) +
+                                (nextAnswerTag ? '&consent_answer=' +
+                                  encodeURIComponent(nextAnswerTag) : '');
         // -----------------------------------------------------------------
         // THE APPLICATION IS RECORDED HERE AS WELL, AND IT HAS TO BE.
         //
@@ -17725,15 +17991,22 @@ class OAuth2Server {
           clientId: String(q.client_id || ''),
           clientName: (entry && entry.name) || String(q.client_id || ''),
           scopes: decision.outstanding,
-          resources: [].concat(q.resource || []).map(String),
+          resources: self.parseResourceIndicators(q.resource, req)
+            .resources || [],
+          // The address the answer goes to, shown for what it is (#3716):
+          // the vetted one, which is the client's one registered redirect
+          // URI where the request named none (OAuth 2.1 section 4.1.1).
+          redirectUri: String(redirectUri || q.redirect_uri || ''),
           authorizationDetails: detailsOutstanding
             ? richAuthorization.describe(consentDetails.details,
                 { clientId: String(q.client_id || '') }) : [],
           detailsDigest: detailsOutstanding ? detailsDigest : '',
           // The digest a public client's Allow is recorded under, for the
           // next pass to spend; '' for every other client.
-          scopeAnswerDigest: decision.outstanding.length
-            ? scopeAnswerDigest : '',
+          scopeAnswerDigest: (decision.outstanding.length ||
+                              askedWithNoScope) && nextAnswerTag
+            ? scopeAnswerDigest + '!' +
+              self.consentAnswerKeyOf(nextAnswerTag) : '',
           // The details themselves, for their limits' controls (#432 phase 5).
           rawAuthorizationDetails: detailsOutstanding
             ? consentDetails.details : [],
@@ -18324,11 +18597,23 @@ class OAuth2Server {
       // A client that is not registered has no address to be sent to, in
       // product (#3426).
       const unserved = self.unregisteredClientRefusal(clientId);
+      // A CLIENT ADMITTED FROM A DOCUMENT NOBODY LISTED (#3716) names its
+      // post-logout addresses in that document, as it names its redirect
+      // URIs, and nobody here vouched for them; the sign-out ends on this
+      // service's page, in every mode, with or without an id_token_hint.
+      // (`untrustedErrorPage()` is the same rule for authorization errors.)
+      const untrusted = !unserved &&
+        applications.unlistedDocumentClient(String(clientId || ''));
       const check: Json = unserved
         ? { ok: false, errorCode: unserved.code,
             description: unserved.description }
-        : bcp.checkPostLogoutRedirectUri({ target: String(target),
-                                           client: client });
+        : untrusted
+          ? { ok: false, errorCode: 'STS-OAUTH-1138',
+              description: 'Client "' + clientId + '" was accepted from a ' +
+                'Client ID Metadata Document no administrator listed, so ' +
+                'its post_logout_redirect_uris are not followed.' }
+          : bcp.checkPostLogoutRedirectUri({ target: String(target),
+                                             client: client });
       if (check.ok) {
         returnTo = self.withLogoutState(String(target), q.state);
       } else {
@@ -19111,6 +19396,13 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.groupsResponse(). Not live.");
       return;
     }
+    // Its answer names the person as the client knows them, as UserInfo's.
+    const untyped = pairwiseSubjects.issuanceRefusal(claims.client_id);
+    if (untyped) {
+      refuse(untyped.code, untyped.description);
+      log.debug("Leaving OAuth2Server.groupsResponse(). Subject type.");
+      return;
+    }
     // `username` is on every token about a person and on no
     // client_credentials token; the subject names the person now, as at
     // UserInfo, so a rename since the token was issued is answered for.
@@ -19313,6 +19605,18 @@ class OAuth2Server {
         'This access token was issued to a client whose registration was ' +
         'withdrawn or whose entry was deleted since, or that is not ' +
         'registered, and introspection reports it inactive.');
+    }
+    // UserInfo TELLS THE CLIENT A `sub` AND THE PERSON'S CLAIMS, now, so a
+    // client whose stored subject type is not known is answered nothing
+    // (`issuanceRefusal()`). The token itself is not ended: it is answered
+    // again once the client is corrected, and introspection, which tells a
+    // resource server what the token already says, still answers for it.
+    const untyped = pairwiseSubjects.issuanceRefusal(claims.client_id);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      log.debug("Leaving OAuth2Server.userinfoResponse(). Subject type.");
+      // error-code: none — marked above, STS-OAUTH-1133.
+      return challenge(401, 'invalid_token', untyped.description);
     }
     if (!hasScope(claims.scope, 'openid')) {
       errorCodes.mark(res, 'STS-OAUTH-0175');
@@ -19970,6 +20274,20 @@ class OAuth2Server {
       errorCodes.mark(res, replay.errorCode || 'STS-OAUTH-0158');
       log.debug("Leaving OAuth2Server.replayOrRefuseRedemption().");
       return self.oauthError(res, 400, replay.error, replay.description);
+    }
+
+    // THE STORED ANSWER IS AN ISSUANCE, so it is not given to a client whose
+    // stored subject type is not known (`issuanceRefusal()`). Last, so that
+    // every check above that revokes has run; the answer is kept, and is
+    // given once the client is corrected, within the code's lifetime.
+    const untyped = pairwiseSubjects.issuanceRefusal(done.client_id);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      log.debug("Leaving OAuth2Server.replayOrRefuseRedemption(). Subject " +
+                "type.");
+      // error-code: none — marked above, STS-OAUTH-1133.
+      return self.oauthError(res, untyped.status, untyped.error,
+                             untyped.description);
     }
 
     // Loud, because a client that redeems a code twice is doing something a
@@ -21323,7 +21641,7 @@ class OAuth2Server {
     // array since it was written — nothing could ever hand it one. See
     // `bodyValues()` in helpers.js.
     const askedResources = self.parseResourceIndicators(
-        bodyValues(req, body, 'resource'));
+        bodyValues(req, body, 'resource'), req);
     if (askedResources.error) {
       log.debug("Leaving the token endpoint. " + askedResources.error);
       errorCodes.mark(res, 'STS-OAUTH-0154');
@@ -21888,6 +22206,31 @@ class OAuth2Server {
       return;
     }
 
+    // A CLIENT WHOSE STORED SUBJECT TYPE IS NOT KNOWN is issued nothing about
+    // a person by any grant (`untypedRefusal()`; client_credentials is about
+    // the client), asked before a device code, an auth_req_id or an assertion
+    // is spent. The two grants whose credential is presented
+    // twice when it was copied ask it themselves, once their replay checks
+    // have run: those revoke what was issued, which no refusal may prevent.
+    const untypedClient = function (): boolean {
+      log.debug("Entering untypedClient().");
+      const untyped = self.untypedRefusal({ client_id: client.client_id,
+                                            grant: grant });
+      if (untyped) {
+        errorCodes.mark(res, untyped.code);
+        // error-code: none — marked on the line above, STS-OAUTH-1133.
+        self.oauthError(res, untyped.status, untyped.error,
+                        untyped.description);
+      }
+      log.debug("Leaving untypedClient(). " + !!untyped);
+      return !!untyped;
+    };
+    if (grant !== 'authorization_code' && grant !== 'refresh_token' &&
+        untypedClient()) {
+      log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+      return;
+    }
+
     self.hostAtWork(req, String(client.client_id || ''), clientObservation,
                     grant);
     const respond = function (payload) {
@@ -22091,6 +22434,10 @@ class OAuth2Server {
                   "what became of it decides the answer.");
         return self.replayOrRefuseRedemption(res, codeKey, fingerprint,
                                              respond);
+      }
+      if (untypedClient()) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+        return;
       }
       if (record.expires < Date.now()) {
         authzCodes.delete(codeKey);
@@ -22933,6 +23280,12 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_grant',
                                consentProblem.description);
       }
+      // After every check that ends the grant, and before anything claims the
+      // token: it is good again once the client is corrected.
+      if (untypedClient()) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+        return;
+      }
       // -------------------------------------------------------------------
       // AN ONLINE REFRESH TOKEN ENDS WITH ITS SESSION (#118, OIDC Core
       // section 11). Only `offline_access` asks for access "even when the
@@ -23473,9 +23826,23 @@ class OAuth2Server {
                                                 userFor(client.client_id)),
         grant: 'client_credentials'
       };
+      // Where the client's stored subject type is not known, the token is
+      // about the client and says nothing of any person: nothing is looked up
+      // by its client_id, which a person may have too, and no device is
+      // recognised. What an administrator selected for access tokens is still
+      // added; in development mode an attribute's value is invented, and is
+      // nobody's. `tokenSet()` signs no ID Token beside it.
+      const itselfOnly = !!pairwiseSubjects.issuanceRefusal(client.client_id);
+      if (itselfOnly) {
+        Object.assign(minted, { registered_device: null,
+          authorization_details: grantIdentifiers(requestedDetails,
+                                                  { sub: clientSubject }) });
+      }
       const mintedWith = function (options: Json): Json {
         const all = Object.assign({}, minted, options);
-        all.user = Object.assign(userFor(client.client_id), { sub: all.sub });
+        all.user = itselfOnly
+          ? { sub: all.sub, username: client.client_id }
+          : Object.assign(userFor(client.client_id), { sub: all.sub });
         return all;
       };
       // AN AGENT'S OWN CLIENT (#3028) is asked about as that agent, and its
@@ -24471,6 +24838,16 @@ class OAuth2Server {
       return respond(deviceIssued);
     }
     if (grant === 'urn:ietf:params:oauth:grant-type:token-exchange') {
+      // A REFUSED subject_token OR actor_token IS `invalid_request` (#3682).
+      // RFC 8693 section 2.2.2 says MUST, for a token "invalid for any
+      // reason, or ... unacceptable based on policy", and the ID-JAG draft's
+      // section 4.3.4.3 repeats it. That covers a token about nobody held
+      // now, one whose home cell refuses its person, a SAML subject whose
+      // session has ended, and an agent's workload credential that is not
+      // its own. `invalid_grant` is the refresh and assertion grants' answer,
+      // not this one's. A token that could not be READ just now is still
+      // `temporarily_unavailable` (503): that says nothing about the token.
+      // Each refusal keeps its STS code.
       const subjectToken = String(body.subject_token || '');
       if (!subjectToken) {
         errorCodes.mark(res, 'STS-OAUTH-0224');
@@ -24645,14 +25022,14 @@ class OAuth2Server {
           return homeSays.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeSays.why)
-            : self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_grant',
+            : self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                               homeSays.why);
         }
         const held = self.samlSession(String(signedIn.sid || ''));
         if (!held) {
           errorCodes.mark(res, 'STS-AGENT-0944');
           log.debug("Leaving OAuth2Server.tokenGrant(). The session.");
-          return self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_grant',
+          return self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                                  'The session of the SAML assertion has ' +
                                  'ended.');
         }
@@ -24980,7 +25357,7 @@ class OAuth2Server {
           return homeRefuses.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeRefuses.why)
-            : self.oauthError(res, 400, 'invalid_grant', homeRefuses.why);
+            : self.oauthError(res, 400, 'invalid_request', homeRefuses.why);
         }
         if (checked.ok) {
           const fromAssertion = self.assertionSubject(checked, client,
@@ -25117,7 +25494,7 @@ class OAuth2Server {
           // error-code: none — marked above: 1130 or 1131.
           return self.oauthError(res, unread
             ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
-            unread ? 'temporarily_unavailable' : 'invalid_grant', unread
+            unread ? 'temporarily_unavailable' : 'invalid_request', unread
             ? 'Whom the subject_token is about could not be read just now. ' +
               'The same request may be sent again.'
             : 'The subject_token is about nobody this authorization ' +
@@ -25146,7 +25523,7 @@ class OAuth2Server {
                             !behind.username)) {
           errorCodes.mark(res, 'STS-OAUTH-1131');
           log.debug("Leaving OAuth2Server.tokenGrant(). About nobody.");
-          return self.oauthError(res, 400, 'invalid_grant',
+          return self.oauthError(res, 400, 'invalid_request',
             'The subject_token is about nobody this authorization server ' +
             'holds now.');
         }
@@ -25166,7 +25543,7 @@ class OAuth2Server {
           return homeSays.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeSays.why)
-            : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+            : self.oauthError(res, 400, 'invalid_request', homeSays.why);
         }
       }
       if (subjectVerified && subject.jti && stats.isRevoked(subject.jti)) {
@@ -25274,8 +25651,8 @@ class OAuth2Server {
           if (refused) {
             errorCodes.mark(res, refused.code);
             log.debug("Leaving OAuth2Server.tokenGrant(). The workload.");
-            // error-code: none — marked above: 0374 or 0375.
-            return self.oauthError(res, 400, 'invalid_grant',
+            // error-code: none — marked above: STS-AGENT-0374 or -0375.
+            return self.oauthError(res, 400, 'invalid_request',
                                    refused.sentence);
           }
           actorWorkload = workload;
@@ -25324,7 +25701,7 @@ class OAuth2Server {
             return actorRefused.unanswered
               ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                                 'temporarily_unavailable', actorRefused.why)
-              : self.oauthError(res, 400, 'invalid_grant', actorRefused.why);
+              : self.oauthError(res, 400, 'invalid_request', actorRefused.why);
           }
           const actorFrom = checkedActor.ok
             ? self.assertionSubject(checkedActor, client, 'actor_token')
@@ -25516,7 +25893,7 @@ class OAuth2Server {
             // error-code: none — marked above: 1130 or 1131.
             return self.oauthError(res, unread
               ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
-              unread ? 'temporarily_unavailable' : 'invalid_grant', unread
+              unread ? 'temporarily_unavailable' : 'invalid_request', unread
               ? 'Whom the actor_token is about could not be read just now. ' +
                 'The same request may be sent again.'
               : 'The actor_token is about nobody this authorization ' +
@@ -25536,7 +25913,7 @@ class OAuth2Server {
                 ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                                   'temporarily_unavailable', actorHome.why)
                 // error-code: none — marked above: STS-CELL-0056.
-                : self.oauthError(res, 400, 'invalid_grant', actorHome.why);
+                : self.oauthError(res, 400, 'invalid_request', actorHome.why);
             }
           }
         }
@@ -26137,7 +26514,7 @@ class OAuth2Server {
             : String(subject.scope || ''),
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource,
+          resource: self.canonicalResource(body.resource, req),
           agentSession: body.agent_session
         });
         if (projected.refused === true) {
@@ -26335,7 +26712,7 @@ class OAuth2Server {
           scope: issuedScope,
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource,
+          resource: self.canonicalResource(body.resource, req),
           agentSession: body.agent_session,
           mayMint: function (finished: Json): void {
             log.debug("Entering mayMint().");
@@ -27509,7 +27886,7 @@ class OAuth2Server {
       return refuse(400, 'invalid_authorization_details', details.error,
                     errorCodes.codeOf(details) || 'STS-OAUTH-0153');
     }
-    const resources = self.parseResourceIndicators(q.resource);
+    const resources = self.parseResourceIndicators(q.resource, req);
     if (resources.error) {
       log.debug("Leaving OAuth2Server.parRequest(). resource.");
       return refuse(400, 'invalid_target', resources.error, 'STS-OAUTH-0154');
@@ -27859,7 +28236,12 @@ class OAuth2Server {
   /**
    * What a verified token is good for now (#3028). An agent's is decided
    * again, and has the scopes that are left. Any other is as it was issued,
-   * and nothing is asked about it.
+   * and nothing is asked about it. What is decided again is the delegation
+   * the token was issued on; of every delegation above it only whether it
+   * is live is asked (rcbj, 2026-12-30, #3689). So a token whose chain is
+   * not live is ended here, and one whose earlier delegation was only
+   * narrowed keeps the scope and the operations it was issued with until
+   * the next exchange decides the chain again.
    *
    * @param claims - the token's claims
    * @returns the claims to answer from, or null when it has ended
@@ -28816,6 +29198,13 @@ class OAuth2Server {
       return undefined;
     }
     const clientId = String(caller.clientId);
+    const untyped = pairwiseSubjects.issuanceRefusal(clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.deviceAuthorizationRequest(). " +
+                "Subject type.");
+      return refuse(untyped.code, untyped.status, untyped.error,
+                    untyped.description);
+    }
     const flows = applications.declaredFlowsOf(clientId);
     if (flows && flows.grant_types && flows.grant_types.length &&
         flows.grant_types.indexOf(deviceAuthorization.GRANT_TYPE) < 0) {
@@ -28833,7 +29222,7 @@ class OAuth2Server {
                     scopeProblem.description);
     }
     const parsedResources = self.parseResourceIndicators(
-      bodyValues(req, body, 'resource'));
+      bodyValues(req, body, 'resource'), req);
     if (parsedResources.error) {
       log.debug("Leaving OAuth2Server.deviceAuthorizationRequest(). " +
                 "Resource.");
@@ -28965,6 +29354,13 @@ class OAuth2Server {
       return undefined;
     }
     const clientId = String(caller.clientId);
+    const untyped = pairwiseSubjects.issuanceRefusal(clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
+                "Subject type.");
+      return refuse(untyped.code, untyped.status, untyped.error,
+                    untyped.description);
+    }
     // FAPI-CIBA section 5.2.2 (#142): the client authenticates as the
     // profile allows, and a client assertion is signed with its algorithms
     // and dated no later than it may be — the token endpoint's own checks.
@@ -29181,7 +29577,7 @@ class OAuth2Server {
     let agentApproval: Json = null;
     if (named.entry) {
       const wanted = self.parseResourceIndicators(params === body
-        ? bodyValues(req, body, 'resource') : params.resource);
+        ? bodyValues(req, body, 'resource') : params.resource, req);
       if (wanted.error) {
         log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
                   "Resource.");
@@ -29441,6 +29837,11 @@ class OAuth2Server {
     if (agentClient) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). An agent client.");
       throw new Error(agentClient.description);
+    }
+    const untyped = pairwiseSubjects.issuanceRefusal(record.clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.cibaPushTokens(). Subject type.");
+      throw errorCodes.mark(new Error(untyped.description), untyped.code);
     }
     const asked = record.agentApproval || null;
     const agentPush = asked ? await this.agentApprovalGrant({
@@ -29987,7 +30388,9 @@ class OAuth2Server {
           !!(query.request || form.get('request') ||
              (pushed && form.get('client_assertion'))),
         credential: !authorize && (basic || !!form.get('client_secret') ||
-                                   !!form.get('client_assertion')) });
+                                   !!form.get('client_assertion')),
+        signIn: /\/oauth2\/(authorize|par|token|revoke)$/.test(
+          String(req.baseUrl || '')) });
     if (!refusal) {
       log.debug("Leaving OAuth2Server.admitDocumentClients(). Go on.");
       return true;

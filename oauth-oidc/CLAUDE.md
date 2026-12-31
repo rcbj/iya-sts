@@ -3580,6 +3580,40 @@ so somebody homed elsewhere is made no second entry.
 token is still answered, never with whoever has their name since. A token
 about a deleted person introspects `active: false`.
 
+## THE ERROR A REFUSED EXCHANGE ANSWERS (#3682, 2026-12-30)
+
+**A refused `subject_token` or `actor_token` is `invalid_request`**, whatever
+the reason (RFC 8693 section 2.2.2's MUST): not a token at all, about nobody,
+from a home cell that refused it, a session that has ended, a refresh token
+this server did not issue, an SVID that does not verify. The STS code says
+which; the OAuth error is the same for all of them, and
+`temporarily_unavailable` stays for a check that could not be READ, because
+that is no refusal of the token. This covers the token-exchange branch of
+`oauth2.ts`, `identity_assertion_issue.ts` (the refresh checks are the refresh
+grant's, so their codes are shared and their spec strings say both) and
+`identity_continuation.ts`. **Kept as they were, deliberately**: an ID Token
+bound to another key (`invalid_dpop_proof`, RFC 9449), an approval that does
+not match (it refuses the approval, not the token), and the workload grant's
+other-client refusal (it is not an exchange).
+
+The ID-JAG grant (`agent_platform_grant.ts`) follows draft -06: one audience,
+no list, else `invalid_request` (4.3.3; the same value twice is two values);
+a `resource` the assertion names that no application here maps, or that maps
+to another, `invalid_grant` (4.4.1; `STS-AGENT-1053`, `-0905`); and a client
+that did not authenticate `invalid_client` 401 (4.4; `STS-AGENT-0621`).
+
+**Every token-endpoint answer carries `Pragma: no-cache`** (RFC 6749 5.1),
+added in ONE place: `common/app.js`'s `writeHead` wrapper adds it to any
+answer of a path ending `/oauth2/token` that set none, so a new grant or error
+helper cannot forget it. It is not added to every `no-store` response: the
+other families' wire snapshots (`tests/*_model_wire.js`) hold their headers,
+and the MUST is the token response's. **A client's own `client_credentials` token is addressed to
+`urn:sts:client:<client_id>`** where it asked for nothing and declares no
+`oauthAudience` (RFC 9068 section 3: `aud` is a resource indicator, an
+absolute URI; `OAuth2Server.clientUrn()`), a client id that is already a URI
+kept as it is. Its readers all take both forms: `clientAudienceNames()` (an
+actor_token addressed to its client) and `applications.audienceNamesEntry()`.
+
 ## RFC 8693 IS TWO MECHANISMS, AND THE TOKEN ENDPOINT RECORDS THEM AS TWO
 
 Section 1.1 is explicit that impersonation and delegation are different things,
@@ -6408,6 +6442,65 @@ the decisions rcbj made on #118:
   * The ID Token, UserInfo and the Logout Tokens (`noteClient()`) all name the
     pairwise `sub`. The access token keeps the public one, because UserInfo
     looks the person up by it.
+* **A stored `oauthSubjectType` has ONE reading**, `subjectTypeReading()` in
+  `common/applications.js`, which `clientConfigOf()` answers as `subject_type`
+  and `subject_type_known`. No reader looks at the attribute itself.
+  * Nothing or white space is `public`; `public` is taken in any case, since a
+    client that spells it so is served correctly; `pairwise` and `ephemeral` are
+    taken as they are spelt. Anything else is NOT KNOWN, and `subject_type` is
+    then the value held, so nothing takes it for `pairwise`: that would change
+    the `sub` its people are known by.
+  * **Several values are judged by what they MEAN** (`meantTypes()`): `public`
+    beside `Public` or an empty one is `public`, known and not warned of.
+    Values that mean different types are NOT KNOWN: `recordFromAttributes()`
+    keeps them all on the record, `subject_type` is what the FIRST says (what
+    the client was told, for `toldSubject()`), and a write of another attribute
+    writes them back.
+  * **A value under an attribute option (`oauthSubjectType;binary`) counts as
+    one**, after the attribute's own (`optionedSubjectTypes()`), so
+    `pairwise` there beside nothing is not known: the client was told public.
+    No write stores one, and the registry's next write of the entry drops it.
+  * `STS-REG-0396` names the application once per value, realm and process, and
+    again if the value comes back after the client was read as known
+    (`common/said_once.ts`). It is bounded (`MAX_SUBJECT_TYPE_WARNINGS`) and has
+    no timer.
+  * **A client whose type is not known is issued nothing about a person**
+    (`pairwise_subjects.issuanceRefusal()`, `STS-OAUTH-1133`), as a pairwise
+    client with no sector is not. The authorization endpoint and PAR ask it once
+    the redirect URI is validated; the token endpoint before a grant spends
+    anything; the device and CIBA requests, a CIBA push, UserInfo and the groups
+    endpoint ask it too, and so do GNAP (`gnap/CLAUDE.md`) and the two
+    OpenID4VCI credential endpoints (`vc_issuer.ts`'s `refusesUntyped()`,
+    before a `c_nonce` or a deferred transaction is spent);
+    `accessTokenAsync()` and `subjectFor()` hold it behind them.
+  * **A `client_credentials` token about the client itself is issued**
+    (`untypedRefusal()`), because it tells no `sub` of anybody. It is minted
+    from the `client_id`: no lookup by that name, which a person may have too,
+    no device, no ID Token whatever the scope. It carries what an administrator
+    selected for access tokens like any other token, and in development mode a
+    selected directory attribute has an invented value, which is nobody's. One
+    that carries anything of
+    `NAMES_A_PERSON` is refused, and so is an agent's client, whose token may
+    stand on a person's delegation. Every endpoint above still refuses the
+    client, so this token opens none of them. No assertion grant is about a
+    client: each needs a person or is an agent's.
+  * **The authorization code and refresh grants ask it after their replay and
+    end-of-grant checks**, which revoke. A code is spent at its presentation
+    whatever the outcome (#424), except where `oauth2.codeReplayIdempotent` is
+    in force: a first redemption refused there does not spend it. A refresh
+    token is not spent, and is good again once the client is corrected. **A
+    repeated redemption** (`oauth2.codeReplayIdempotent`) asks it before the
+    stored answer is given again, and after every check there that revokes.
+  * **What ends access does not ask it**: revocation, sign-out (a Logout Token
+    names the `sub` recorded at the sign-in), Shared Signals events (all but
+    the three that only announce access, `ssf/CLAUDE.md`), and the
+    Provider Commands `suspend`, `archive`, `delete` and `invalidate`, which use
+    `toldSubject()`: `subjectFor()` without the question. The other commands are
+    not sent.
+  * **Introspection answers as before**: its caller is a resource server, the
+    token already says what is answered, and `active: false` would be a
+    revocation. UserInfo does not: it tells the client a `sub` and claims now.
+  * `tests/application_subject_type_read.js`.
 * **UserInfo takes the token in a form body** (RFC 6750 section 2.2,
   `presentedAccessToken(…, { formBody: true })`). Both places at once is refused.
 
@@ -7162,7 +7255,7 @@ client with no delegation, hold, lifecycle or approval read, and with no
 2026-12-28): `exchangeIntermediary()`. A client that is no agent, presenting a
 token this realm issued to an agent's own client whose `act` names that agent,
 stands in for the agent when that client's application lists it in
-`oauthAgentGateway` (a protected field) and the token's `aud` names the
+`oauthDownstreamDelegationActor` (a protected field) and the token's `aud` names the
 presenting client itself: its client_id, `urn:sts:client:<id>`, or its
 application's identifier or an `oauthAudience` value, and never another
 gateway listed beside it. Both applications are found by client_id ONLY
@@ -7170,7 +7263,7 @@ gateway listed beside it. Both applications are found by client_id ONLY
 registered entry: a sighting decides nothing, two entries listing one
 client_id leave it nobody's (STS-REG-0026), and an entry merely NAMED like
 the agent's client_id gives no stand-in, because a protected field guards an
-update and not a create. `oauthAgentGateway` is set by an administrator only
+update and not a create. `oauthDownstreamDelegationActor` is set by an administrator only
 in 1.3.0; an agent never names its own gateways.
 `appAllowedToDelegateTo` is not read for it: it names where the agent's
 client may get a token FOR, and a target listed there is no gateway. A fault
@@ -7683,7 +7776,8 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
   name that cannot be claimed is `STS-OAUTH-1114`, a 503 the client may
   repeat, and is never recorded as a fault of its document.
 * **Consent is asked every time** (section 10.12), so `prompt=none` is
-  `consent_required`; `oauth2.consentRequired` off still turns it off.
+  `consent_required`; `oauth2.consentRequired` off still turns it off, except
+  for an unlisted client (next section).
 * **The JWT `typ` of an assertion is checked for these clients only** (section
   5, `STS-OAUTH-1126`): another client that sends an odd one works today.
 * **They authenticate in development mode too.** The development rule that a
@@ -7694,3 +7788,58 @@ developers). Their headers argue each rule; what a reader elsewhere needs:
 Tests: `tests/client_id_metadata.js` in process,
 `tests/client_id_name_claim.js` for the claim on the name, and
 `tests/protocol/sts_client_id_metadata.js` for the flow.
+
+## MODEL CONTEXT PROTOCOL AUTHORIZATION (#3716, 2026-12-30)
+
+Revision 2026-07-28, this service being the authorization server and the
+identity provider and no more: no MCP message is read or sent here.
+`docs/v1.3.x/mcp.md` is how to use it. What a maintainer needs:
+
+* **An UNLISTED client is one accepted only by
+  `oauth2.clientIdMetadataAnyPublisher`.** It is held to less at one place
+  each: `admit()` refuses it wherever no person signs in (`signIn`,
+  `STS-OAUTH-1136`), `declaredFlowsOf()` leaves it the code flow, consent is
+  asked whatever `oauth2.consentRequired` says, it fills three quarters of the
+  client cap at most, and `oauth2.clientIdMetadataInternalAddresses` does not
+  reach it. Putting its address on the list makes it an ordinary one.
+  The realm also fetches at most `oauth2.clientIdMetadataUnlistedPerMinute`
+  of their documents a minute, every host and caller together
+  (`STS-OAUTH-1137`), counted after the host and caller limits so a request
+  they refused spends none of it.
+* **An unlisted client's errors are shown here until the person answers the
+  consent page of the request** (`untrustedErrorPage()`, asked from `fail()`
+  and from `redirectBack()`), in every mode and before RFC 9700's own rule:
+  its redirect URIs are its document's, and nobody here vouched for them.
+  `res.locals.stsRedirectTrust.answered` is set by an Allow spent on the pass,
+  or by a Deny the consent screen recorded under
+  `CONSENT_REFUSED_PREFIX` and the scopes' digest and the endpoint spent; a
+  `consent_error` on a URL is not one. A listed client is not affected.
+  Both answers are recorded under the scopes' digest AND a one-time
+  `consent_answer` the consent round trip carries (`consentAnswerTagOf()`),
+  so only the request that showed the screen spends one. "Unlisted" here is
+  `applications.unlistedDocumentClient()`: registered from its document,
+  never a client an administrator or OpenID Federation registered under an
+  https client_id. RP-Initiated Logout follows no post_logout_redirect_uri
+  of such a client either (`STS-OAUTH-1138`).
+* **A request that names no scope is asked about** for a client that describes
+  itself: a consent that skipped it would be the way round the page.
+* **`resource` is compared as an address, once**
+  (`RegisteredTargets.canonical()`), where the parameter is read. Everything
+  after it sees the registered spelling, so nothing else folds case. Two
+  applications with one address in two spellings make it name neither.
+* **A permission is at its application's address with or without the slash its
+  base ends in** (`applications.permissionIsAt()`). `permissionBaseOf()` always
+  ends a base in one, and an MCP server's address has none, so until this a
+  token for `https://x.example/mcp` could carry none of that server's own
+  permissions. The two must be ONE application's.
+* **`own_resource_metadata.ts` is the one table of this service's own APIs**
+  as protected resources. A new API that takes a token audienced to its own URL
+  goes in it, and in `common/hosted_applications.js`'s `OWN_METADATA`, which
+  sends the document to the listener its API is on. The challenge gains
+  `resource_metadata` as the response leaves (`common/app.js`), never at the
+  place that writes it, and a value of several challenges gains it on each
+  Bearer and DPoP challenge (`withPointer()`).
+
+Tests: `tests/mcp_authorization.js` in process; `sts_mcp_authorization.js` and
+`sts_mcp_agentgateway.js` in `tests/protocol/`, over `mcp_kit.js`, which shares
+no code with the service.

@@ -249,6 +249,7 @@
   "client.host": "Det här programmet finns på {host}.",
   "client.unchecked": "Namnet och länkarna kommer från den adressen och ingen här har kontrollerat dem. Fortsätt bara om du väntade dig den här adressen.",
   "client.development": "Det här programmet är fortfarande under utveckling. Fortsätt bara om du vet vem som utvecklar det.",
+  "client.loopback": "Den tar emot svaret på den här enheten, så vilket program som helst som körs här kan vara det som frågar. Fortsätt bara om du nyss startade det själv.",
   "login.chooseRoles": "Välj roller för den här inloggningen",
   "login.chooseRolesShort": "Välj roller",
   "login.chooseRolesNote": "När du har loggat in väljer du vilka roller du vill använda i programmet.",

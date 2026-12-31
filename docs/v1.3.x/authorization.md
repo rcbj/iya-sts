@@ -316,6 +316,37 @@ A re-decision that fails is logged as `STS-OAUTH-1028` and the token
 stands; a page of the register the job cannot read is `STS-OAUTH-1029`, and
 the change waits for the next run.
 
+## AI agents
+
+An agent's call is decided on the same engine, with more records read. A
+token for an agent is issued only on a live
+[delegation](agent-delegation.md), and never for more than the delegator
+holds now ([A delegator passes on what they
+hold](agent-delegation.md#a-delegator-passes-on-what-they-hold)). The realm's
+policy `agent-authorization` then decides for every agent, and can refuse what
+a delegation covers ([The policy](agents.md#the-policy)). It reads the agent's
+lifecycle, its [host](agents.md#agent-hosts) and its
+[risk](agents.md#agent-risk) from the realm's own records, and a
+[restriction hold](agents.md#restriction-holds) on the person's agents at
+that host refuses the call.
+
+By default, an operation that is consequential, or that nobody classified,
+needs a person's [approval](agent-approvals.md) of that one action
+([Operation classes](agent-governance.md#what-an-agent-may-do-alone)). A
+tool, or a downstream delegation actor such as an MCP gateway or another
+agent, asks over [AuthZEN](authzen.md) with the agent as the
+subject ([What an agent may do](agents.md#what-an-agent-may-do)), and the
+decision is about the current actor
+([Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about)).
+A downstream delegation actor registered as an application must be named in
+the agent's application's `oauthDownstreamDelegationActor`
+([What every downstream delegation actor needs](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm)),
+and a gateway that asks by external authorization is held to its
+[gateway rules](external-authorization.md#gateway-rules).
+[Agent authorization, risk and signals](agent-authorization.md) has the
+whole account, and [Supported protocols](agent-protocols.md#authorization)
+lists the specifications.
+
 ## Related
 
 * [Fine-grained authorization](fga.md)
@@ -323,5 +354,6 @@ the change waits for the next run.
 * [AuthZEN](authzen.md)
 * [Remote PEP](remote-pep.md)
 * [Delegation and impersonation](delegation.md)
+* [Agent authorization, risk and signals](agent-authorization.md)
 * [Error codes](error-codes.md): the `STS-XACML-*`, `STS-FGA-*` and
   `STS-AUTHZEN-*` codes

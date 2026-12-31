@@ -479,9 +479,10 @@ async function realm(root, w, options) {
   }
   // BOTH FORMS (rcbj, 2026-12-29). As an APPLICATION, the default and what
   // the documentation sets up, the worker's application names the gateway in
-  // `oauthAgentGateway`, and the gateway's exchange is decided on the
-  // worker's delegation and host. As an AGENT, it is registered, has a host,
-  // and acts on a delegation of its own below the worker's.
+  // `oauthDownstreamDelegationActor`, and the gateway's exchange is
+  // decided on the worker's delegation and host. As an AGENT, it is
+  // registered, has a host, and acts on a delegation of its own below
+  // the worker's.
   const asAgent = w.form === FORMS.AGENT;
   // The three-application realm has no separate audience application.
   const receiver = (!three && asAgent) ? 'agw-api-' + stamp : gateway;
@@ -558,7 +559,7 @@ async function realm(root, w, options) {
   }
   if (!asAgent) {
     await kit.admin(base, '/applications/add', { application: worker,
-      attribute: 'oauthAgentGateway', value: gateway });
+      attribute: 'oauthDownstreamDelegationActor', value: gateway });
   }
   const audiences = [audience].concat(servers.map(function (one) {
     return one.audience;
@@ -590,7 +591,7 @@ async function realm(root, w, options) {
                       { id: agents.gateway.delegation });
     } else {
       await kit.admin(base, '/applications/remove', { application: worker,
-        attribute: 'oauthAgentGateway', value: gateway });
+        attribute: 'oauthDownstreamDelegationActor', value: gateway });
     }
     log.debug('Leaving disown().');
   }

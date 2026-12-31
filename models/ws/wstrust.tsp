@@ -364,7 +364,7 @@ model Request {
   delegatable?: string;
 
   /**
-   * This service's own (#3028): the execution session an agent's request
+   * This service's own (#3028): the agent session an agent's request
    * runs in. In the RST's namespace, as every other child is read. Without
    * it the session is the one the agent already has for this delegation and
    * AppliesTo, or a new one.

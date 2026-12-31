@@ -100,8 +100,12 @@ async function relation(s) {
   };
   await differs(s, 'an exchange by a client that the API does not accept',
                 RELATION, asks, issued);
-  await kit.admin(w.base, '/applications/add', { application: w.gatewayApi,
-    attribute: 'appAllowedToActOnBehalfOf', value: client });
+  // The API the exchange asks for is the one `w.audience` names: the
+  // gateway's own client's application, since the gateway is addressed as
+  // itself (#3028).
+  await kit.admin(w.base, '/applications/add', {
+    application: w.gatewayClient, attribute: 'appAllowedToActOnBehalfOf',
+    value: client });
   const accepted = await asks();
   s.check('and once the API accepts it, it is not', function () {
     assert.ok(issued(accepted), accepted.status + ' ' +

@@ -372,12 +372,12 @@
     "text": "full：註冊用戶端，傳回其認證資料與註冊存取權杖；軟體聲明（第 2.3 節）會依此領域的金鑰或已宣告發行者的金鑰驗證，其宣告具有優先權並原封不動地傳回，第 3.2.2 節的兩種聲明錯誤都會傳回，而主控台與 /admin-api 會以此領域的身分簽發聲明。已註冊的範圍（第 2 節）即該用戶端可被簽發的清單（oauthAllowedScope），並會傳回；註冊不得宣告本服務自己的受保護範圍。第 2 節的預設值會被套用、儲存並傳回（client_secret_basic、authorization_code、code），grant_types 與 response_types 會相互檢查並在權杖與授權端點「強制執行」，同時提供 jwks 與 jwks_uri 會被拒絕，而 jwks_uri 會依對外原則擷取並快取（#120）。不簽發初始存取權杖（第 3 節）；受信任的軟體聲明是本服務對封閉端點的答案。"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial：「取用」而非發布。/admin/applications/new 會讀取受保護資源的中繼資料文件——貼上、上傳或從 URL 擷取——檢查第 2 節的每個成員以及第 3.3 節的資源比對，並據以建立應用程式。本服務不發布自己的受保護資源中繼資料，不讀取 WWW-Authenticate 的 resource_metadata 參數（第 5 節），也不驗證 signed_metadata。"
+    "en": "e832dab8e214eb64",
+    "text": "partial: 會讀取，並為本服務自己的 API 以及管理員在 Resource Authorization Server 上設定的資源發布。/admin/applications/new 讀取受保護資源的中繼資料文件（貼上、上傳或從 URL 擷取），檢查第 2 節的每個成員和第 3.3 節的資源比對，並據此建立應用程式。本服務不會為每個對象發布文件。它自己的是管理、帳戶、報表、AuthZEN、遠端 PEP 和 UMA 保護 API，其 Bearer 和 DPoP 質詢帶有 resource_metadata（第 5.1 節）。Resource Authorization Server 在 /.well-known/oauth-protected-resource 為其設定的資源發布文件，並在 protected_resources 中列出這些資源。作為用戶端，它不讀取 WWW-Authenticate 的 resource_metadata 參數，也不驗證 signed_metadata。"
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full 適用於授權伺服器，預設在每個領域中關閉（oauth2.clientIdMetadataDocuments）。如果用戶端的 client_id 是管理員清單中的 https URL，則從該處的文件讀取它：適用於授權、推送授權、權杖、裝置和反向通道驗證端點。選用部分各有自己的設定。比草案更嚴格：URL 必須以其標準形式書寫，而且除非啟用 oauth2.clientIdMetadataInternalAddresses，否則位址必須是公開位址。作為用戶端，具有 FAPI 設定檔的聯盟關係會發佈自己的文件。"
+    "en": "1bd205d0cd778d50",
+    "text": "full，針對授權伺服器，每個 realm 預設關閉 (oauth2.clientIdMetadataDocuments)。client_id 是管理員清單上之 https URL 的用戶端，會從該處的文件讀取：在授權、推送授權、權杖、裝置和後端通道驗證端點。oauth2.clientIdMetadataAnyPublisher 開啟時，也會讀取無人列出的用戶端，僅用於授權碼流程，而且每次都會詢問使用者。選用部分有各自的設定。比草案更嚴格：URL 必須以標準形式書寫，位址必須是公開位址，除非 oauth2.clientIdMetadataInternalAddresses 已開啟。作為用戶端，具有 FAPI 設定檔的聯合關係會發布自己的文件。"
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial：透過 requested_token_type 為 wag 的權杖交換，為代理程式簽發關於其自身的授權，針對其用戶端的應用程式所列出的授權伺服器，有效期最長五分鐘。已註冊代理程式平台的授權（typ oauth-wag+jwt）在權杖端點作為 RFC 7523 斷言兌換，僅可使用一次，針對一個資源，並繫結至 DPoP 或憑證金鑰，除非其註冊不需要金鑰。不簽發重新整理權杖，且權杖的有效期不超過該授權。不支援 aud_tenant，也不支援以權杖端點作為 aud。未註冊平台時，不接受任何授權。"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal：本服務自身不以 MCP 通訊；以 MCP 通訊的是閘道或工具。本服務是 MCP 授權所依賴的授權伺服器與受保護資源中繼資料（RFC 8414、RFC 9728、RFC 8707），而代理程式操作的要求與回應結構描述是 JSON Schema，與 MCP 的 inputSchema 和 outputSchema 相同。"
+    "en": "3b95a58b96d87fdc",
+    "text": "full，針對授權伺服器，這是本服務唯一的角色：它自己不使用 MCP 通訊；由用戶端、伺服器或閘道來做。具備 PKCE 的 OAuth 2.1、中繼資料探索（RFC 8414 和 OpenID Connect）、iss 參數 (RFC 9207)、資源指標 (RFC 8707)、針對其代管或設定之資源的受保護資源中繼資料 (RFC 9728)，以及識別用戶端的全部三種方式：由管理員註冊、透過其 Client ID Metadata Document，以及透過 Dynamic Client Registration。第二種預設關閉，接受無人列出之發布者的文件 (oauth2.clientIdMetadataAnyPublisher) 也預設關閉。第三種在產品模式下關閉，除非 oauth2.openRegistration 已開啟。開發模式僅在 oauth2.oauth21 或 oauth2.rfc9700 開啟時要求 PKCE 和完全相符的重新導向 URI；產品模式一律要求。"
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full，涵蓋兩種伺服器角色：透過權杖交換簽發 Identity Assertion JWT Authorization Grant (ID-JAG) 的企業身分提供者，以及兌換它的授權伺服器，在這裡即管理員設定的 Resource Authorization Server。"
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full，針對授權伺服器：使用 private_key_jwt 判斷提示或用戶端密碼的 client_credentials 授權，適用於管理員註冊或列出的用戶端。從任何發布者接受的用戶端不能使用它。"
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "RFC 9728 第 3 節將 /.well-known/oauth-protected-resource 插入資源路徑之前，包括 realm 前綴。傳回的 resource 成員就是該識別碼。為本服務自己的 API（/admin-api、/account-api、/report-api、/access/v1、/xacml/pep 和 /uma，各自在接受權杖期間）以及管理員在 Resource Authorization Server 上設定的資源提供，位於路徑所指的 realm 中。查詢字串不選擇文件。不存在時，該路徑傳回 404。"
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "授權伺服器與 OpenID 提供者：全部五種授權類型、PKCE、DPoP、內省、撤銷、動態註冊、UserInfo 與 RP 發起的登出，並可依要求提供任意數量的已命名授權伺服器。RFC 9700 模式會開啟該 BCP 的拒絕規則，而 OAuth 2.1 模式（draft-ietf-oauth-v2-1-16）會開啟那些規則並加上它自己的規則。"
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "MCP 的身分提供者和授權伺服器。它讓使用者登入、徵求其同意，並簽發 MCP 用戶端向 MCP 伺服器出示的存取權杖，該權杖只發給那一台伺服器。它也是 Enterprise-Managed Authorization 擴充功能中的企業身分提供者。它不是 MCP 用戶端或伺服器：MCP 訊息在這兩者之間傳遞，或經過閘道，從不經過這裡。"
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",

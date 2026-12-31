@@ -122,7 +122,7 @@ async function run(t) {
     // application names (#3683); this one is named, so its hosts are asked.
     const names = function (agentClient) {
       world.must(k.applications.updateApplication(agentClient, {
-        attribute: 'oauthAgentGateway', mode: 'add', value: second,
+        attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: second,
         actor: 'the-admin' }), 'the gateway is named');
     };
     names(last.agent.client);

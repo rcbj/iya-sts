@@ -2056,8 +2056,8 @@ namespace IyaSts.Api.Management {
   @js(#{`description`:"The most agents present at one time. For a host session, of those registered in it."}) `peakPresent`: integer;
   @js(#{`description`:"Agents registered."}) `registered`: integer;
   @js(#{`description`:"Agents revoked or terminated, each once."}) `destroyed`: integer;
-  @js(#{`description`:"Execution sessions opened."}) `sessionsStarted`: integer;
-  @js(#{`description`:"Execution sessions ended."}) `sessionsEnded`: integer;
+  @js(#{`description`:"Agent sessions opened."}) `sessionsStarted`: integer;
+  @js(#{`description`:"Agent sessions ended."}) `sessionsEnded`: integer;
   @js(#{`description`:"Delegations with an agent on either side recorded."}) `delegationsRecorded`: integer;
   @js(#{`description`:"Such delegations revoked."}) `delegationsRevoked`: integer;
   @js(#{`description`:"Token requests answered with a token for an agent."}) `tokensIssued`: integer;
@@ -27917,7 +27917,7 @@ op `setApplicationAttribute`(@js(#{
   #{
     `operationId`:"addApplicationValue",
     `summary`:"Add a value to a multi-valued attribute",
-    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthIdentityAssertionAudience`, `oauthWorkloadGrantAudience`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `oauthAgentGateway`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthIdentityAssertionAudience`, `oauthWorkloadGrantAudience`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `oauthDownstreamDelegationActor`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -53580,7 +53580,7 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `liveDelegations`?: AgentLiveDelegation[] | null;
   @js(#{`description`:"With `agent`: the versions of its JSON Schemas, which its transactions and this service's answers to them are held to."})
   `schemas`?: AgentSchemasView;
-  @js(#{`description`:"With `agent`: its newest 50 execution sessions, ended ones included."})
+  @js(#{`description`:"With `agent`: its newest 50 agent sessions, ended ones included."})
   `sessions`?: AgentSessionView[];
   @js(#{`description`:"With `agent`: where it runs, by each OAuth client and each outside platform it has a credential of that is active or suspended. Null when that could not be read."})
   `hosts`?: AgentPlace[] | null
@@ -54301,7 +54301,7 @@ op `reviewAgent`(`requestBody/content/application~1json/schema`: AgentReviewBody
   #{
     `operationId`:"runAgentDrill",
     `summary`:"Run a shutdown drill on an agent (#3028)",
-    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its agent sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The drill was run and the agent is as it was.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54696,7 +54696,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `onwardTotal`?: integer;
   @js(#{`description`:"One relationship: the paging of `onward`, moved by `onwardPage`."})
   `onwardPaging`?: AgentPaging;
-  @js(#{`description`:"One relationship: its execution sessions that have not ended, newest first. One page where `sessionsPage`, `waitingPage` or `per` was asked, and all of them otherwise."})
+  @js(#{`description`:"One relationship: its agent sessions that have not ended, newest first. One page where `sessionsPage`, `waitingPage` or `per` was asked, and all of them otherwise."})
   `sessions`?: AgentSessionView[];
   @js(#{`description`:"One relationship: the paging of `sessions`, moved by `sessionsPage`. Only where it is a page."})
   `sessionsPaging`?: AgentPaging;
@@ -54936,7 +54936,7 @@ op `completeAgentDelegation`(
   #{
     `operationId`:"revokeAgentDelegation",
     `summary`:"Revoke a delegation relationship (#3028)",
-    `description`:"Revokes the relationship named by `id` or `relationship`, and the relationships under it, and ends the execution sessions opened on any of them. An agent id is not that id. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `description`:"Revokes the relationship named by `id` or `relationship`, and the relationships under it, and ends the agent sessions opened on any of them. An agent id is not that id. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The relationship is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55263,8 +55263,9 @@ op `removeAgentPlatform`(
   `ref`: string
 }
 
-// One session of a run. An agent that hands its token on to another agent, a
-// tool gateway for one, goes on in a session of that agent's.
+// One session of a run. An agent that hands its token on to a downstream
+// delegation actor (another agent, or a product acting on the delegation)
+// goes on in a session of that actor's.
 @hoisted model AgentSessionHop {
   `session`: string;
   @js(#{`description`:"The agent whose session it is."})
@@ -55320,7 +55321,7 @@ op `removeAgentPlatform`(
   "get",
   #{
     `operationId`:"getAgentSessions",
-    `summary`:"Execution sessions this realm retains (#3028)",
+    `summary`:"Agent sessions this realm retains (#3028)",
     `description`:"The realm's sessions, ended ones included for 30 days. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.\n\n**Mirrors** `GET /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
@@ -55358,7 +55359,7 @@ op `getAgentSessions`(
   "post",
   #{
     `operationId`:"openAgentSession",
-    `summary`:"Open an execution session (#3028)",
+    `summary`:"Open an agent session (#3028)",
     `description`:"Opens one live session for `agentId`, `delegationId` and `audience`. The delegation has to be live, has to name that agent and that audience, and the agent has to be active or restricted. It does not end another session, and it does not change the delegation. `live` is not a member of the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
@@ -55382,7 +55383,7 @@ op `openAgentSession`(
   "post",
   #{
     `operationId`:"terminateAgentSession",
-    `summary`:"Terminate an execution session (#3028)",
+    `summary`:"Terminate an agent session (#3028)",
     `description`:"Ends the session named by `id`, and no other. The delegation stays. The ended row stays in the list. A session that is not live is refused. `live` is not applied from the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
@@ -55476,7 +55477,7 @@ op `terminateAgentSession`(
   #{
     `operationId`:"getAgentDecisions",
     `summary`:"Why agents were permitted or refused (#3028)",
-    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
+    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one agent session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -55499,7 +55500,7 @@ op `terminateAgentSession`(
     `parameters`:#[
       #{`name`:"id",`in`:"query",`required`:false,`schema`:null,`description`:"One decision, by its id."},
       #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent's decisions, by the id this service assigned."},
-      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session's decisions."}
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One agent session's decisions."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-decisions"
@@ -55569,7 +55570,7 @@ op `getAgentAccountability`(
   #{
     `operationId`:"exportAgentAuditTrail",
     `summary`:"The audit trail of an agent or a session (#3028)",
-    `description`:"What this realm holds about one agent, or about one execution session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
+    `description`:"What this realm holds about one agent, or about one agent session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -55599,7 +55600,7 @@ op `getAgentAccountability`(
     },
     `parameters`:#[
       #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent, by its id. Not with `session`."},
-      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session, by its id. Not with `agent`."},
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One agent session, by its id. Not with `agent`."},
       #{`name`:"from",`in`:"query",`required`:false,`schema`:null,`description`:"The first instant, ISO 8601."},
       #{`name`:"to",`in`:"query",`required`:false,`schema`:null,`description`:"The instant it ends before, ISO 8601."}
     ],
@@ -55928,7 +55929,7 @@ op `scheduleAgentStanding`(
   `reason`: string;
   @js(#{`description`:"The administrator, where one gave the score."})
   `by`: string;
-  @js(#{`description`:"The execution session that was opening, where there was one."})
+  @js(#{`description`:"The agent session that was opening, where there was one."})
   `sessionId`: string;
   @js(#{`description`:"Whether it still counts: it is the newest of its source, and no administrator has assessed the agent since."})
   `counts`: boolean
@@ -56021,7 +56022,7 @@ op `getAgentRisk`(
   #{
     `operationId`:"assessAgentRisk",
     `summary`:"Assess the risk of an agent (#3028)",
-    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its execution sessions.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
+    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its agent sessions.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It is recorded.",`content`:#{`application/json`:#{`schema`:null}}},

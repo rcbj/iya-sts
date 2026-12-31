@@ -26,9 +26,22 @@
 // exchange of the token itself. A token outlives what it was issued on by up
 // to its own lifetime, so every use asks again. A restriction hold stops a
 // token while it is in force, and the token answers again once it is lifted.
-// A person who loses the role behind a scope takes it from their agents'
-// tokens at once. It leaves out what is about renewing: the client and the
-// approval that was spent.
+// It leaves out what is about renewing: the client and the approval that was
+// spent.
+//
+// A USE DECIDES THE DELEGATION THE TOKEN WAS ISSUED ON, AND ASKS OF THE ONES
+// ABOVE IT ONLY WHETHER THEY ARE LIVE (rcbj, 2026-12-30, #3689). Every hop
+// was decided in full when it was made, and the token is signed, so the lists
+// of an earlier delegation are not decided again at a use
+// (`AgentIssuance.mayUse()`, `leafOnly`). An earlier delegation revoked,
+// suspended or past its end, a hold or a compromise mark above, an agent of
+// the chain suspended, a sponsor or the person disabled: each still ends the
+// token at its next use. Narrowing an earlier delegation does not; the next
+// exchange, which decides the whole chain again, narrows or refuses. A
+// person who loses the role behind a scope of the delegation the token was
+// issued on takes it from that token at once, since that hop is the one a
+// use decides. A renewal (`refusal()`) is an issuance, and decides the whole
+// chain.
 //
 // A TOKEN AN AGENT WAS ISSUED FOR ITSELF names the agent (`sts_agent`) and no
 // delegation, and is asked about as that.

@@ -386,8 +386,10 @@ function childMain() {
            '3b. section 2.2: iss, exp, aud, sub, client_id, iat and jti are ' +
            'all present', JSON.stringify(claims));
       // #550: a client_credentials token asking for nothing is addressed to
-      // the client itself — its oauthAudience, or (none here) its client_id.
-      note(claims.iss === BASE && claims.aud === 'r9-client',
+      // the client itself — its oauthAudience, or (none here), since #3682,
+      // `urn:sts:client:<client_id>`: RFC 9068 section 3's default resource
+      // indicator, an absolute URI.
+      note(claims.iss === BASE && claims.aud === 'urn:sts:client:r9-client',
            '3c. iss is this authorization server and aud, for a ' +
            'client_credentials token that asked for nothing, the client ' +
            'itself (#550)', claims.iss + ' ' + claims.aud);

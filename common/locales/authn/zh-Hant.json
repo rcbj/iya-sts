@@ -249,6 +249,7 @@
   "client.host": "此應用程式位於 {host}。",
   "client.unchecked": "其名稱和連結來自該位址，此處無人核實過。僅當這是您預期的位址時才繼續。",
   "client.development": "此應用程式仍在開發中。僅當您知道開發者是誰時才繼續。",
+  "client.loopback": "它在此裝置上接收回應，因此在這裡執行的任何程式都可能是要求者。僅當您剛剛親自啟動它時才繼續。",
   "login.chooseRoles": "為此次登入選擇角色",
   "login.chooseRolesShort": "選擇角色",
   "login.chooseRolesNote": "登入後，選擇要在此應用程式中使用的角色。",

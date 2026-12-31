@@ -538,7 +538,10 @@ function childMain() {
       const before = coded(code);
       const signed = signedFor(String(audience));
       const got = await assertionFor(client, refreshToken, audience);
-      note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_target') &&
+      // A list is more than one value (section 4.3.3): invalid_request;
+      // a server the client may not use is invalid_target (#3682).
+      note(refusedAs(got, HttpStatus.BAD_REQUEST,
+        code === 'STS-AGENT-0906' ? 'invalid_request' : 'invalid_target') &&
         coded(code) === before + 1 &&
         signedFor(String(audience)) === signed,
       '2. ' + label + ' is refused, signs nothing and records ' + code,

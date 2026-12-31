@@ -16,18 +16,26 @@
 // person or an administrator does on a page (`agent_e2e_people.js`) through
 // the acts it answers: `register()`, `grant()`, `ask()`.
 //
-// TWO SHAPES OF GATEWAY. One that EXCHANGES is an agent below the caller's
-// delegation, and the chain in a tool's token names both. One that does not
-// is what the person delegates to and signs in for, and the realm never sees
-// the agent behind it. `acting()` answers the agents a tool's token must
-// name, so a scenario states its facts once.
+// TWO SHAPES OF GATEWAY. One that EXCHANGES stands in front of the agent,
+// and the chain in a tool's token names both. One that does not carries the
+// agent's traffic, and the agent calls the services itself. `acting()`
+// answers the agents a tool's token must name, so a scenario states its
+// facts once.
 //
-// THREE APPLICATIONS (rcbj, 2026-12-31). An adapter with `threeApplications`
-// makes one application for each party: the agent a person signs in to is
-// that agent's client, the gateway's one entry holds its audience, its
-// exchange credential and its certificate, and each service is its own. One
-// agent and one service is three. A further real party is one more
-// application, and this path makes no second entry for the same party.
+// TWO FORMS OF AN EXCHANGING GATEWAY (rcbj, 2026-12-29: "let's do every use
+// case both ways"), chosen by `GW_FORM`. `application`, the default and the
+// form the documents and films show, is an application each agent's own
+// application names in `oauthDownstreamDelegationActor`: no agent, no host and
+// no delegation of its own, its exchange decided on the agent's delegation.
+// `agent` is the older form the service still supports: the gateway is
+// registered as an agent, with a host, and each agent hands it a delegation
+// below its own, which its exchange is decided on (`onward`), and a bridge
+// hangs below the gateway's. A step states what its form expects through
+// `acting()`, `onward` and the gateway's `standsIn`.
+//
+// LITELLM sets `threeApplications`. When the scenario names no `signsInAs`,
+// the first agent that is not also a service is that client, so one agent
+// and one service are three applications. The other gateways are unchanged.
 //
 // THE REALM IS IN THE SERVICE'S OWN MODE, and one setup serves both. What
 // product mode asks for is set for every world as an administrator would set
@@ -94,7 +102,16 @@ const AS_SHIPPED = { 'global.mode': 'product',
 // How many agents in a row a person can grant on the portal, unless the
 // scenario's `overrides` say otherwise.
 const PORTAL_HOPS = 2;
+// The forms of an exchanging gateway (above), the default first.
+const GATEWAY_FORMS = ['application', 'agent'];
 const HOPS = 'agents.personDelegationDepth';
+// The rules a product realm has on that the suite's stack turns down for
+// every realm (tests/CLAUDE.md), turned back on for one world: `strict` in
+// its spec, or `E2E_RULES=on`. The bound-token rule stays off.
+const RULES = { 'oauth2.accessTokenRequireSenderConstraint': false,
+  'oauth2.requirePushedAuthorizationRequests': true,
+  'oauth2.authorizationDetailsRequirePar': true,
+  'oauth2.requirePublicKeyClientAuthentication': true };
 // What a person's token from another organization's issuer is called.
 const IDENTITY = 'identity token';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -126,9 +143,12 @@ function s256(value) {
  *   asked for at that endpoint). A service whose tools name one as their
  *   `backend` is a bridge to it, and an agent too: name it in `agents`. A
  *   tool's `under` puts its resource below that path of the service, where
- *   one word covers several
+ *   one word covers several. `signsInAs` names
+ *   the one agent whose client IS the sign-in application (`w.web`): one
+ *   client a person signs in to and the agent exchanges as, with no client
+ *   of the agent's own
  * @param {object} gateway - the adapter (`agent_e2e_gateways.js`).
- *   `threeApplications` makes one application per party (above)
+ *   `threeApplications` names that agent when the scenario does not
  * @param {object} state - its `w` is the world once there is a realm, for a
  *   caller that cleans up a world half made
  * @returns {Promise<object>} the world
@@ -164,21 +184,24 @@ async function make(root, spec, gateway, state) {
   const plain = w.mode === 'product' ? program.names(base) : null;
   // Every browser started from here on takes the front's key.
   process.env.STACK_TLS_SPKI_PIN = w.front.pin;
-  // The agent whose client is the sign-in application, when the adapter
-  // keeps one application per party. A service that is also an agent keeps
-  // the service's entry.
+  // THE ONE CLIENT (`signsInAs`, rcbj 2026-12-29): the agent it names has
+  // no client of its own. Its client is the sign-in application's, so a
+  // person signs in to the client that then exchanges her token, and every
+  // token, page and record names that one client. Everywhere else an agent
+  // keeps a client of its own, as an agent that is not an application does.
+  // LiteLLM's `threeApplications` names the first agent that is not a
+  // service, when the scenario names none.
   const three = !!gateway.threeApplications;
-  const signsInAs = three ? (spec.signsInAs || (spec.agents || []).filter(
+  const signsInAs = spec.signsInAs || (three ? ((spec.agents || []).filter(
     function (name) {
       return (spec.services || []).every(function (one) {
         return one.name !== name;
       });
-    })[0] || '') : '';
+    })[0] || '') : '');
   const clientOf = function (name) {
     log.debug('Entering clientOf(). ' + name);
     log.debug('Leaving clientOf().');
-    const called = signsInAs && name === signsInAs ? 'web' : name;
-    return 'e2e-' + called + '-' + stamp;
+    return 'e2e-' + (name === signsInAs ? 'web' : name) + '-' + stamp;
   };
   /**
    * Scopes by the names they are asked for and granted by: a permission's is
@@ -251,48 +274,114 @@ async function make(root, spec, gateway, state) {
   });
   // What an application of this world may ask for.
   w.allowed = permissions.concat('openid');
-  // `retrieval` is the tool a gateway in front of the model reads for whoever
-  // asks, where it does that (CAPABILITIES, `retrieves`).
-  if (spec.retrieval && can.retrieves) {
-    const at = (spec.services || []).filter(function (one) {
-      return one.tools.some(function (tool) {
-        return tool.name === spec.retrieval;
-      });
-    })[0];
-    assert.ok(at, 'no service has the tool ' + spec.retrieval);
-    w.model.retrieval = at.name + '-' + spec.retrieval;
-  }
   const web = clientOf('web');
   // The client a person signs in to, which every chain for them ends with
   // beneath the first agent (rcbj, 2026-12-30; `agent_e2e_kit.js`).
   w.webClient = web;
   const site = placeOf('web');
-  const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');
-  // The gateway's second application, where the adapter still has one.
-  // `threeApplications` addresses the gateway as its own client: the
-  // audience, the exchange and the certificate are that one entry.
-  w.gatewayApi = three ? own : clientOf('gateway-api');
+  // ONE APPLICATION REPRESENTS THE GATEWAY, in both forms (rcbj,
+  // 2026-12-30): "There must be only one application object that
+  // represents the gateway. It has all the configuration settings combined
+  // that the two individual objects had." The second one, `gateway-api`,
+  // an API of its own while a token for the gateway named it, is gone: its
+  // client credentials grant, its place among the receivers an agent's
+  // token may be exchanged for, and its delegating to every receiver are
+  // the gateway's own client's (`ACTS`), the lab's gateway asks the realm
+  // as that client (the companion falls back to `client`), and its own
+  // audience, which nobody asks for, is the gateway's second (`party()`
+  // below). `make()` checks the realm holds no other
+  // (`oneApplicationPerParty()`).
   // The application a token for the gateway is addressed to, which an
-  // authorization check about the gateway's requests is asked about: the
-  // API's, or, where the gateway stands in for an agent, its own client's
-  // (#3028). With `threeApplications` that application is the client.
-  w.gatewayApp = three || spec.gatewayStandsIn ? own : w.gatewayApi;
-  if (!three) {
-    secrets[w.gatewayApi] = 'Secret-' + kit.stamp() + kit.stamp();
-  }
+  // authorization check about the gateway's requests is asked about: its own
+  // client's. THE GATEWAY IS AN APPLICATION, NEVER AN AGENT (rcbj,
+  // 2026-12-28): no agent, no host and no delegation of its own, in every
+  // world.
+  w.gatewayApp = own;
   const landing = w.front.at(lab + '/landed');
   Object.assign(w, { web: web, site: site, landing: landing });
 
-  w.applications = [];
+  // With the rules on, a client this program is signs with a key of its own.
+  w.strict = w.mode === 'product' &&
+    (spec.strict === true || process.env.E2E_RULES === 'on');
+  w.keys = {};
+  w.keyFor = function (identifier) {
+    log.debug('Entering keyFor().');
+    if (!w.keys[identifier]) {
+      const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+      w.keys[identifier] = { privateKey: pair.privateKey,
+        jwk: Object.assign(pair.publicKey.export({ format: 'jwk' }),
+          { kid: crypto.randomUUID(), alg: 'ES384', use: 'sig' }) };
+    }
+    log.debug('Leaving keyFor().');
+    return w.keys[identifier];
+  };
+  const signed = function (key, header, claims) {
+    log.debug('Entering signed().');
+    const part = function (value) {
+      return Buffer.from(JSON.stringify(value)).toString('base64url');
+    };
+    const text = part(header) + '.' + part(claims);
+    log.debug('Leaving signed().');
+    return text + '.' + crypto.sign('sha384', Buffer.from(text),
+      { key: key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  };
+  const dpopKey = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  /** A proof of the sign-in application's key for one request (RFC 9449). */
+  w.proof = function (method, url) {
+    log.debug('Entering proof().');
+    log.debug('Leaving proof().');
+    return signed(dpopKey.privateKey, { typ: 'dpop+jwt', alg: 'ES384',
+      jwk: dpopKey.publicKey.export({ format: 'jwk' }) },
+    { jti: crypto.randomUUID(), htm: method, htu: url,
+      iat: Math.floor(Date.now() / 1000) });
+  };
+  /** How a client whose key or secret is here says who it is. */
+  w.clientAuth = function (identifier) {
+    log.debug('Entering clientAuth().');
+    if (!w.strict) {
+      log.debug('Leaving clientAuth(). Secret.');
+      return { client_id: identifier, client_secret: secrets[identifier] };
+    }
+    const held = w.keyFor(identifier);
+    const now = Math.floor(Date.now() / 1000);
+    log.debug('Leaving clientAuth(). Key.');
+    return { client_id: identifier, client_assertion_type:
+      'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+    client_assertion: signed(held.privateKey, { alg: 'ES384', typ: 'JWT',
+      kid: held.jwk.kid }, { iss: identifier, sub: identifier,
+      aud: w.metadata.issuer, jti: crypto.randomUUID(), iat: now,
+      exp: now + 60 }) };
+  };
+  /**
+   * The address a browser is sent to. With the rules on, the request itself
+   * is pushed (RFC 9126), and the address only names it.
+   */
+  w.authorizeAt = async function (asked) {
+    log.debug('Entering authorizeAt().');
+    const at = w.metadata.authorization_endpoint + '?';
+    if (!w.strict) {
+      log.debug('Leaving authorizeAt().');
+      return at + new URLSearchParams(asked);
+    }
+    const url = w.metadata.pushed_authorization_request_endpoint;
+    const pushed = await kit.call('POST', url, new URLSearchParams(
+      Object.assign({}, asked, w.clientAuth(asked.client_id))),
+    { DPoP: w.proof('POST', url) });
+    assert.ok(pushed.json.request_uri, 'the pushed request: ' +
+      pushed.status + ' ' + pushed.text.slice(0, 400));
+    log.debug('Leaving authorizeAt(). Pushed.');
+    return at + new URLSearchParams({ client_id: asked.client_id,
+      request_uri: pushed.json.request_uri });
+  };
+
   async function application(identifier, jwk, fields) {
     log.debug('Entering application(). ' + identifier);
     secrets[identifier] = secrets[identifier] ||
       'Secret-' + kit.stamp() + kit.stamp();
     if (identifier === web && signsInAs) {
-      fields = signInAndAgent(fields);
+      fields = signInAndAgent(jwk, fields);
     }
-    w.applications.push(identifier);
     await kit.admin(base, '/applications/create', { identifier: identifier,
       kind: 'oauth2-client', name: identifier, protocols: ['oauth2', 'oidc'],
       fields: Object.assign({ oauthClientId: [identifier],
@@ -306,22 +395,28 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving application().');
   }
 
-  // The sign-in application is the agent's client: the person's secret and
-  // the key the companion holds, and every grant that client's entry holds.
-  function signInAndAgent(fields) {
+  // The one client's application (`signsInAs`): the sign-in's fields and
+  // the agent's, on one entry. A person's code is redeemed here with what
+  // signs this program's requests (the secret, or `jwk`), and the agent in
+  // the companion exchanges with the key it holds, so both are methods of
+  // the same client and both keys are its own. Everything an agent's
+  // client may do (`ACTS`) is added to the sign-in's grant.
+  function signInAndAgent(jwk, fields) {
     log.debug('Entering signInAndAgent().');
-    const jwk = set.keys[web];
-    assert.ok(jwk, 'the companion holds no key for ' + web);
+    const keys = [jwk, set.keys[web]].filter(Boolean);
+    assert.ok(set.keys[web], 'the companion holds no key for ' + web);
     const out = Object.assign({}, ACTS, fields, {
-      oauthGrantType: Array.from(new Set([].concat(
-        fields.oauthGrantType || [], ACTS.oauthGrantType))),
+      oauthGrantType: Array.from(new Set([].concat(fields.oauthGrantType ||
+        [], ACTS.oauthGrantType))),
+      // Both lists: the sign-in's, and the agent's, which is what the
+      // portal offers a person from (the agents it may hand on to).
       appAllowedToDelegateTo: Array.from(new Set([].concat(
         fields.appAllowedToDelegateTo || [],
-        ACTS.appAllowedToDelegateTo || [], [own]))),
-      oauthTokenEndpointAuthMethod: ['client_secret_post',
-                                     'private_key_jwt'],
-      oauthJwks: JSON.stringify({ keys: [jwk] }),
-      oauthClientSecret: secrets[web] });
+        ACTS.appAllowedToDelegateTo || []))),
+      oauthTokenEndpointAuthMethod: jwk ? ['private_key_jwt']
+        : ['client_secret_post', 'private_key_jwt'],
+      oauthJwks: JSON.stringify({ keys: keys }) }, jwk ? {}
+      : { oauthClientSecret: secrets[web] });
     log.debug('Leaving signInAndAgent().');
     return out;
   }
@@ -348,13 +443,16 @@ async function make(root, spec, gateway, state) {
                     headers);
   };
 
-  /** One request to the token endpoint, as a client whose secret is here. */
+  /** One request to the token endpoint, as a client whose secret or key is
+   * here. */
   w.token = function (identifier, form, headers) {
     log.debug('Entering token(). ' + form.grant_type);
     log.debug('Leaving token().');
-    return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
-      Object.assign({ client_id: identifier,
-        client_secret: secrets[identifier] }, form)), headers);
+    const url = base + '/oauth2/token';
+    return kit.call('POST', url, new URLSearchParams(
+      Object.assign(w.clientAuth(identifier), form)),
+    w.strict ? Object.assign({ DPoP: w.proof('POST', url) }, headers)
+      : headers);
   };
 
   w.secretOf = function (identifier) {
@@ -371,7 +469,8 @@ async function make(root, spec, gateway, state) {
   }
   await kit.admin(root, '/realms/create', { id: id,
     domain: id + '.example.net', name: spec.title + ', ' + gateway.title,
-    overrides: Object.assign({}, w.mode === 'product' ? AS_SHIPPED
+    overrides: Object.assign({}, w.strict ? RULES : {},
+      w.mode === 'product' ? AS_SHIPPED
       : { 'global.mode': w.mode }, {
       // Where the gateway is told of what changed.
       'security.outboundAllowedHosts': 'private,loopback,' +
@@ -447,12 +546,23 @@ async function make(root, spec, gateway, state) {
            ' keys took ' + (Date.now() - asked) + ' ms');
   w.setup = async function (changed) {
     log.debug('Entering setup().');
+    // What `changed.gateway` says is added to the gateway's own, so a
+    // scenario can turn one option of it on (`approvals`).
+    const more = Object.assign({}, changed || {});
+    const gatewayMore = more.gateway || {};
+    delete more.gateway;
     const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
       Object.assign({ lab: id, base: base, caPem: anchors(),
         discovery: SEEING,
+        // No `pep`: whoever asks AuthZEN asks as its own client, the
+        // gateway's or a service's (`authzenCallers()`).
+        // The gateway asks about the token's current actor, never an agent
+        // behind it in a nested `act` (#3683): in the agent form that is the
+        // gateway's own agent.
         gateway: Object.assign({ audience: w.audience, client: own,
-          pep: three ? own : pep }, three ? {} : { api: {
-            client: w.gatewayApi, secret: secrets[w.gatewayApi] } }),
+          // No `api`: the lab's gateway asks as its own client.
+        },
+        gatewayMore),
         agents: (spec.agents || []).map(function (name) {
           return { name: name, client: clientOf(name) };
         }), tools: [],
@@ -460,7 +570,11 @@ async function make(root, spec, gateway, state) {
           const service = w.services[one.name];
           return { name: one.name, client: service.client,
             audience: service.audience, asks: !can.asksAuthzen,
-            application: own, records: recordsOf(one),
+            // A service that asks for itself asks about its own application:
+            // the realm counts an approval only for the question of the
+            // service it was given for, never the gateway's
+            // (authzen/agent_decision.ts, `carries()`).
+            application: service.client, records: recordsOf(one),
             secret: isAgent(one.name) ? secrets[service.client] : undefined,
             tools: one.tools.map(function (tool) {
               return Object.assign({ resource: w.resource(tool.name) }, tool,
@@ -487,7 +601,7 @@ async function make(root, spec, gateway, state) {
         backends: (spec.backends || []).map(function (one) {
           return Object.assign({ records: one.records, over: one.over },
                                w.backends[one.name]);
-        }) }, changed || {}));
+        }) }, more));
     assert.strictEqual(r.status, HttpStatus.OK, 'the companion: ' +
       r.text.slice(0, 400));
     log.debug('Leaving setup().');
@@ -498,10 +612,9 @@ async function make(root, spec, gateway, state) {
   const callers = (spec.agents || []).concat('gateway').map(clientOf);
   // What was there before: a relying party of assertions, or a Kerberos
   // service with a keytab. Each is one more place a token can be for.
-  // The gateway's API, where that is an application of its own. With
-  // `threeApplications` the gateway is not a receiver of itself: a value
-  // that names the entry is refused.
-  const receivers = three ? [] : [w.gatewayApi];
+  // The gateway's own client is none of them: it is the one that
+  // delegates to them (`ACTS`), and a door to itself would be a loop.
+  const receivers = [];
   for (const one of spec.backends || []) {
     const audience = placeOf(one.name);
     // The services that have something done there act for the person too.
@@ -584,16 +697,9 @@ async function make(root, spec, gateway, state) {
     w.issuers[name] = { name: name, issuer: 'https://' + name + host,
       jwks: set.issuers[name] };
   });
-  // A gateway that stands in is addressed as ITSELF (#3028): the agent's
-  // token for it names its own client's audience, so the gateway's
-  // audience and permissions are on its client's application, and the
-  // API application keeps an audience of its own. `threeApplications`
-  // puts that audience on the gateway's client, made with the parties.
-  if (!three) {
-    await api(receivers[0], null, spec.gatewayStandsIn
-      ? placeOf('gateway-api') : w.audience, spec.gatewayStandsIn
-      ? { oauthPermission: [] } : {});
-  }
+  // The gateway is addressed as ITSELF (#3028): the agent's token for it
+  // names its own client's audience, so the gateway's audience and
+  // permissions are on its client's application, its one.
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
     // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
@@ -609,31 +715,30 @@ async function make(root, spec, gateway, state) {
     }
     receivers.push(service.client);
   }
+  // A PEER IS ITS AGENT'S ONE APPLICATION (rcbj, 2026-12-30: "Do not
+  // create multiple application objects to represent the same thing"). The
+  // address a token for the peer is issued to, and its permissions, are on
+  // the application of the agent that is the peer (`party()` below); it
+  // was `e2e-<peer>-api-<stamp>`, an API of its own. A token an agent was
+  // called with is for the gateway or for a peer, and what is behind that
+  // is asked for with it: the peer's agent delegates to every receiver by
+  // its `ACTS`, as the gateway does.
   for (const one of spec.peers || []) {
     w.peers[one.name] = { name: one.name, scope: one.scope,
       agent: one.agent, audience: placeOf(one.name),
-      party: 'peer:' + one.name };
-    receivers.push(clientOf(one.name + '-api'));
-    await api(receivers[receivers.length - 1], null,
-              w.peers[one.name].audience);
+      party: 'peer:' + one.name, client: clientOf(one.agent) };
+    receivers.push(clientOf(one.agent));
   }
-  // A token an agent was called with is for the gateway or for a peer, and
-  // what is behind that is asked for with it.
-  const doors = (three ? [] : [receivers[0]]).concat(
-    Object.keys(w.peers).map(function (name) {
-      return clientOf(name + '-api');
-    }));
-  for (const door of doors) {
-    for (const one of receivers) {
-      if (one !== door) {
-        await kit.admin(base, '/applications/add', { application: door,
-          attribute: 'appAllowedToDelegateTo', value: one });
-      }
-    }
-  }
-  await application(web, null, { oauthRedirectUri: [landing],
+  await application(web, w.strict ? w.keyFor(web).jwk : null,
+                    { oauthRedirectUri: [landing],
     oauthAudience: [site], oauthGrantType: ['authorization_code'],
-    oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
+    oauthResponseType: ['code'],
+    // The gateway too: the agent exchanges a token for the person, issued
+    // for this application, for one addressed to the gateway, and in
+    // product the delegation rule asks this application to delegate to it
+    // (`delegation_policy.ts`). The gateway is no receiver of its own
+    // (`receivers`, above).
+    appAllowedToDelegateTo: receivers.concat(own) });
 
   // A gateway that asks by external authorization. Its certificate is one the
   // realm issued, which is also how the realm is chosen, and the rules on the
@@ -648,46 +753,11 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving gatewayRulesOn().');
   }
 
-  // A certificate the realm issued, on an application that already exists,
-  // in the group that may ask AuthZEN.
-  async function issueCertificate(application) {
-    log.debug('Entering issueCertificate(). ' + application);
-    const entry = await kit.call('GET', base +
-      '/admin-api/applications?application=' +
-      encodeURIComponent(application));
-    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
-      member: entry.json.dn || (entry.json.application || {}).dn });
-    const password = crypto.randomBytes(18).toString('base64url');
-    const made = await kit.admin(base,
-      '/applications/issue-tls-client-certificate', {
-        application: application, password: password, keyAlg: 'ec-p384',
-        label: 'gateway' });
-    w.pep = { certPem: [made.certificate.certificatePem].concat(
-      made.certificate.chainPem || []).join('\n'),
-    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
-      format: 'pem', passphrase: password }).export({ format: 'pem',
-                                                      type: 'pkcs8' })) };
-    log.debug('Leaving issueCertificate().');
-  }
-
+  // The rules on the gateway's API that say which question each request
+  // is. Its certificate is issued below, on its one application, once that
+  // is made (`authzenCallers()`).
   async function asksByEnvoy() {
     log.debug('Entering asksByEnvoy().');
-    await application(pep, null, { oauthAllowedScope: [],
-      oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'],
-      appAuthzenApplication: [w.gatewayApp] });
-    const entry = await kit.call('GET', base +
-      '/admin-api/applications?application=' + encodeURIComponent(pep));
-    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
-      member: entry.json.dn || (entry.json.application || {}).dn });
-    const password = crypto.randomBytes(18).toString('base64url');
-    const made = await kit.admin(base,
-      '/applications/issue-tls-client-certificate', { application: pep,
-        password: password, keyAlg: 'ec-p384', label: 'gateway' });
-    w.pep = { certPem: [made.certificate.certificatePem].concat(
-      made.certificate.chainPem || []).join('\n'),
-    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
-      format: 'pem', passphrase: password }).export({ format: 'pem',
-                                                      type: 'pkcs8' })) };
     w.gatewayRules = [].concat.apply([], (spec.services || []).map(
       function (one) {
         const at = w.services[one.name].audience;
@@ -708,67 +778,121 @@ async function make(root, spec, gateway, state) {
         }));
       }));
     // The gateway client's own application is made below, with the other
-    // parties: where it is the one asked about, its rules wait for it.
-    if (!spec.gatewayStandsIn) {
-      await gatewayRulesOn(w.gatewayApi);
-    }
+    // parties, and its rules wait for it.
     log.debug('Leaving asksByEnvoy().');
   }
 
-  // Who asks AuthZEN: the product by certificate, this service's default, or
-  // whoever in the companion does, by token.
   if (gateway.asksByEnvoy) {
     await asksByEnvoy();
-  } else if (gateway.asksWithCertificate && !three) {
-    // A separate caller. Its certificate is one the realm issued, so a
-    // product realm, which refuses a chain whose revocation status it cannot
-    // establish, can find that status. It is scoped to the gateway's
-    // application, the one an AuthZEN question names. LiteLLM does not come
-    // here: its certificate is on the gateway's own application.
-    await application(pep, null, { oauthAllowedScope: [],
-      oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'] });
-    const entry = await kit.call('GET', base +
-      '/admin-api/applications?application=' + encodeURIComponent(pep));
-    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
-      member: entry.json.dn || (entry.json.application || {}).dn });
-    const password = crypto.randomBytes(18).toString('base64url');
-    const made = await kit.admin(base,
-      '/applications/issue-tls-client-certificate', { application: pep,
-        password: password, keyAlg: 'ec-p384', label: 'gateway' });
-    w.pep = { certPem: [made.certificate.certificatePem].concat(
-      made.certificate.chainPem || []).join('\n'),
-    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
-      format: 'pem', passphrase: password }).export({ format: 'pem',
-                                                      type: 'pkcs8' })) };
-    await kit.admin(base, '/xacml/authzen/set-scope',
-                    { caller: pep, applications: [own] });
-  } else if (!gateway.asksWithCertificate) {
-    await application(pep, set.keys[pep], {
-      oauthGrantType: ['client_credentials'], oauthAllowedScope: [] });
-    await kit.admin(base, '/permissions/grant-permission', { client: pep,
-      permission: 'urn:sts:authzen-api:authzen:evaluate' });
-    const entry = await kit.call('GET', base +
-      '/admin-api/applications?application=' + encodeURIComponent(pep));
-    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
-      member: entry.json.dn || (entry.json.application || {}).dn });
-    if (!can.asksAuthzen) {
-      // A service asks about the gateway's application too, and says which.
-      await kit.admin(base, '/xacml/authzen/set-scope',
-                      { caller: pep, applications: [own, pep] });
-    }
   }
   await kit.admin(base, '/xacml/import-alfa', { name: 'e2e-open',
                                                 alfa: OPEN });
   await kit.admin(base, '/xacml/set-root', { name: 'e2e-open' });
+
+  // WHO ASKS AUTHZEN, AND AS WHOM (rcbj, 2026-12-30: "Do not create
+  // multiple application objects to represent the same thing"). Whoever
+  // asks is a party this world has an application for already, and asks as
+  // that one: the gateway, by its certificate (external authorization, or
+  // `asksWithCertificate`) or by a token for its own client; or, where the
+  // gateway asks nobody, each service for itself, by a token for the
+  // service's own client. There is no client of its own for asking (it was
+  // `e2e-pep-<stamp>`, one caller for the gateway and every service).
+  async function member(identifier) {
+    log.debug('Entering member(). ' + identifier);
+    const entry = await kit.call('GET', base +
+      '/admin-api/applications?application=' + encodeURIComponent(identifier));
+    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+      member: entry.json.dn || (entry.json.application || {}).dn });
+    log.debug('Leaving member().');
+  }
+
+  async function asksByToken(identifier) {
+    log.debug('Entering asksByToken(). ' + identifier);
+    await kit.admin(base, '/permissions/grant-permission', {
+      client: identifier,
+      permission: 'urn:sts:authzen-api:authzen:evaluate' });
+    await member(identifier);
+    log.debug('Leaving asksByToken().');
+  }
+
+  async function authzenCallers() {
+    log.debug('Entering authzenCallers().');
+    if (gateway.asksByEnvoy) {
+      // The gateway's client certificate is issued on its one application,
+      // which is what each decision is about.
+      await kit.admin(base, '/applications/add', { application: own,
+        attribute: 'appAuthzenApplication', value: w.gatewayApp });
+      await member(own);
+      const password = crypto.randomBytes(18).toString('base64url');
+      const made = await kit.admin(base,
+        '/applications/issue-tls-client-certificate', { application: own,
+          password: password, keyAlg: 'ec-p384', label: 'gateway' });
+      w.asker = { certPem: [made.certificate.certificatePem].concat(
+        made.certificate.chainPem || []).join('\n'),
+      keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+        format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                        type: 'pkcs8' })) };
+    } else if (gateway.asksWithCertificate) {
+      // LiteLLM. The realm issues the certificate on the gateway's one
+      // application, and that application is the only one it may ask about.
+      await member(own);
+      const password = crypto.randomBytes(18).toString('base64url');
+      const made = await kit.admin(base,
+        '/applications/issue-tls-client-certificate', { application: own,
+          password: password, keyAlg: 'ec-p384', label: 'gateway' });
+      w.asker = { certPem: [made.certificate.certificatePem].concat(
+        made.certificate.chainPem || []).join('\n'),
+      keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+        format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                        type: 'pkcs8' })) };
+      await kit.admin(base, '/xacml/authzen/set-scope',
+                      { caller: own, applications: [own] });
+    } else if (can.asksAuthzen) {
+      // The gateway in the companion asks as its own client, whose grants
+      // already hold `client_credentials` (`ACTS`).
+      await asksByToken(own);
+    } else {
+      // A service asks about its own application, as its own client.
+      for (const name of Object.keys(w.services)) {
+        const client = w.services[name].client;
+        if (!isAgent(name)) {
+          await kit.admin(base, '/applications/add', { application: client,
+            attribute: 'oauthGrantType', value: 'client_credentials' });
+        }
+        await asksByToken(client);
+        await kit.admin(base, '/xacml/authzen/set-scope',
+                        { caller: client, applications: [client] });
+      }
+    }
+    log.debug('Leaving authzenCallers().');
+  }
 
   // Each agent's client and the host it runs on. The AGENT is not made here:
   // registering it is an administrator's act, `register()`.
   async function party(name, jwk, fields) {
     log.debug('Entering party(). ' + name);
     const client = clientOf(name);
+    // The peers this agent is: their addresses and permissions are its own.
+    const peers = Object.keys(w.peers).filter(function (one) {
+      return w.peers[one].agent === name;
+    }).map(function (one) {
+      return w.peers[one].audience;
+    });
+    const others = function (list) {
+      log.debug('Entering others().');
+      log.debug('Leaving others().');
+      return list.filter(function (one) {
+        return one !== client;
+      });
+    };
     await application(client, jwk, Object.assign({
-      oauthAudience: ['https://' + client + '.example.com'] }, ACTS,
-    fields || {}));
+      oauthAudience: ['https://' + client + '.example.com'].concat(peers) },
+    ACTS, { appAllowedToDelegateTo: others(receivers) }, peers.length ? {
+      oauthPermissionBaseUri: peers[0],
+      oauthPermission: [].concat.apply([], peers.map(function (one) {
+        return declared[one];
+      })),
+      appAllowedToActOnBehalfOf: others(callers) } : {}, fields || {}));
     w.agents[name] = { name: name, client: client, urn: '' };
     log.debug('Leaving party().');
   }
@@ -782,7 +906,26 @@ async function make(root, spec, gateway, state) {
     }
     await party(name, set.keys[clientOf(name)]);
   }
-  // A client that asks for itself is issued a permission by its role.
+  await party('gateway', gateway.inCompanion ? set.keys[own]
+    : w.strict ? w.keyFor(own).jwk : null,
+              Object.assign({
+                // Its own address, and the one the second application had
+                // (`gateway-api`), carried over with the rest of that one's
+                // settings: nobody asks for a token to it.
+                oauthAudience: [w.audience, placeOf('gateway-api')],
+                oauthPermissionBaseUri: w.audience,
+                oauthPermission: declared[w.audience],
+                appAllowedToActOnBehalfOf: callers.filter(function (one) {
+                  return one !== own;
+                }) },
+              gateway.clientFields ? gateway.clientFields(w) : {}));
+  w.secrets['the gateway\'s client secret'] = secrets[own];
+  await gatewayRulesOn(own);
+  await authzenCallers();
+  // A client that asks for itself is issued a permission by its role. After
+  // the gateway's application, which defines the permissions of the
+  // gateway's own address: a role is given only a permission some
+  // application defines.
   if (spec.unattended) {
     const role = 'unattended-' + stamp;
     await kit.admin(base, '/roles/create-role', { role: role });
@@ -794,25 +937,6 @@ async function make(root, spec, gateway, state) {
       await kit.admin(base, '/roles/add-permission',
                       { role: role, permission: one });
     }
-  }
-  await party('gateway', gateway.inCompanion ? set.keys[own] : null,
-              Object.assign(three || spec.gatewayStandsIn ? {
-                oauthAudience: [w.audience],
-                oauthPermissionBaseUri: w.audience,
-                oauthPermission: declared[w.audience],
-                appAllowedToActOnBehalfOf: callers.filter(function (one) {
-                  return one !== own;
-                }) } : {},
-              gateway.clientFields ? gateway.clientFields(w) : {}));
-  w.secrets['the gateway\'s client secret'] = secrets[own];
-  if (three && gateway.asksWithCertificate) {
-    // The guardrail asks as this application, about this application.
-    await issueCertificate(own);
-    await kit.admin(base, '/xacml/authzen/set-scope',
-                    { caller: own, applications: [own] });
-  }
-  if (spec.gatewayStandsIn) {
-    await gatewayRulesOn(own);
   }
   w.secrets['the model provider\'s key'] = w.model.key;
 
@@ -855,40 +979,95 @@ async function make(root, spec, gateway, state) {
                                 { reason: 'Registered for work' });
   };
 
-  const holder = w.people[(spec.people || [])[0]] || w.people.admin;
   const called = gateway.title + ' ' + stamp;
-  if (spec.gatewayStandsIn) {
-    // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host
-    // and no delegation of its own. Each agent's application names it in
-    // `oauthAgentGateway`, and its exchange is decided on the agent's
-    // delegation. A token names it by its client's subject form.
-    Object.assign(w.agents.gateway, { id: '', displayName: called,
-      urn: 'urn:sts:client:' + own, standsIn: true });
-    for (const name of Object.keys(w.agents).filter(function (one) {
-      return one !== 'gateway';
-    })) {
-      await kit.admin(base, '/applications/add', {
-        application: w.agents[name].client,
-        attribute: 'oauthAgentGateway', value: own });
-    }
-  } else {
+  // `spec.gatewayForm` is the kit's, one of GATEWAY_FORMS.
+  w.gatewayForm = spec.gatewayForm === 'agent' ? 'agent' : 'application';
+  if (w.gatewayForm === 'agent') {
+    // THE GATEWAY ALSO REGISTERED AS AN AGENT, the older form: it keeps its
+    // application, which is the agent's credential, and is registered and
+    // active as an agent too, on a host of its own (rcbj, 2026-12-29: the
+    // gateway is always an application). Each agent hands it a
+    // delegation below its own (`grant()`), and a token's `act` names it by
+    // its agent's urn.
+    const holder = w.people[(spec.people || [])[0]] || w.people.admin;
     Object.assign(w.agents.gateway, await kit.agent(base, holder.username,
-      own, 'A gateway in front of agents.', called), { displayName: called });
+      own, 'A gateway in front of agents.', called),
+    { displayName: called, standsIn: false });
     await w.hosted('gateway');
+    // The lab's gateway is told its agent's name.
+    await w.setup();
+  } else {
+    // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
+    // no delegation of its own. Each agent's application names it in
+    // `oauthDownstreamDelegationActor` (below), and its exchange is decided on
+    // the agent's
+    // delegation. Its exchange is an ordinary one, so a token's `act` names
+    // it by its client id: `urn:sts:client:<id>` where the realm writes a
+    // client's subject that way (RFC 9700 mode), which the kit reads as the
+    // same name.
+    Object.assign(w.agents.gateway, { id: '', displayName: called,
+      urn: own, standsIn: true });
   }
+  // Each agent's application names its gateway in both forms: the gateway is
+  // always an application, and in the agent form the client it names is the
+  // gateway agent's own. A person's approval for the agent carries over to a
+  // gateway registered as an agent only where the agent's application names
+  // it (#3585), so without this line the agent form could never pay.
+  for (const name of Object.keys(w.agents).filter(function (one) {
+    return one !== 'gateway';
+  })) {
+    await kit.admin(base, '/applications/add', {
+      application: w.agents[name].client,
+      attribute: 'oauthDownstreamDelegationActor', value: own });
+    // In the agent form the agent may hand on to the gateway, and its
+    // application says so: the portal offers a person the agents an agent's
+    // client delegates to, so a grant made there is one the gateway can be
+    // below (depth 2). The one client (`signsInAs`) is such an application.
+    if (w.gatewayForm === 'agent') {
+      const entry = (await kit.call('GET', base +
+        '/admin-api/applications?application=' +
+        encodeURIComponent(w.agents[name].client))).json || {};
+      // The answer's shape is the model's; the list is wherever it holds
+      // the attribute.
+      const listed = [];
+      (function walk(o) {
+        if (!o || typeof o !== 'object') {
+          return;
+        }
+        if (Array.isArray(o.appAllowedToDelegateTo) ||
+            typeof o.appAllowedToDelegateTo === 'string') {
+          listed.push(...[].concat(o.appAllowedToDelegateTo));
+        }
+        Object.keys(o).forEach(function (k) {
+          if (k !== 'appAllowedToDelegateTo') {
+            walk(o[k]);
+          }
+        });
+      })(entry);
+      if (listed.indexOf(own) < 0) {
+        await kit.admin(base, '/applications/add', {
+          application: w.agents[name].client,
+          attribute: 'appAllowedToDelegateTo', value: own });
+      }
+    }
+  }
+  // A gateway registered as an agent is handed a delegation below each
+  // agent's, where it exchanges.
+  const gatewayHop = can.exchanges && w.gatewayForm === 'agent';
 
   /**
    * The agents a tool's token names, the one that called the tool first.
    *
    * @param {...string} names - the agents behind the gateway, the last to
    *   act first
-   * @returns {string[]} their names, the gateway's own first
+   * @returns {string[]} their names: the gateway first where it exchanged
+   *   their token, and only theirs where they called the tool themselves
    */
   w.acting = function () {
     log.debug('Entering acting().');
     const behind = Array.prototype.slice.call(arguments);
     log.debug('Leaving acting().');
-    return ['gateway'].concat(can.exchanges ? behind : []);
+    return can.exchanges ? ['gateway'].concat(behind) : behind;
   };
 
   // A delegation below another, from its delegate to one of the agents. It is
@@ -920,21 +1099,20 @@ async function make(root, spec, gateway, state) {
    * @param {string} agent - the agent
    * @param {object} terms - `scopes`, `services`, `operations`, `days`,
    *   `approval`, `delegates` (agents), `peers`, `depth` (2 unless said),
-   *   `backends`, and `bridges`, the agents behind the gateway that reach
-   *   them, each with a delegation below the gateway's,
-   *   `unattended`, for an agent that also runs with nobody present,
-   *   and `gatewayApproval`: `ciba` has each call an exchanging gateway makes
-   *   for the agent wait for the person, and nothing else
-   * @returns {Promise<object>} `{ id, onward, own }`: the delegation, the
-   *   one the gateway acts on, and, where those are the gateway's own, the
-   *   one the agent asks its peers on
+   *   `backends`, and `bridges`, the agents that reach them for this one,
+   *   each with a delegation below its own, and `unattended`, for an agent
+   *   that also runs with nobody present
+   * @returns {Promise<object>} `{ id, onward }`: the delegation, and the one
+   *   a gateway's exchange is decided on, which is the same
    */
   w.grant = async function (who, agent, terms) {
     log.debug('Entering grant(). ' + who + ' ' + agent);
-    // A person may also let the gateway itself, where it acts for whoever
-    // asks and no agent of theirs is behind it.
-    const alone = agent === 'gateway';
-    const to = can.exchanges ? agent : 'gateway';
+    // Only an agent is delegated to, never the gateway (rcbj, 2026-12-28).
+    // A gateway that exchanges is let by the agent's application to
+    // exchange its tokens; one that does not carries the agent's model
+    // traffic, and the agent calls the services itself.
+    assert.notStrictEqual(agent, 'gateway', 'nobody delegates to a gateway');
+    const to = agent;
     const reached = (terms.services || []).map(function (name) {
       return w.services[name].audience;
     }).concat((terms.peers || []).map(function (name) {
@@ -945,9 +1123,11 @@ async function make(root, spec, gateway, state) {
     const bridges = terms.bridges || [];
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
-    const delegates = (can.exchanges && !alone && !spec.gatewayStandsIn
-      ? ['gateway'] : []).concat(
-      bridges, terms.delegates || []).map(function (name) {
+    // In the agent form the gateway is one the agent may hand on to, and
+    // the bridges, which hang below the gateway's delegation then, stay on
+    // the list: a child's list cannot name more than its parent's.
+    const delegates = (gatewayHop ? ['gateway'] : []).concat(bridges,
+      terms.delegates || []).map(function (name) {
       return w.agents[name].urn;
     });
     const approval = terms.approval || 'none';
@@ -956,8 +1136,7 @@ async function make(root, spec, gateway, state) {
       audiences: audiences, resources: audiences, operations: operations,
       approval: approval }, delegates.length ? { delegates: delegates } : {},
     terms.backupGroup ? { backupApproverGroup: terms.backupGroup } : {},
-    // The gateway is never the one that runs by itself.
-    terms.unattended && can.exchanges ? { unattended: true } : {});
+    terms.unattended ? { unattended: true } : {});
     // More agents in a row than the realm lets a person allow is an
     // administrator's act.
     const id = terms.depth > hops ? (await kit.delegate(base,
@@ -967,36 +1146,27 @@ async function make(root, spec, gateway, state) {
       : await w.people[who].grant(Object.assign({ agent: w.agents[to].urn,
         expiresInDays: terms.days || 1 }, asked,
       terms.depth ? { depth: terms.depth } : {}));
+    // `onward` is the delegation a gateway's exchange is decided on: the
+    // agent's own.
     const made = { id: id, onward: id, person: who, agent: to,
       depth: terms.depth || PORTAL_HOPS, scopes: terms.scopes,
       operations: operations, approval: approval, audiences: audiences };
-    if (can.exchanges && !alone && !spec.gatewayStandsIn) {
-      // What the agent lets the gateway do for it, below what it was given.
-      // No person's act: an operator puts a gateway in front of an agent.
+    if (gatewayHop) {
+      // THE AGENT FORM: what the agent lets the gateway do for it, below
+      // what it was given. No person's act: an operator puts a gateway in
+      // front of an agent.
       made.onward = await below(made, w.agents[agent].urn, 'gateway',
-        Object.assign(terms.gatewayApproval
-          ? { approval: terms.gatewayApproval } : {}, bridges.length
-          ? { depth: 2, delegates: bridges.map(function (name) {
-            return w.agents[name].urn;
-          }) } : {}));
+        bridges.length ? { depth: 2, delegates: bridges.map(function (name) {
+          return w.agents[name].urn;
+        }) } : {});
     }
     for (const name of bridges) {
-      w.grants[name] = { id: await below(Object.assign({}, made,
-        { id: made.onward }), w.agents.gateway.urn, name, {}) };
-    }
-    if (!can.exchanges && (terms.peers || []).length) {
-      // The gateway holds what it uses at a service. To ask another agent the
-      // agent needs a token of its own, so the person lets it too.
-      const reach = terms.peers.map(function (name) {
-        return w.peers[name].audience;
-      });
-      made.own = Object.assign({}, made, { agent: agent, audiences: reach,
-        depth: PORTAL_HOPS });
-      made.own.id = await w.people[who].grant({ agent: w.agents[agent].urn,
-        scopes: w.permissions(reach, terms.scopes),
-        audiences: reach, resources: reach,
-        operations: operations, delegates: delegates, approval: approval,
-        expiresInDays: terms.days || 1 });
+      // A bridge reaches a back end for the agent, on a delegation below the
+      // agent's, or, in the agent form, below the gateway's.
+      w.grants[name] = { id: gatewayHop
+        ? await below(Object.assign({}, made, { id: made.onward }),
+                      w.agents.gateway.urn, name, {})
+        : await below(made, w.agents[agent].urn, name, {}) };
     }
     w.grants[agent] = made;
     log.debug('Leaving grant(). ' + id);
@@ -1015,20 +1185,38 @@ async function make(root, spec, gateway, state) {
    *   the same as above when left out
    * @returns {Promise<object>} `{ id, onward }`, as `grant()` answers
    */
+  /**
+   * The delegation a gateway's exchange of an agent's token is decided on,
+   * for a delegation a scenario made itself: the agent's own, or, in the
+   * agent form, one the agent hands the gateway below it.
+   *
+   * @param {object} made - the agent's delegation, as `grant()` answers it
+   * @param {string} agent - the agent
+   * @returns {Promise<string>} the delegation's id
+   */
+  w.toGateway = async function (made, agent) {
+    log.debug('Entering toGateway(). ' + agent);
+    const id = gatewayHop ? await below(made, w.agents[agent].urn,
+                                        'gateway', {}) : made.id;
+    log.debug('Leaving toGateway(). ' + id);
+    return id;
+  };
   w.handOff = async function (from, to, terms) {
     log.debug('Entering handOff(). ' + from + ' ' + to);
-    const parent = w.grants[from].own || w.grants[from];
+    const parent = w.grants[from];
     const asked = terms || {};
     const made = Object.assign({}, parent, { agent: to,
       depth: parent.depth - 1, scopes: asked.scopes || parent.scopes,
       operations: asked.operations ? [SEEING].concat(asked.operations)
         : parent.operations });
-    made.id = await below(parent, w.agents[from].urn, to, {
+    made.id = await below(parent, w.agents[from].urn, to, Object.assign({
       scopes: made.scopes, operations: made.operations, depth: made.depth,
-      delegates: can.exchanges ? [w.agents.gateway.urn] : [],
-      expiresAt: asked.expiresAt });
-    made.onward = can.exchanges ? await below(made, w.agents[to].urn,
-                                              'gateway', {}) : made.id;
+      expiresAt: asked.expiresAt }, gatewayHop
+      ? { delegates: [w.agents.gateway.urn] } : {}));
+    // In the agent form the gateway's exchange is decided on a delegation
+    // the new agent hands it in turn.
+    made.onward = gatewayHop ? await below(made, w.agents[to].urn, 'gateway',
+                                           {}) : made.id;
     w.grants[to] = made;
     log.debug('Leaving handOff(). ' + made.id);
     return made;
@@ -1086,8 +1274,8 @@ async function make(root, spec, gateway, state) {
     const verifier = crypto.randomBytes(32).toString('base64url');
     const state = crypto.randomBytes(12).toString('hex');
     const nonce = crypto.randomBytes(12).toString('hex');
-    const address = w.metadata.authorization_endpoint + '?' +
-      new URLSearchParams({ response_type: 'code', client_id: web,
+    const address = await w.authorizeAt({
+        response_type: 'code', client_id: web,
         redirect_uri: landing, scope: audience ? ['openid'].concat(
           w.permissions(audience, wanted || scopes)).join(' ') : 'openid',
         state: state, nonce: nonce, code_challenge: s256(verifier),
@@ -1231,9 +1419,13 @@ async function make(root, spec, gateway, state) {
     const model = through ? gateway.modelPlace(w) : { url: w.lab +
       '/model/v1', headers: { Authorization: 'Bearer ' + w.model.key } };
     body.model = { url: model.url, name: model.name || w.model.name,
+      // Sent as the tools' token is: a gateway that checks no key takes a
+      // token bound to one as a bearer token.
       access: through && can.modelTakesToken ? { audience: w.audience,
         scope: wanted.join(' '), header: gateway.header,
-        subjectToken: forGateway || await subject() }
+        subjectToken: forGateway || await subject(),
+        subjectTokenType: asked.subjectTokenType,
+        scheme: can.checksKey ? 'DPoP' : 'Bearer' }
         : { headers: model.headers } };
     log.debug('Leaving taskOf().');
     return body;
@@ -1263,18 +1455,10 @@ async function make(root, spec, gateway, state) {
    */
   w.ask = async function (agent, asked) {
     log.debug('Entering ask(). ' + agent);
-    const body = await taskOf(agent, asked, async function () {
-      log.debug('Entering subject().');
-      const token = asked.person ? await w.signIn(asked.person) : undefined;
-      const type = String(asked.subjectTokenType || '');
-      log.debug('Leaving subject().');
-      // The access token stays the subject unless the caller asked for the
-      // ID token. Catalog refresh never asks, and keeps today's token.
-      if (token && /id_token$/.test(type)) {
-        assert.ok(w.rawIdToken, 'the sign-in issued no ID token');
-        return w.rawIdToken;
-      }
-      return token;
+    const type = asked.subjectTokenType || w.subjectTokenType;
+    const body = await taskOf(agent, Object.assign({}, asked,
+      { subjectTokenType: type }), function () {
+      return asked.person ? w.subjectOf(asked.person, type) : undefined;
     });
     const r = await w.at('/agents/' + agent + '/task', body);
     assert.strictEqual(r.status, HttpStatus.OK, agent + '\'s task: ' +
@@ -1282,6 +1466,28 @@ async function make(root, spec, gateway, state) {
     assert.ok(r.text.indexOf('eyJ') < 0, 'a token was answered');
     log.debug('Leaving ask(). ' + r.json.status);
     return r.json;
+  };
+
+  /**
+   * The token an agent exchanges for a person, from a new sign-in in their
+   * browser: the access token, or the ID Token of the same sign-in where
+   * the type asked for names one. A world whose agent shows the ID Token
+   * whenever it is not told otherwise says so in `w.subjectTokenType`.
+   *
+   * @param {string} who - the person
+   * @param {string} [type] - the subject token type the agent shows
+   * @returns {Promise<string>} the token
+   */
+  w.subjectOf = async function (who, type) {
+    log.debug('Entering subjectOf(). ' + who);
+    const token = await w.signIn(who);
+    if (/id_token$/.test(String(type || w.subjectTokenType || ''))) {
+      assert.ok(w.rawIdToken, 'the sign-in issued no ID token');
+      log.debug('Leaving subjectOf(). The ID token.');
+      return w.rawIdToken;
+    }
+    log.debug('Leaving subjectOf().');
+    return token;
   };
 
   /**
@@ -1374,8 +1580,8 @@ async function make(root, spec, gateway, state) {
     for (const one of spec.peers || []) {
       peers.push({ name: one.name, agent: one.agent,
         audience: w.peers[one.name].audience, skills: one.skills || [],
-        api: { client: clientOf(one.name + '-api'),
-               secret: secrets[clientOf(one.name + '-api')] },
+        // It asks about a token for it as its agent's one application.
+        api: { client: clientOf(one.agent) },
         description: one.description || one.name,
         task: await taskOf(one.agent, { services: one.services,
           peers: one.peers, scopes: one.scopes },
@@ -1414,25 +1620,61 @@ async function make(root, spec, gateway, state) {
     log.debug('Leaving close().');
   };
 
-  if (three) {
-    const extraAgents = (spec.agents || []).filter(function (name) {
-      return name !== signsInAs && !w.services[name];
-    }).length;
-    const kerberosBackends = (spec.backends || []).filter(function (one) {
-      return one.kind === 'kerberos';
-    }).length;
-    const parties = 2 + Object.keys(w.services).length + extraAgents +
-      Object.keys(w.peers).length + Object.keys(w.backends).length -
-      kerberosBackends;
-    assert.ok(w.applications.every(function (one) {
-      return one.indexOf('-pep-') < 0 && one.indexOf('-gateway-api-') < 0;
-    }), 'a second entry for the gateway: ' + w.applications.join(', '));
-    assert.strictEqual(w.applications.length, parties,
-      'one application for each party: ' + w.applications.join(', '));
-  }
+  // One application per party: the gateway's, each service's, each back
+  // end's that is an application, and none for asking AuthZEN.
+  const parties = { gateway: own, pep: null };
+  Object.keys(w.services).forEach(function (name) {
+    parties[name] = w.services[name].client;
+  });
+  (spec.backends || []).forEach(function (one) {
+    if (one.kind !== 'kerberos') {
+      parties[one.name] = clientOf(one.name);
+    }
+  });
+  // A peer is its agent's application, and has none of its own.
+  Object.keys(w.peers).forEach(function (name) {
+    parties[w.peers[name].agent] = w.peers[name].client;
+  });
+  await oneApplicationPerParty(base, parties, stamp);
   log.debug('Leaving make(). ' + id);
   return w;
 }
 
-module.exports = { make: make, trying: trying, COMPANION: COMPANION,
+/**
+ * That the realm holds ONE application for each party of this world (rcbj,
+ * 2026-12-30: "Do not create multiple application objects to represent the
+ * same thing"): for the gateway its own client's, in either form, and no
+ * other of this world's naming it (`e2e-gateway-api-<stamp>` was one); for
+ * each service and back end its own; and none for a party that has no
+ * application at all (`null`), as asking AuthZEN, which was
+ * `e2e-pep-<stamp>`. A host, an agent and a delegation name an application;
+ * none makes another.
+ *
+ * @param {string} base - the realm's base URL
+ * @param {object} parties - each party's name and its one client id, or
+ *   `null` for one that has none
+ * @param {string} stamp - the world's stamp, the end of each of its names
+ */
+async function oneApplicationPerParty(base, parties, stamp) {
+  log.debug('Entering oneApplicationPerParty().');
+  for (const name of Object.keys(parties)) {
+    const prefix = 'e2e-' + name;
+    const listed = await kit.call('GET', base + '/admin-api/applications?' +
+      new URLSearchParams({ q: prefix, per: '200' }).toString());
+    assert.strictEqual(listed.status, HttpStatus.OK,
+                       listed.text.slice(0, 300));
+    const found = (listed.json.applications || []).map(function (one) {
+      return String(one.identifier || '');
+    }).filter(function (identifier) {
+      return identifier.indexOf(prefix + '-') === 0 &&
+        identifier.slice(-(stamp.length + 1)) === '-' + stamp;
+    });
+    assert.deepStrictEqual(found, parties[name] ? [parties[name]] : [],
+      'the ' + name + ' is not one application: ' + JSON.stringify(found));
+  }
+  log.debug('Leaving oneApplicationPerParty().');
+}
+
+module.exports = { make: make, trying: trying, GATEWAY_FORMS: GATEWAY_FORMS,
+  COMPANION: COMPANION,
   SEEING: SEEING, IDENTITY: IDENTITY };

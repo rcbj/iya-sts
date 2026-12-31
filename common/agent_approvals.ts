@@ -1621,8 +1621,9 @@ class AgentApprovals {
     if (carried) {
       this.record(spent, 'agent.approval.spent', asked.agentId, 'success',
         'An approval given for ' + carried.from + ' was spent on one ' +
-        'token of ' + carried.to + ', its gateway, through the carry-over ' +
-        'to the gateway.', undefined, { carriedFrom: carried.from,
+        'token of ' + carried.to + ', its downstream delegation actor, ' +
+        'through the carry-over to that actor.', undefined,
+        { carriedFrom: carried.from,
           carriedTo: carried.to });
     } else {
       this.record(spent, 'agent.approval.spent', spent.agentId, 'success',

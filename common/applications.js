@@ -174,6 +174,9 @@ const audit = require('./audit');
 // `errorCodes.mark()` on the RESULT OBJECT — so a caller can read it with
 // `errorCodes.codeOf(result)` and the JSON a client receives is unchanged.
 const errorCodes = require('./error_codes');
+// OIDC Core section 8's two and the Ephemeral Subject Identifier draft's: what
+// oauthSubjectType takes. `subjectTypeReading()` reads a stored one.
+const SUBJECT_TYPES = ['public', 'pairwise', 'ephemeral'];
 // The unit an import refused after its create is rolled back by (#1590 P8).
 const writeScope = require('../persistence/write_scope');
 // A leaf over `config` (#704): the client-secret sweep's slices.
@@ -224,6 +227,7 @@ const LocalizedText = require('./localized_text');
 const ClientIdUrl = require('../oauth-oidc/client_id_url');
 const ProtectedFields = require('./protected_fields');
 const logInterval = require('./log_interval');
+const SaidOnce = require('./said_once');
 
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
@@ -1844,13 +1848,12 @@ function flagProblem(attribute, value) {
     return '';
   }
   log.debug("Leaving flagProblem(). Not a boolean.");
-  return row.name + ': "' + text + '" is not TRUE or FALSE.';
+  return row.name + ': "' + text.slice(0, 60) + '" is not TRUE or FALSE.';
 }
 
 /**
  * Returns an attribute's values as stored, AN EMPTY ONE INCLUDED, which is
- * where it differs from valuesOf(): the registry reads the first value, so
- * `''` before `TRUE` is a flag that reads as not set.
+ * where it differs from valuesOf(): an empty value counts as a value.
  *
  * @param value - one value, a list of them, or nothing
  * @returns the values, as strings
@@ -1860,6 +1863,58 @@ function rawValuesOf(value) {
   log.debug("Leaving rawValuesOf().");
   return [].concat(value === undefined || value === null ? [] : value)
     .map(String);
+}
+
+/**
+ * Says why the values of a single-valued attribute may not be written over
+ * LDAP, or answers '' when they may. Only what the write changes is asked
+ * about, so an entry already holding a wrong value, or several, can still be
+ * changed: a value it adds, the first value where that changes, and a second
+ * value or a new order.
+ *
+ * @param key - the attribute as the client named it, with any option
+ * @param row - its `name` in the schema and what it `takes`, for the sentence
+ * @param sent - the values as they would be
+ * @param held - the entry before the write, by lower-cased name, or null
+ * @param problemOf - says what is wrong with one value, or answers ''
+ * @returns the refusal sentence, or ''
+ */
+function singleValueWriteProblem(key, row, sent, held, problemOf) {
+  log.debug("Entering singleValueWriteProblem(). " + row.name);
+  const before = rawValuesOf((held || {})[key.toLowerCase()]);
+  const values = rawValuesOf(sent);
+  const added = values.filter(function (one) {
+    return before.indexOf(one) < 0;
+  });
+  if (key.indexOf(';') >= 0) {
+    log.debug("Leaving singleValueWriteProblem(). An option.");
+    return added.length ? row.name + ' takes no attribute option. Write it ' +
+      'under its own name.' : '';
+  }
+  const asked = added.concat(values[0] !== before[0] ? values.slice(0, 1)
+                                                     : []);
+  const problem = asked.map(problemOf).filter(Boolean)[0] || '';
+  // Several held already may stay or lose some; one more, one twice, or the
+  // same in another order is refused. An empty value counts as a value.
+  let next = 0;
+  before.forEach(function (one) {
+    next += next < values.length && one === values[next] ? 1 : 0;
+  });
+  if (!problem && values.length > 1 && next < values.length) {
+    log.debug("Leaving singleValueWriteProblem(). A second value.");
+    return row.name + ' holds one value' + row.takes + '. Replace the value ' +
+      'it holds rather than adding another.';
+  }
+  log.debug("Leaving singleValueWriteProblem(). " +
+            (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
+// An attribute's name as the client sent it, lower-cased, without its options.
+function withoutOptions(key) {
+  log.debug("Entering withoutOptions().");
+  log.debug("Leaving withoutOptions().");
+  return String(key).split(';')[0].toLowerCase();
 }
 
 /**
@@ -1874,33 +1929,14 @@ function rawValuesOf(value) {
  */
 function flagWriteProblem(attributes, held) {
   log.debug("Entering flagWriteProblem().");
-  let problem = '';
-  Object.keys(attributes || {}).forEach(function (key) {
-    const row = flagRows().get(key.toLowerCase());
-    if (problem || !row) {
-      return;
-    }
-    const before = rawValuesOf((held || {})[key.toLowerCase()]);
-    const values = rawValuesOf(attributes[key]);
-    const added = values.filter(function (one) {
-      return before.indexOf(one) < 0;
-    });
-    problem = added.map(function (one) {
-      return flagProblem(row.name, one);
-    }).filter(Boolean)[0] || '';
-    // A SECOND VALUE is what an `add` over a held one leaves. The registry
-    // reads the first, so a value just written may be the one ignored.
-    // Several held already may stay or lose some; one more, one twice, or
-    // the same in another order (which changes the one read) is refused.
-    let next = 0;
-    before.forEach(function (one) {
-      next += next < values.length && one === values[next] ? 1 : 0;
-    });
-    if (!problem && values.length > 1 && next < values.length) {
-      problem = row.name + ' holds one value, TRUE or FALSE. Replace the ' +
-        'value it holds rather than adding another.';
-    }
-  });
+  const problem = Object.keys(attributes || {}).map(function (key) {
+    const row = flagRows().get(withoutOptions(key));
+    return row ? singleValueWriteProblem(key,
+      { name: row.name, takes: ', TRUE or FALSE' }, attributes[key], held,
+      function (one) {
+        return flagProblem(row.name, one);
+      }) : '';
+  }).filter(Boolean)[0] || '';
   log.debug("Leaving flagWriteProblem(). " + (problem ? 'Refused.' : 'None.'));
   return problem;
 }
@@ -2123,7 +2159,7 @@ const ATTRIBUTE_CHOICES = {
     return helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS);
   },
   oauthSubjectType: function () {
-    return ['public', 'pairwise', 'ephemeral'];
+    return SUBJECT_TYPES.slice(0);
   },
   oauthTokenEndpointAuthSigningAlg: function () {
     return helpers.offeredJwsAlgs(stsCrypto.JWS_SIGNING_ALGS);
@@ -2931,8 +2967,9 @@ const CHOICE_IDS = PROTOCOL_IDS.concat(COMBINED_CHOICES.map(function (one) {
 const FIELD_EXAMPLES = {
   appRequiredRole: 'claims-readers',
   appAllowedToDelegateTo: 'api-backend',
-  // A gateway's client_id, on the application of an agent's own client.
-  oauthAgentGateway: 'mcp-gateway',
+  // A downstream delegation actor's client_id, on the application of an
+  // agent's own client.
+  oauthDownstreamDelegationActor: 'downstream-actor',
   appAllowedToActOnBehalfOf: 'web-frontend',
   appDelegationSubjectGroup: 'cn=delegable,ou=groups,dc=example,dc=com',
   appDelegationSemantics: 'delegation',
@@ -7024,9 +7061,10 @@ function oidcSubjectMetadataProblem(values) {
     text[members[i]] = String(value || '').trim();
   }
   if (text.subject_type &&
-      ['public', 'pairwise', 'ephemeral'].indexOf(text.subject_type) < 0) {
+      SUBJECT_TYPES.indexOf(text.subject_type) < 0) {
     log.debug("Leaving oidcSubjectMetadataProblem(). An unknown type.");
-    return refusal('subject_type', '"' + text.subject_type + '" is not ' +
+    return refusal('subject_type', '"' + text.subject_type.slice(0, 60) +
+                   '" is not ' +
                    'one this service supports; subject_types_supported is ' +
                    '["public", "pairwise", "ephemeral"] (OIDC Core section ' +
                    '8; the Ephemeral Subject Identifier draft, #149).');
@@ -8590,7 +8628,7 @@ function stepUpAttributeProblem(attribute, value) {
     log.debug("Leaving stepUpAttributeProblem(). acr values.");
     return bad.length
       ? { code: 'STS-REG-0140',
-          message: attribute + ': ' + bad.map(function (one) {
+          message: attribute + ': ' + bad.slice(0, 3).map(function (one) {
             return JSON.stringify(one.slice(0, 60));
           }).join(', ') + ' cannot be an acr value. A value is printable ' +
           'ASCII with no double quote or backslash, because it is repeated ' +
@@ -8610,8 +8648,52 @@ function stepUpAttributeProblem(attribute, value) {
   return null;
 }
 
-// What an entry requires, in `step_up.js`'s shape. A value an `ldapmodify`
-// left that the grammar refuses is dropped with a warning rather than
+// ---------------------------------------------------------------------------
+// THE SAME GRAMMAR FOR A VALUE WRITTEN OVER LDAP. The attributes below say how
+// a client is told who somebody is and what an API asks of a sign-in. The LDAP
+// add and modify handlers ask this of them, and it is the console's own check,
+// so the two doors take the same values.
+//
+// **THE VALUE ALONE IS ASKED, NEVER THE ENTRY.** A pairwise client whose
+// redirect URIs are on several hosts needs a sector URI, and the console says
+// so because it writes one attribute at a time to an entry it can read. An
+// LDIF writes them in its own order, so a rule about the set could refuse a
+// correct one part way; such a client is refused when a token is issued
+// (`oauth-oidc/pairwise_subjects.ts`).
+// ---------------------------------------------------------------------------
+const LDAP_CHECKED_ATTRIBUTES = ['oauthSubjectType', 'oauthStepUpAcrValues',
+                                 'oauthStepUpMaxAge'];
+
+/**
+ * Says why the checked attributes of an application's entry may not be written
+ * over LDAP as they are, or answers '' when they may: see
+ * singleValueWriteProblem().
+ *
+ * @param attributes - what the write gives values to, as it would be, by
+ *   attribute name
+ * @param held - the entry before the write, by lower-cased name, or null
+ * @returns the refusal sentence, or ''
+ */
+function checkedValueWriteProblem(attributes, held) {
+  log.debug("Entering checkedValueWriteProblem().");
+  const problem = Object.keys(attributes || {}).map(function (key) {
+    const name = LDAP_CHECKED_ATTRIBUTES.filter(function (one) {
+      return one.toLowerCase() === withoutOptions(key);
+    })[0];
+    return name ? singleValueWriteProblem(key, { name: name, takes: '' },
+      attributes[key], held, function (one) {
+        const stepUp = stepUpAttributeProblem(name, one);
+        return stepUp ? stepUp.message
+                      : oidcSubjectAttributeProblem(name, one, null);
+      }) : '';
+  }).filter(Boolean)[0] || '';
+  log.debug("Leaving checkedValueWriteProblem(). " +
+            (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
+// What an entry requires, in `step_up.js`'s shape. A stored value that the
+// grammar refuses is dropped with a warning rather than
 // enforced: a requirement no token could meet would lock the resource with
 // nothing on its page to say why.
 /**
@@ -8685,8 +8767,14 @@ function audienceNamesEntry(entry, aud) {
     .filter(function (one) {
       return one !== undefined && one !== null && String(one) !== '';
     }).map(String);
+  // `urn:sts:client:<client_id>` too (#3682): the absolute URI a client's
+  // own client_credentials token is addressed to when it declares no
+  // `oauthAudience` (`OAuth2Server.clientCredentialsAudience()`).
   const names = [String(entry.identifier)]
     .concat(valuesOf(fields.oauthClientId).map(String))
+    .concat(valuesOf(fields.oauthClientId).map(function (one) {
+      return 'urn:sts:client:' + String(one);
+    }))
     .concat(valuesOf(fields.oauthAudience).map(String));
   const base = permissionBaseOf(valuesOf(fields.oauthPermissionBaseUri)[0] ||
                                 '');
@@ -9656,7 +9744,11 @@ function attributesFor(record) {
   // refused at setField() and cannot get here.
   Object.keys(record.fields).forEach(function (name) {
     if (attributes[name] === undefined) {
-      attributes[name] = valuesOf(record.fields[name]);
+      // Several subject types are written back as they were read, an empty
+      // one included: which of them is meant is an administrator's to say.
+      attributes[name] = name === 'oauthSubjectType' &&
+        Array.isArray(record.fields[name])
+        ? record.fields[name].slice(0) : valuesOf(record.fields[name]);
     }
   });
   // Two operational counts that are NOT attributes and must not become them:
@@ -9756,9 +9848,35 @@ function allValues(attributes, name) {
   return (values || []).map(function (one) { return String(one); });
 }
 
+// The different values a stored `oauthSubjectType` holds, as they are spelt:
+// each trimmed, an empty one included.
+function distinctTypes(stored) {
+  log.debug("Entering distinctTypes().");
+  const values = !Array.isArray(stored) ? [stored]
+    : (stored.length ? stored : ['']);
+  const out = Array.from(new Set(values.map(function (one) {
+    return String(one === undefined || one === null ? '' : one).trim();
+  })));
+  log.debug("Leaving distinctTypes(). " + out.length);
+  return out;
+}
+
+// What those values mean, each meaning once: nothing at all and `public` in
+// any case are `public`, and every other value is itself.
+function meantTypes(held) {
+  log.debug("Entering meantTypes().");
+  const out = Array.from(new Set(held.map(function (one) {
+    return !one || one.toLowerCase() === 'public' ? 'public' : one;
+  })));
+  log.debug("Leaving meantTypes(). " + out.length);
+  return out;
+}
+
 /**
  * Converts an entry's attributes into a record, reading attribute names
- * case-insensitively.
+ * case-insensitively. A single-valued attribute is its first value, except an
+ * `oauthSubjectType` whose values mean different types: all of them are kept,
+ * for `subjectTypeReading()` to say so.
  *
  * @param attributes - the entry's attributes
  * @returns the record
@@ -9801,7 +9919,10 @@ function recordFromAttributes(attributes) {
     if (!values.length) {
       return;
     }
-    record.fields[row.name] = row.kind === 'multi' ? values : values[0];
+    record.fields[row.name] = row.kind === 'multi' ||
+      (row.name === 'oauthSubjectType' &&
+       meantTypes(distinctTypes(values)).length > 1)
+      ? values : values[0];
   });
   // What its credentials were when it was read, for save() to compare with
   // (#221 P5). Not enumerable: it is not a field and never written.
@@ -11550,6 +11671,51 @@ function clientDocumentStateOf(clientId) {
   log.debug("Leaving clientDocumentStateOf(). " + state);
   return state;
 }
+/**
+ * Whether a client was admitted from a Client ID Metadata Document that no
+ * administrator listed (#3716): the realm accepts any publisher, the
+ * client_id is accepted only by that, and the entry of exactly that name
+ * was registered from its document. A client an administrator registered,
+ * or one OpenID Federation registered, whose client_id is an https URL is
+ * not one, whatever the list says: its addresses were not taken from a
+ * document nobody looked at. Another spelling of such a client's URL is
+ * that client.
+ *
+ * @param clientId - the client_id
+ * @returns true for such a client
+ */
+function unlistedDocumentClient(clientId) {
+  log.debug("Entering unlistedDocumentClient().");
+  const id = String(clientId == null ? '' : clientId).trim();
+  const state = clientDocumentStateOf(id);
+  // ANOTHER SPELLING OF SUCH A CLIENT'S URL IS THAT CLIENT (an upper-case
+  // host, the default port, a dot segment, an empty fragment): the directory
+  // files it under the document client's own name, and whatever reads the
+  // entry reads that client's addresses. So the question is asked of the
+  // name the entry is registered under, which `unlisted()` can answer,
+  // rather than of the spelling, which it refuses as not a document URL.
+  // A spelling the directory does NOT file under that name (the default
+  // port written out, a dot segment, an empty fragment) has no entry of its
+  // own, and would be answered as any unknown client is; it is folded as an
+  // address is (`addressKey()`) and asked about as the client it folds to.
+  // One with an entry of its own is that entry, as before.
+  let named = id;
+  let registered = state === 'document';
+  if (state === 'spelling') {
+    named = String(load(id).record.identifier || '');
+    registered = true;
+  } else if (state === 'none') {
+    const key = addressKey(id);
+    if (key && key !== id && clientDocumentStateOf(key) === 'document') {
+      named = key;
+      registered = true;
+    }
+  }
+  const out = registered && ClientIdUrl.unlisted(named);
+  log.debug("Leaving unlistedDocumentClient(). " + out);
+  return out;
+}
+
 // The attributes client metadata carries that `applyRegistrationFields()`
 // leaves alone where a document does not name them, and the marks beside them.
 const CARRIED_BY_METADATA = ['oauthRedirectUri', 'appRedirectUriObserved',
@@ -12939,7 +13105,8 @@ function registrationOf(clientId) {
   });
   // OIDC Core sections 8 and 9's three (#118), the same way.
   Object.keys(OIDC_SUBJECT_ATTRIBUTES).forEach(function (member) {
-    const held = fields[OIDC_SUBJECT_ATTRIBUTES[member]];
+    // The first of several, as `clientConfigOf()` reads it.
+    const held = [].concat(fields[OIDC_SUBJECT_ATTRIBUTES[member]])[0];
     if (held !== undefined && String(held).trim()) {
       document[member] = String(held);
     } else {
@@ -13137,6 +13304,108 @@ function registeredNameOf(clientId) {
   return String(document.client_name || '');
 }
 
+// ---------------------------------------------------------------------------
+// THE ONE READING OF A STORED SUBJECT TYPE. Every reader takes it from
+// `clientConfigOf()`, whose `subject_type` and `subject_type_known` are this
+// function's answer. White space around a value is not part of it; nothing at
+// all is `public`, OIDC Core section 8's default; `public` is taken in any
+// case, because a client that spells it so is served correctly; and every
+// other value must be spelt as it is registered.
+//
+// SEVERAL VALUES ARE JUDGED BY WHAT THEY MEAN. Those that all mean one type
+// are that type: `public` beside `Public`, or beside an empty value, is
+// `public`. Those that mean different types are not known, whatever each of
+// them is, because nothing says which was meant. `type` is then what the first
+// says, which is what the client has been told and what
+// `toldSubject()` answers.
+//
+// What follows from an unknown value is its readers' business: nothing is
+// issued to the client until it is corrected (`pairwise_subjects.ts`'s
+// `issuanceRefusal()`), and it is never read as `pairwise`, which would
+// change the `sub` its people are known by.
+//
+// A VALUE UNDER AN ATTRIBUTE OPTION (`oauthSubjectType;binary`) IS A VALUE TOO,
+// after the attribute's own: no write stores one now, but an entry may hold
+// one. An attribute with none of its own is `public`, as the client was told,
+// so `pairwise` under an option alone is two values that differ.
+//
+// THE WARNING IS ONE LINE PER APPLICATION AND VALUE PER PROCESS, never one per
+// request, and one more if the value comes back after the application was read
+// as right (`said_once.ts`). It is bounded, and past the bound one last line
+// says that no more are named.
+// ---------------------------------------------------------------------------
+const MAX_SUBJECT_TYPE_WARNINGS = CommonProperties.MAX_SUBJECT_TYPE_WARNINGS;
+const subjectTypeWarned = new SaidOnce(MAX_SUBJECT_TYPE_WARNINGS);
+
+/**
+ * Reads a stored `oauthSubjectType`.
+ *
+ * @param stored - the attribute's value, or its values, or undefined
+ * @param optioned - the values held under an option of the attribute, or none
+ * @returns `type`, the subject type or the value as it is held, trimmed (the
+ *   first of several); `known`, false where that is no subject type this
+ *   service has or where the values mean several; and `held`, every different
+ *   value as it is spelt
+ */
+function subjectTypeReading(stored, optioned) {
+  log.debug("Entering subjectTypeReading().");
+  const own = distinctTypes(stored);
+  // The attribute's own come first, so `type` is always what they say.
+  const held = optioned && optioned.length
+    ? distinctTypes(own.concat(optioned)) : own;
+  const meant = meantTypes(held);
+  const type = meant[0];
+  const known = meant.length === 1 && SUBJECT_TYPES.indexOf(type) >= 0;
+  log.debug("Leaving subjectTypeReading(). " + known);
+  return { type: type, known: known, held: held };
+}
+
+// The values an entry holds under an option of `oauthSubjectType`, or null.
+// HOT: once per read of a client's configuration, so no Entering/Leaving pair,
+// which would drown the log.
+function optionedSubjectTypes(entry) {
+  const attributes = (entry && entry.attributes) || {};
+  let out = null;
+  Object.keys(attributes).forEach(function (key) {
+    if (key.indexOf(';') > 0 && withoutOptions(key) === 'oauthsubjecttype') {
+      out = (out || []).concat(attributes[key] || []);
+    }
+  });
+  return out;
+}
+
+// Names an application whose subject type is not known, once.
+function warnSubjectType(identifier, held, optioned) {
+  log.debug("Entering warnSubjectType().");
+  const due = subjectTypeWarned.due([realms.currentId(), identifier], held);
+  if (!due) {
+    log.debug("Leaving warnSubjectType(). Said.");
+    return;
+  }
+  if (due === 'last') {
+    log.warn(errorCodes.tag('STS-REG-0396') + 'applications: more than ' +
+             MAX_SUBJECT_TYPE_WARNINGS + ' applications hold an ' +
+             'oauthSubjectType that is not one subject type; no more are ' +
+             'named by this process.');
+    log.debug("Leaving warnSubjectType(). The last.");
+    return;
+  }
+  log.warn(errorCodes.tag('STS-REG-0396') + 'applications: ' +
+           JSON.stringify(String(identifier).slice(0, 200)) + ' in realm ' +
+           JSON.stringify(realms.currentId()) + ' holds ' +
+           held.slice(0, 5).map(function (one) {
+             return JSON.stringify(one.slice(0, 60));
+           }).join(' and ') +
+           (optioned ? ', counting what is under an attribute option,' : '') +
+           (held.length > 1 ? ' in oauthSubjectType, which takes one value; '
+             : ' in oauthSubjectType, which is not one of ' +
+               SUBJECT_TYPES.join(', ') + '; ') +
+           'nothing about a person is issued to that client until it is ' +
+           'corrected. ' +
+           'Correct or clear the attribute.');
+  log.debug("Leaving warnSubjectType(). Said now.");
+}
+
 /**
  * Returns what a client is allowed to do, as the security checks read it:
  * redirect URIs (confirmed ones only in product), authentication method, logout
@@ -13165,11 +13434,21 @@ function clientConfigOf(identifier) {
              frontchannel_logout_session_required: false,
              backchannel_logout_uri: '',
              backchannel_logout_session_required: false,
-             subject_type: 'public', sector_identifier_uri: '',
+             subject_type: 'public', subject_type_known: true,
+             subject_type_held: [],
+             sector_identifier_uri: '',
              token_endpoint_auth_signing_alg: '',
              client_secret: '' };
   }
   const fields = loaded.record.fields;
+  const optioned = optionedSubjectTypes(loaded.entry);
+  const subjectType = subjectTypeReading(fields.oauthSubjectType, optioned);
+  const typed = String(loaded.record.identifier || identifier);
+  if (subjectType.known) {
+    subjectTypeWarned.forget([realms.currentId(), typed]);
+  } else {
+    warnSubjectType(typed, subjectType.held, !!optioned);
+  }
   // RFC 7591 section 2 makes client_secret_basic the default when a
   // REGISTRATION omits the member — so an omission means confidential for a
   // registered client and says nothing at all for one that was created by hand.
@@ -13310,8 +13589,12 @@ function clientConfigOf(identifier) {
     // an application answers to several.
     identifier: String(loaded.record.identifier || ''),
     // OIDC Core sections 8 and 9 (#118), spelled as the registration members.
-    // An empty subject_type is `public`, the section 8 default.
-    subject_type: String(fields.oauthSubjectType || '').trim() || 'public',
+    // `subjectTypeReading()`'s answer: `subject_type_known` is false for a
+    // stored value that is no subject type, and `subject_type_held` is every
+    // different value held.
+    subject_type: subjectType.type,
+    subject_type_known: subjectType.known,
+    subject_type_held: subjectType.held,
     sector_identifier_uri: fields.oauthSectorIdentifierUri === undefined
       ? '' : String(fields.oauthSectorIdentifierUri),
     token_endpoint_auth_signing_alg:
@@ -18797,8 +19080,8 @@ function buildListing(backing) {
     // permission removed from its resource finds the clients whose tokens
     // carry it without a walk of the listing.
     byDelegatedPermission: new Map(),
-    // The applications naming each gateway in `oauthAgentGateway`, by the
-    // value as written (a client_id, its `urn:sts:client:`, or an
+    // The applications naming each gateway in `oauthDownstreamDelegationActor`,
+    // by the value as written (a client_id, its `urn:sts:client:`, or an
     // application identifier), so an AuthZEN question about a gateway
     // finds the agents behind it without a walk of the listing.
     byAgentGateway: new Map(),
@@ -18880,7 +19163,7 @@ function buildListing(backing) {
     valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
       indexInto(listing.byDelegatedPermission, String(value), item);
     });
-    valuesOf(fields.oauthAgentGateway).forEach(function (value) {
+    valuesOf(fields.oauthDownstreamDelegationActor).forEach(function (value) {
       const named = String(value).trim();
       if (named) {
         indexInto(listing.byAgentGateway, named, item);
@@ -19098,6 +19381,40 @@ function forAudienceKey(audience) {
   }
   log.debug("Leaving forAudienceKey(). " + found.length + ".");
   return found[0] || null;
+}
+
+/**
+ * The one registered audience that is an address with this key
+ * (`addressKey()`), as it is registered (#3716).
+ *
+ * @param key - the key
+ * @returns the audience, '' where no registered application has one, or null
+ *   where several do and the key names none of them
+ */
+function audienceSpelledAs(key) {
+  log.debug("Entering audienceSpelledAs().");
+  // A sighting is not a registration (#494).
+  const found = lookedUp('byAudienceKey', key).filter(function (row) {
+    return !!String(row.registeredBy || '');
+  });
+  if (found.length > 1) {
+    log.warn(errorCodes.tag('STS-REG-0026') +
+             'applications: ' + found.length + ' applications have ' +
+             'registered an audience that is the address "' + key +
+             '", each written its own way (' + found.map(function (row) {
+               return row.identifier;
+             }).join(', ') + '). A request that writes it another way is ' +
+             'taken to name none of them.');
+    log.debug("Leaving audienceSpelledAs(). Several.");
+    return null;
+  }
+  const spelled = found.length
+    ? valuesOf(found[0].fields.oauthAudience).map(String)
+      .filter(function (one) {
+        return addressKey(one) === key;
+      })[0] || '' : '';
+  log.debug("Leaving audienceSpelledAs(). " + !!spelled);
+  return spelled;
 }
 
 /**
@@ -20198,6 +20515,30 @@ function permissionIdOf(base, name) {
   return (prefix && leaf) ? prefix + leaf : '';
 }
 
+/**
+ * Whether an audience is the API a permission belongs to: its base, or that
+ * address without the slash `permissionBaseOf()` ends it in.
+ *
+ * AN API'S ADDRESS NEED NOT END IN ONE (#3716). A Model Context Protocol
+ * server is at `https://x.example/mcp`, and a client names it so in
+ * `resource`, while its permissions hang off `https://x.example/mcp/`. Only
+ * where one application registers the audience and defines the permission: two
+ * applications are two APIs, whatever their addresses look like.
+ *
+ * @param identifier - the application that defines the permission
+ * @param base - the permission's base URI, as `permissionBaseOf()` answers it
+ * @param audience - the audience asked about
+ * @returns whether it is
+ */
+function permissionIsAt(identifier, base, audience) {
+  log.debug("Entering permissionIsAt().");
+  const at = String(audience == null ? '' : audience);
+  const out = at === String(base) || (permissionBaseOf(at) === String(base) &&
+    (forAudience(at) || {}).identifier === identifier);
+  log.debug("Leaving permissionIsAt(). " + out);
+  return out;
+}
+
 // `write` or `write|Change widgets on somebody's behalf`. The FIRST `|` is the
 // delimiter and every later one is part of the description, which is why this
 // is an indexOf and not a split — a split would silently drop the tail of a
@@ -20924,7 +21265,8 @@ function registeredForClientId(clientId) {
 }
 
 /**
- * Every application that names a gateway in `oauthAgentGateway`, sightings
+ * Every application that names a gateway in `oauthDownstreamDelegationActor`,
+ * sightings
  * included: a question that has to know whether a client stands in front of
  * an agent takes more entries, never fewer.
  *
@@ -23446,6 +23788,7 @@ module.exports = {
   seen: seen,
   register: register,
   clientDocumentStateOf: clientDocumentStateOf,
+  unlistedDocumentClient: unlistedDocumentClient,
   dialsPublicOnly: dialsPublicOnly,
   updateRegistration: updateRegistration,
   softwareStatementFactsOf: softwareStatementFactsOf,
@@ -23462,6 +23805,8 @@ module.exports = {
   TOKEN_ENDS_SWEEP_JOB: TOKEN_ENDS_SWEEP_JOB,
   registrationOf: registrationOf,
   clientConfigOf: clientConfigOf,
+  subjectTypeReading: subjectTypeReading,
+  SUBJECT_TYPES: SUBJECT_TYPES,
   registrationUriProblem: registrationUriProblem,
   // RFC 9701 section 6 — the check, the tables it checks against, and which
   // attribute holds which member. `oauth-oidc/introspection_jwt.ts` and the
@@ -23538,6 +23883,7 @@ module.exports = {
   authorizationDetailsAttributeProblem: authorizationDetailsAttributeProblem,
   accessTypeWriteProblem: accessTypeWriteProblem,
   stepUpAttributeProblem: stepUpAttributeProblem,
+  checkedValueWriteProblem: checkedValueWriteProblem,
   stepUpRequirementOf: stepUpRequirementOf,
   audienceNamesEntry: audienceNamesEntry,
   // #3028: which authorization server may issue a token for an application.
@@ -23706,6 +24052,7 @@ module.exports = {
   // why it is a lookup and not a check.
   forAudience: forAudience,
   forAudienceKey: forAudienceKey,
+  audienceSpelledAs: audienceSpelledAs,
   forPermissionBaseKey: forPermissionBaseKey,
   forPermissionKey: forPermissionKey,
   addressKey: addressKey,
@@ -23743,6 +24090,7 @@ module.exports = {
   // ---------------------------------------------------------------------------
   permissionBaseOf: permissionBaseOf,
   permissionIdOf: permissionIdOf,
+  permissionIsAt: permissionIsAt,
   parsePermissionValue: parsePermissionValue,
   permissionValueOf: permissionValueOf,
   permissionNameProblem: permissionNameProblem,

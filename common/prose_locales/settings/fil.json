@@ -5832,8 +5832,8 @@
     "text": "Tanggapin ang mga Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "Kung maaaring ang client_id ay ang https URL ng isang dokumentong naglalarawan sa kliyente (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Kapag naka-off, ang default, itinuturing ang ganoong client_id na tulad ng iba. Kapag naka-on, tinatanggap lamang ang mga URL na pinangalanan ng oauth2.clientIdMetadataAllowed, at sinasabi ng metadata ng authorization server ang client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "Kung ang client_id ay maaaring https URL ng isang dokumentong naglalarawan sa client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Naka-off, ang default: itinuturing ang ganoong client_id na tulad ng iba. Naka-on: ang mga URL lang na pinangalanan ng oauth2.clientIdMetadataAllowed ang tinatanggap, maliban kung naka-on ang oauth2.clientIdMetadataAnyPublisher, at nakasaad sa metadata ng authorization server ang client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "Aling mga dokumento ang tinatanggap ng realm na ito, pinaghihiwalay ng kuwit: isang eksaktong client_id URL (https://apps.example.com/client.json) o isang origin (https://apps.example.com), na tumatanggap sa bawat dokumentong inihahatid nito. Inihahambing ayon sa pagkakasulat. Kapag walang laman, ang default, walang tinatanggap. Kapag inalis ang isang entry sa listahan, agad na tinatanggihan ang mga kliyente nito."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "Tumanggap ng Client ID Metadata Document mula sa sinumang tagapaglathala"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "c90392f4cee32743",
+    "text": "Naka-off, ang default: dokumento lang na pinangalanan ng oauth2.clientIdMetadataAllowed ang tinatanggap. Naka-on: pati ang nasa alinmang ibang pampublikong https address, na kailangan ng Model Context Protocol client na walang nagrehistro. Ang ganoong client ay maaari lang gumamit ng authorization code flow, at tinatanong ang isang tao sa bawat pagkakataon, na may babalang walang sumuri rito, anuman ang sabihin ng oauth2.consentRequired. Ang mga redirect_uris nito ay mula sa sarili nitong dokumento, kaya hanggang hindi pa nasasagot ng tao ang tanong na iyon para sa request, ang anumang error na makaharap ng request ay ipinapakita sa pahina ng serbisyong ito at hindi kailanman ipinapadala sa kliyente, sa bawat mode. Habang naka-on ito, walang epekto ang oauth2.clientIdMetadataInternalAddresses."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,24 @@
     "text": "Pinakamaraming kliyenteng nairehistro mula sa mga dokumento"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "Ilang kliyente mula sa mga Client ID Metadata Document ang hawak ng realm na ito. Tinatanggihan ang isa pa hanggang alisin ng gawaing paglilinis ang mga hindi nakuha ang dokumento sa loob ng 90 araw, o gawin ito ng administrator."
+    "en": "f6d391f714c99167",
+    "text": "Ilang client mula sa mga Client ID Metadata Document ang hawak ng realm na ito. Tinatanggihan ang isa pa hanggang alisin ng clean-up job ang mga hindi nakuha ang dokumento sa loob ng 90 araw, o gawin ito ng isang administrator. Ang mga client na tinanggap lang dahil sa oauth2.clientIdMetadataAnyPublisher ay maaaring pumuno ng tatlong-kapat nito, at inaalis pagkaraan ng 30 araw."
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "Mga dokumento ng hindi nakalistang kliyente na kinukuha bawat minuto"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "Ilang Client ID Metadata Document ng mga kliyenteng tinanggap lang dahil sa oauth2.clientIdMetadataAnyPublisher ang kinukuha ng realm na ito sa isang minuto, pinagsama ang bawat host at bawat tumatawag, bukod sa mga limitasyon sa isang host at sa isang tumatawag. Tinatanggihan ang isa pa, at sinasabihan ang kliyente na subukang muli. Hindi binibilang ang mga dokumentong inilista ng isang administrator."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Kumuha ng mga Client ID Metadata Document mula sa mga panloob na address"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "Kung maaaring kunin ang isang dokumento, ang jwks_uri nito o ang logo nito mula sa loopback, pribado, link-local o nakareserbang address. Naka-off bilang default. Pinapayagan ito ng draft para lamang sa pagbuo at pagsubok. Kapag naka-on, ang security.outboundAllowedHosts pa rin ang nagpapasya."
+    "en": "72a97b244704db13",
+    "text": "Kung ang isang dokumento, ang jwks_uri nito o ang logo nito ay maaaring kunin mula sa loopback, pribado, link-local o nakareserbang address. Naka-off ang default. Pinapayagan lang ito ng draft para sa development at pagsubok. Kapag naka-on, ang security.outboundAllowedHosts pa rin ang nagpapasya. Wala itong epekto habang naka-on ang oauth2.clientIdMetadataAnyPublisher."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",
@@ -15324,8 +15340,8 @@
     "text": "Pinakamaraming magkakasunod na ahenteng maaaring payagan ng isang tao"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang gateway na dinaraanan ng tawag ng ahente ay isang application, hindi ahente, at hindi ito binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
+    "en": "df062ed009799c10",
+    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang downstream delegation actor na nakarehistro bilang application, hindi bilang ahente, ay hindi binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15351,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "Ang pinakamatagal na bisa ng access token na inisyu para sa inaprubahang transaksyon. Walang refresh token na inisyu kasama nito."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Ang pag-apruba ay para rin sa agent ng gateway"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "Ang pag-apruba ay para rin sa downstream delegation actor"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa gateway na nakarehistro bilang agent nang direkta sa ilalim nito, kapag pinangalanan ng application ng agent ang gateway na iyon sa oauthAgentGateway, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng agent ng gateway ng sarili nitong pag-apruba."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa downstream delegation actor na nakarehistro bilang agent nang direkta sa ilalim nito (ibang agent, o produktong nakarehistro bilang agent), kapag pinangalanan ng application ng agent ang actor na iyon sa oauthDownstreamDelegationActor, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng downstream delegation actor ng sarili nitong pag-apruba."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "重新整理權杖加密（加密給此領域自己的金鑰）"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "用戶端向 MCP 伺服器出示的存取權杖，以及隨附的 ID Token、更新權杖和身分判斷提示 (ID-JAG)：即上面 OAuth 2.0 / OIDC 的那些，使用相同的金鑰和相同的設定。"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "使用用戶端中繼資料文件或註冊中之金鑰驗證的用戶端判斷提示、DPoP 證明，以及在 Resource Authorization Server 兌換的身分判斷提示。"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "更新權杖，與 OAuth 2.0 / OIDC 相同。"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "更新權杖。"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`，對 verifier 計算 SHA-256。"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "它不簽署、讀取或傳送任何 MCP 訊息。MCP 伺服器使用此 realm 的 JWK Set 自行驗證存取權杖。"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "用戶端判斷提示"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "DPoP 證明"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "它傳送給外部身分識別提供者的 SAML 2.0 `<AuthnRequest>`，採包封式、以排他式 c14n 進行 RSA-SHA256 簽署——與此處每份其他文件所經過的簽署器相同——以及通知夥伴此處發生登出的 `<LogoutRequest>`，採包封式，或採 Redirect 繫結的分離式查詢簽章。"

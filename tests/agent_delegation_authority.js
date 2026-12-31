@@ -23,23 +23,32 @@
 //     other is not live, and revoking either ends both.
 //  4. A revoke ends a child another process granted.
 //  5. A revoke that raced a suspend stands, whichever was committed first.
-//  6. A stored child that no longer fits its parent is refused at use.
+//  6. A stored child that no longer fits its parent is refused at the next
+//     exchange (`live()`, the register every issuance asks), and a call made
+//     on the child still passes: a call decides the delegation it is made on
+//     and asks of its parent only whether it is live (rcbj, 2026-12-30,
+//     #3689). An agent twice on the chain, or one with no parent, is
+//     refused at both.
 //  7. The longest chain works, one more hop does not, and none of it lists
 //     the register.
 //  8. A role-gated scope: refused at the grant without the role, whatever
-//     heldScopes says; refused at use, for the child as well, once the role
-//     is gone; back with the role. The stored row does not change.
+//     heldScopes says; once the role is gone, refused at the next exchange
+//     for the child as well, and at a call made on the person's own
+//     delegation, while a call made on the child still passes (#3689); back
+//     with the role. The stored row does not change.
 //  9. A person who is missing or disabled, a group, an application, a
 //     protected scope, and an undeclared scope in product mode.
 // 10. The tool policy, GNAP and AuthZEN's lookup use what is held now.
 // 11. A revoke and a suspend tell the barrier token requests wait on.
 // 12. An audience and a resource: refused at the grant without a role the
 //     application behind them requires, allowed with one, narrowed and then
-//     refused at use, for the child as well, once the role is gone. An
+//     refused at the next exchange, for the child as well, once the role is
+//     gone; a call made on the child still passes (#3689). An
 //     application as delegator is asked the same, and a group holds none. One
 //     nobody registered is held in development and not in product. A store
 //     that cannot be read refuses.
-// 13. A refresh is refused once it carries what the delegator has lost.
+// 13. A refresh is refused once it carries what the delegator has lost. A
+//     renewal is an issuance, and decides the whole chain.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -374,6 +383,21 @@ function races(t) {
   log.debug('Leaving races().');
 }
 
+// What a call made on the delegation `id` says of some questions: the
+// chain as a runtime door gathers it (`leafOnly`, #3689), asked as
+// AuthZEN's unnamed question is. Null is a pass; otherwise the reason.
+function atCall(id, questions) {
+  log.debug('Entering atCall().');
+  const got = verdicts.ask({ action: verdicts.ACTION.STAND,
+    about: question.gather({ relationshipId: id, only: 'chain',
+                             leafOnly: true }),
+    questions: questions || [{ operation: 'o' }] });
+  const out = got.ok && !got.dropped.length ? null
+    : String((got.refused || got.dropped[0]).reason);
+  log.debug('Leaving atCall().');
+  return out;
+}
+
 function outgrown(t, who) {
   log.debug('Entering outgrown().');
   t.log.info('=== 6. a stored child outside its parent ===');
@@ -402,17 +426,23 @@ function outgrown(t, who) {
       elsewhere(kin.child, one[3]);
     }
     refused(t, delegations.live(kin.a, kin.b), one[1],
-      '6. the parent narrowed ' + one[0]);
+      '6. the parent narrowed ' + one[0] + ': the next exchange is refused');
+    const call = atCall(kin.child);
+    t.check(call === null, '6. the parent narrowed ' + one[0] +
+      ': a call made on the child still passes', String(call));
   });
   const looped = family(who);
   elsewhere(looped.child, { stsdelegationdelegate: [looped.a] });
   elsewhere(looped.parent, { stsdelegationdownstream: [looped.a] });
   refused(t, delegations.liveById(looped.child), CYCLE,
     '6. an agent twice on the chain');
+  t.equal(atCall(looped.child), 'cycle', '6. and a call made on it too');
   const rootless = family(who);
   elsewhere(rootless.child, { stsdelegationparent: [] });
   refused(t, delegations.live(rootless.a, rootless.b), DIRECTION,
     '6. an agent with no parent delegation');
+  t.equal(atCall(rootless.child), 'direction',
+    '6. and a call made on it too');
   log.debug('Leaving outgrown().');
 }
 
@@ -499,7 +529,8 @@ function permissions(t) {
 function judged(kin) {
   log.debug('Entering judged().');
   const got = verdicts.ask({ action: verdicts.ACTION.STAND,
-    about: question.gather({ relationshipId: kin.parent, only: 'chain' }),
+    about: question.gather({ relationshipId: kin.parent, only: 'chain',
+                             leafOnly: true }),
     questions: [{ operation: PAY, resource: 'ledger' }] });
   const answer = got.ok ? null : got.refused;
   log.debug('Leaving judged().');
@@ -542,7 +573,17 @@ function roleLost(t) {
   refused(t, delegations.live(who.dn, only.a), HELD,
     '8. one with nothing left is refused');
   refused(t, delegations.live(only.a, only.b), HELD,
-    '8. and its child');
+    '8. and its child, at the next exchange');
+  const pay = [{ scope: PAY }];
+  t.check(atCall(kin.parent, pay) !== null,
+    '8. a call made on the person\'s own delegation is refused the scope',
+    String(atCall(kin.parent, pay)));
+  t.check(atCall(kin.child, pay) === null,
+    '8. a call made on the child still has it until the next exchange',
+    String(atCall(kin.child, pay)));
+  t.check(atCall(only.child, pay) === null,
+    '8. and so does the child of one with nothing left',
+    String(atCall(only.child, pay)));
   t.check(!delegations.use(who.dn, kin.a,
     { scopes: [PAY], heldScopes: [PAY] }).ok,
     '8. a caller that says it is held does not bring it back');
@@ -771,7 +812,15 @@ function targets(t) {
   const left = OPEN_AUD + ' / ' + OPEN_AUD + ',ledger';
   t.equal(held(who.dn, a), left,
     '12. without the role the delegation carries the rest');
-  t.equal(held(a, b), left, '12. and so does its child');
+  t.equal(held(a, b), left, '12. and so does its child, at the next ' +
+    'exchange');
+  const gated = [{ target: GATED_AUD }];
+  t.check(atCall(idOf(top), gated) !== null,
+    '12. a call made on the person\'s own delegation is refused the audience',
+    String(atCall(idOf(top), gated)));
+  t.check(atCall(idOf(child), gated) === null,
+    '12. a call made on the child still has it until the next exchange',
+    String(atCall(idOf(child), gated)));
   t.equal(held(who.dn, lone), TARGET, '12. nothing left is refused');
   refused(t, grant(a, b, who.dn, { parent: idOf(top),
     audiences: [GATED_AUD] }), TARGET, '12. nor may a new child have it');

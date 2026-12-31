@@ -137,8 +137,8 @@ Refused:
 * `context.application`, `context.supported_obligations` and
   `context.sts_agent`, which says which work of an AI agent a question is
   about ([Agents](agents.md#what-an-agent-may-do)). Its `client` must be the
-  agent's own client or a gateway the agent's application names in
-  `oauthAgentGateway`; any other is refused
+  agent's own client or a downstream delegation actor the agent's
+  application names in `oauthDownstreamDelegationActor`; any other is refused
   ([Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about)).
   Its `jti` and `ath` name the token the enforcement point was shown, and
   its hash, and a downstream delegation actor is answered on the approval
@@ -798,7 +798,7 @@ exchange gate only.
 
 ### A worked example
 
-A gateway client `gw` exchanges Alice's access token for one addressed to
+A client `gw`, acting downstream for Alice, exchanges her access token for one addressed to
 `https://api.example`, which is registered here as the application `api`.
 `gw` has `appAllowedToDelegateTo: api` and declares `read:docs`.
 

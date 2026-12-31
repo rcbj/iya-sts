@@ -5832,8 +5832,8 @@
     "text": "接受 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "client_id 是否可以是描述客户端的文档的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。关闭（默认）时，此类 client_id 与任何其他 client_id 的处理方式相同。启用时，仅接受 oauth2.clientIdMetadataAllowed 指定的 URL，并且授权服务器元数据会包含 client_id_metadata_document_supported。"
+    "en": "6469761a39e9098d",
+    "text": "client_id 是否可以是描述该客户端的文档的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。关闭（默认）时，这样的 client_id 与其他 client_id 同样处理。开启时，只接受 oauth2.clientIdMetadataAllowed 列出的 URL，除非 oauth2.clientIdMetadataAnyPublisher 已开启，并且授权服务器元数据会声明 client_id_metadata_document_supported。"
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "此领域接受哪些文档，以逗号分隔：确切的 client_id URL（https://apps.example.com/client.json），或源（https://apps.example.com，接受它提供的每个文档）。按书写内容进行比较。为空（默认）则不接受任何文档。从列表中移除条目会立即拒绝其客户端。"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "接受任何发布者的 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "c90392f4cee32743",
+    "text": "关闭（默认）时，只接受 oauth2.clientIdMetadataAllowed 列出的文档。开启时，也接受任何其他公共 https 地址上的文档，这正是无人注册的 Model Context Protocol 客户端所需要的。这样的客户端只能使用授权码流程，并且每次都会询问用户，同时警告没有人检查过它，无论 oauth2.consentRequired 如何设置。它的 redirect_uris 来自它自己的文档，因此在用户就该请求回答这个问题之前，请求遇到的任何错误都会显示在本服务的页面上，绝不会发送给该客户端，在每种模式下都是如此。开启期间，oauth2.clientIdMetadataInternalAddresses 不起作用。"
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,24 @@
     "text": "从文档注册的客户端的最大数量"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "此领域保存多少个来自 Client ID Metadata Document 的客户端。超出时会拒绝新的客户端，直到清理作业移除 90 天内未获取文档的客户端，或由管理员移除。"
+    "en": "f6d391f714c99167",
+    "text": "此 realm 保存多少个来自 Client ID Metadata Document 的客户端。再多一个会被拒绝，直到清理任务移除文档 90 天未被获取的客户端，或由管理员移除。仅因 oauth2.clientIdMetadataAnyPublisher 而被接受的客户端最多占其四分之三，并在 30 天后移除。"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "每分钟获取的未列出客户端文档数"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "此 realm 每分钟为仅因 oauth2.clientIdMetadataAnyPublisher 而被接受的客户端获取多少个 Client ID Metadata Document，所有主机和所有调用方合计，这是在单个主机和单个调用方的限制之外的上限。超出的会被拒绝，并告知客户端稍后重试。管理员列出的文档不计入。"
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "从内部地址获取 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "是否可以从环回、专用、链路本地或保留地址获取文档、其 jwks_uri 或其徽标。默认关闭。草案仅允许将其用于开发和测试。启用时，仍由 security.outboundAllowedHosts 决定。"
+    "en": "72a97b244704db13",
+    "text": "是否可以从环回、私有、链路本地或保留地址获取文档、其 jwks_uri 或其徽标。默认关闭。草案只允许在开发和测试中这样做。开启时，仍由 security.outboundAllowedHosts 决定。oauth2.clientIdMetadataAnyPublisher 开启期间它不起作用。"
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",
@@ -15324,8 +15340,8 @@
     "text": "人员最多可允许的连续代理数"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "人员在用户门户中可以授予的委托的深度：可有多少个代理依次依据它行事，包括第一个代理。代理调用时所经过的网关是应用程序，而不是代理，不计入其中。代理若要请求另一个代理，则需要 2。访问控制策略会拒绝更深的委托，但管理员仍可授予。更改不影响在此之前授予的委托。"
+    "en": "df062ed009799c10",
+    "text": "人员在用户门户中可以授予的委托的深度：可有多少个代理依次依据它行事，包括第一个代理。注册为应用程序而非代理的下游委托参与方不计入其中。代理若要请求另一个代理，则需要 2。访问控制策略会拒绝更深的委托，但管理员仍可授予。更改不影响在此之前授予的委托。"
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15351,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "依据已批准交易签发的访问令牌的最长有效期。不会随之签发刷新令牌。"
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "审批也适用于网关的代理"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "审批也适用于下游委托参与方"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "开启（默认）：某人对代理的一笔事务的审批，也适用于直接在其下方注册为代理的网关，前提是该代理的应用在 oauthAgentGateway 中列出该网关、调用针对同一事务和受众，并且审批人是委托链起始的那个人。审批仍只被消耗一次，由两者中使用它的一方消耗；链上任何位置的冻结或暂停仍会拒绝。关闭时，网关的代理需要自己的审批。"
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "开启（默认）：某人对代理的一笔事务的审批，也适用于直接在其下方注册为代理的下游委托参与方（另一个代理，或注册为代理的产品），前提是该代理的应用在 oauthDownstreamDelegationActor 中列出该参与方、调用针对同一事务和受众，并且审批人是委托链起始的那个人。审批仍只被消耗一次，由两者中使用它的一方消耗；链上任何位置的冻结或暂停仍会拒绝。关闭时，下游委托参与方需要自己的审批。"
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

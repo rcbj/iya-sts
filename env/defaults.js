@@ -120,220 +120,222 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   oauth2: {
-    allowConfidentialWithoutPkce: false,           // Let a confidential client omit PKCE
-    httpSignatureAcceptedAlgorithms: "",           // HTTP signature algorithms accepted
-    issuer: "",                                    // Issuer identifier
-    rfc9700: false,                                // RFC 9700 mode; restart to apply
-    allowImplicitTokenResponses: false,            // Allow token response types under RFC 9700
-    dynamicRegistrationTokenResponseTypes: "",     // Token response types a self-registering client may enable
-    oauth21: false,                                // OAuth 2.1 mode; restart to apply
-    fapi: "off",                                   // FAPI profile; restart to apply
-    fapiRequireMtls: false,                        // FAPI Advanced: require mutual TLS
-    accessTokenSigningAlg: "ES384",                // Access token signing algorithm
-    idTokenSigningAlg: "ES384",                    // Default ID Token signing algorithm
-    accessTokenFormat: "jwt",                      // Access token format
-    jarmResponseLifetimeS: 600,                    // JARM response lifetime (s)
-    consentRequired: true,                         // Ask for consent
-    refreshRequiresConsent: true,                  // Refresh requires recorded consent
-    delegatedPermissionsEnforced: false,           // Enforce delegated permissions
-    revokeOnAuthorizationChange: "auto",           // Revoke tokens when an authorization is taken away
-    tokenExchangeAudience: "authorization-server", // Audience of an assertion exchanged
-    tokenExchangeKerberosInput: true,              // Accept a Kerberos token in a token exchange
-    tokenExchangeKerberosOutput: false,            // Issue a Kerberos token from a token exchange
-    tokenExchangeRefreshToken: "when-requested",   // Refresh token from a token exchange
-    breakIdTokenNonce: false,                      // Break the ID Token nonce (development only)
-    refreshIdleSeconds: 86400,                     // Refresh token idle timeout (s)
-    revokeRefreshOnLogout: true,                   // Revoke refresh tokens on sign-out
-    thirdPartyInitiatedLogin: false,               // Identity-provider-initiated sign-in (third-party login)
-    spInitiatedSso: true,                          // Client-initiated sign-in
-    launchWindowS: 300,                            // Launch window (seconds)
-    eddsaCurve: "Ed25519",                         // EdDSA curve
-    jwtBearerGrant: true,                          // JWT bearer authorization grant (RFC 7523 section 2.1)
-    actorChainDepth: 4,                            // Most actors in one chain
-    actorProfile: "off",                           // Actors in identity assertions
-    identityContinuation: "off",                   // Continue work at a further authorization server
-    continuationHops: 16,                          // Most steps in a chain of continued work
-    continuationFanOut: 0,                         // Most branches from one step of continued work
-    continuationRate: 0,                           // Most continuations a minute
-    continuationLifetimeS: 28800,                  // Longest life of a chain of continued work (seconds)
-    continuationRetryS: 60,                        // Repeat a lost continuation answer for (seconds)
-    identityAssertionTrustPolicy: "off",            // Judge the issuers of identity assertions by a policy
-    trustPolicyResolver: "",                        // DNS resolver for domain policies
+    allowConfidentialWithoutPkce: false,                                         // Let a confidential client omit PKCE
+    httpSignatureAcceptedAlgorithms: "",                                         // HTTP signature algorithms accepted
+    issuer: "",                                                                  // Issuer identifier
+    rfc9700: false,                                                              // RFC 9700 mode; restart to apply
+    allowImplicitTokenResponses: false,                                          // Allow token response types under RFC 9700
+    dynamicRegistrationTokenResponseTypes: "",                                   // Token response types a self-registering client may enable
+    oauth21: false,                                                              // OAuth 2.1 mode; restart to apply
+    fapi: "off",                                                                 // FAPI profile; restart to apply
+    fapiRequireMtls: false,                                                      // FAPI Advanced: require mutual TLS
+    accessTokenSigningAlg: "ES384",                                              // Access token signing algorithm
+    idTokenSigningAlg: "ES384",                                                  // Default ID Token signing algorithm
+    accessTokenFormat: "jwt",                                                    // Access token format
+    jarmResponseLifetimeS: 600,                                                  // JARM response lifetime (s)
+    consentRequired: true,                                                       // Ask for consent
+    refreshRequiresConsent: true,                                                // Refresh requires recorded consent
+    delegatedPermissionsEnforced: false,                                         // Enforce delegated permissions
+    revokeOnAuthorizationChange: "auto",                                         // Revoke tokens when an authorization is taken away
+    tokenExchangeAudience: "authorization-server",                               // Audience of an assertion exchanged
+    tokenExchangeKerberosInput: true,                                            // Accept a Kerberos token in a token exchange
+    tokenExchangeKerberosOutput: false,                                          // Issue a Kerberos token from a token exchange
+    tokenExchangeRefreshToken: "when-requested",                                 // Refresh token from a token exchange
+    breakIdTokenNonce: false,                                                    // Break the ID Token nonce (development only)
+    refreshIdleSeconds: 86400,                                                   // Refresh token idle timeout (s)
+    revokeRefreshOnLogout: true,                                                 // Revoke refresh tokens on sign-out
+    thirdPartyInitiatedLogin: false,                                             // Identity-provider-initiated sign-in (third-party login)
+    spInitiatedSso: true,                                                        // Client-initiated sign-in
+    launchWindowS: 300,                                                          // Launch window (seconds)
+    eddsaCurve: "Ed25519",                                                       // EdDSA curve
+    jwtBearerGrant: true,                                                        // JWT bearer authorization grant (RFC 7523 section 2.1)
+    identityAssertionBinding: "auto",                                            // Bind identity assertions (ID-JAG) to a key
+    actorProfile: "off",                                                         // Actors in identity assertions
+    actorChainDepth: 4,                                                          // Most actors in one chain
+    identityContinuation: "off",                                                 // Continue work at a further authorization server
+    continuationHops: 16,                                                        // Most steps in a chain of continued work
+    continuationFanOut: 0,                                                       // Most branches from one step of continued work
+    continuationRate: 0,                                                         // Most continuations a minute
+    continuationLifetimeS: 28800,                                                // Longest life of a chain of continued work (seconds)
+    continuationRetryS: 60,                                                      // Repeat a lost continuation answer for (seconds)
+    identityAssertionTrustPolicy: "off",                                         // Judge the issuers of identity assertions by a policy
+    trustPolicyResolver: "",                                                     // DNS resolver for domain policies
     publicSuffixListUrl: "https://publicsuffix.org/list/public_suffix_list.dat", // Public suffix list address
-    identityAssertionBinding: "auto",              // Bind identity assertions (ID-JAG) to a key
-    jwtBearerRequireRegisteredIssuer: true,        // Require a registered assertion issuer
-    jwtBearerMaxLifetimeS: 300,                    // Longest assertion lifetime accepted (s)
-    saml2BearerGrant: true,                        // SAML 2.0 bearer authorization grant (RFC 7522 section 2.1)
-    saml2BearerRequireRegisteredIssuer: true,      // Require a registered SAML assertion issuer
-    saml2BearerMaxLifetimeS: 300,                  // Longest SAML assertion lifetime accepted (s)
-    clientAssertionSkewS: 60,                      // Client assertion clock skew (s)
-    clientAttestationTrustAnchors: "",             // Trusted client attesters: certificate anchors (PEM)
-    clientAttestationTrustedKeys: "",              // Trusted client attesters: keys (JWKS)
-    clientAttestationChallengeRequired: true,      // Require a server challenge in a client attestation PoP
-    clientAttestationChallengeTtlS: 300,           // Client attestation challenge lifetime (s)
-    clientAttestationChallengeCacheSize: 10000,    // Client attestation challenges held per realm
-    clientAttestationMaxAgeS: 86400,               // Oldest client attestation accepted (s)
-    clientAttestationPopMaxAgeS: 300,              // Oldest client attestation PoP accepted (s)
-    fapiAllowClientAttestation: false,             // FAPI 2.0: accept client attestation (HAIP)
-    assertionReplayCacheSize: 1000,                // Assertion replay cache size (per realm)
-    dpopNonceRequired: false,                      // Require a DPoP server nonce
-    dpopIatSkewS: 300,                             // DPoP proof iat window (s)
-    dpopNonceTtlS: 300,                            // DPoP server nonce lifetime (s)
-    dpopReplayCacheSize: 10000,                    // DPoP proof replay history size (per realm)
-    dpopNonceCacheSize: 10000,                     // DPoP server nonces held (per realm)
-    refreshTokenRotation: false,                   // Rotate refresh tokens
-    refreshTokenRequireDpop: false,                // Require DPoP on refresh tokens
-    refreshTokenRequireMtls: false,                // Require mutual TLS on refresh tokens
-    httpSignatures: "off",                         // FAPI 2.0 HTTP Signatures at the resource servers
-    httpSignatureMaxAgeS: 60,                      // Signed request age limit (s)
-    httpSignatureResponseAlg: "ES256",             // Signed response algorithm
-    accessTokenRequireDpop: false,                 // Require DPoP for every access token
-    accessTokenRequireMtls: false,                 // Require mutual TLS for every access token
-    openRegistration: false,                       // Open dynamic client registration (product mode)
-    softwareStatementRequireTrustedIssuer: true,   // Refuse a software statement from an undeclared issuer
-    softwareStatementOpensRegistration: true,      // A trusted software statement opens a closed registration endpoint
-    softwareStatementRequired: false,              // Require a software statement on every registration
-    softwareStatementLifetimeS: 31536000,          // Issued software statement lifetime (s)
-    softwareStatementSigningAlg: "RS256",          // Issued software statement signing algorithm
-    clientSecretOverlapS: 604800,                  // Keep a rotated client secret working for (seconds)
-    clientSecretsMax: 5,                           // Client secrets an application may hold
-    clientSecretAutoRotate: "",                    // Rotate these clients' secrets automatically
-    clientSecretAutoRotateDays: 30,                // Rotate a listed client's secret this many days ahead
-    clientSecretExpiryWarningDays: 14,             // Warn about an expiring client secret this many days ahead
-    clientSecretLifetimeDays: 365,                 // Client secret lifetime (days)
-    registeredClientIdPrefix: "sts-client-",       // Dynamically registered client_id prefix
-    registeredClientIdBytes: 8,                    // Dynamically registered client_id random bytes
-    registeredSecretBytes: 48,                     // Dynamically registered secret random bytes
-    redeemedCodeCacheSize: 10000,                  // Redeemed authorization codes remembered (per realm)
-    codeReplayIdempotent: false,                   // Answer a repeated code redemption with the same tokens
-    maxPendingTransactions: 500,                   // RFC 9700: remembered transactions (per realm)
-    maxRefreshTokenFamilies: 2000,                 // RFC 9700: remembered refresh tokens (per realm)
-    maxOpaqueAccessTokens: 100000,                 // Opaque access tokens remembered (per realm)
-    allowUndeclaredGrants: false,                  // Let a client with no grant list use any grant
-    emptyResponseModesMeanAny: false,              // Let a client with no response mode list use any mode
-    signedMetadataAlgorithm: "ES384",              // Algorithm signed_metadata is signed with
-    accessTokenCertificateHeader: "x5u",           // Access token certificate header
-    idTokenCertificateHeader: "x5u",               // ID Token certificate header
-    refreshTokenCertificateHeader: "x5u",          // Refresh token certificate header
-    userinfoCertificateHeader: "x5u",              // Signed UserInfo certificate header
-    introspectionCertificateHeader: "x5u",         // JWT introspection response certificate header
-    signedMetadataCertificateHeader: "x5u",        // signed_metadata certificate header
-    signedMetadataCacheS: 60,                      // signed_metadata cache (s)
-    maxSignedMetadataEntries: 64,                  // signed_metadata cache entries
-    basicAuthRealm: "sts",                         // Token endpoint Basic realm
-    maxAuthorizationServerProfiles: 200,           // Named authorization servers (per realm)
-    deviceAuthorization: false,                    // Device authorization grant (RFC 8628)
-    deviceCodeLifetimeS: 600,                      // Device code lifetime (seconds)
-    deviceCodeIntervalS: 5,                        // Device code polling interval (seconds)
-    ciba: false,                                   // CIBA (backchannel authentication)
-    cibaDefaultExpiryS: 120,                       // CIBA request lifetime (s)
-    cibaMaxExpiryS: 600,                           // CIBA request longest lifetime (s)
-    cibaIntervalS: 5,                              // CIBA poll interval (s)
-    cibaMaxPendingPerPerson: 5,                    // CIBA requests waiting per person
-    cibaMailPerson: false,                         // CIBA mails the person
-    cibaNotifyTimeoutMs: 5000,                     // CIBA notification timeout (ms)
-    cibaNotifyAttempts: 5,                         // CIBA notification attempts
-    cibaNotifyBackoffMs: 2000,                     // CIBA notification backoff (ms)
-    providerCommands: false,                       // OpenID Provider Commands
-    commandAutomatic: true,                        // Automatic provider commands
-    commandTokenTtlS: 120,                         // Command Token lifetime (s)
-    commandAttempts: 5,                            // Command attempts
-    commandTimeoutMs: 10000,                       // Command timeout (ms)
-    commandBackoffMs: 2000,                        // Command backoff (ms)
-    commandLeaseMs: 60000,                         // Command attempt lease (ms)
-    commandRetentionS: 86400,                      // Command retention (s)
-    commandMaxRows: 5000,                          // Command rows kept
-    commandConcurrency: 8,                         // Commands in flight
-    commandSummaryS: 60,                           // Command summary interval (s)
-    commandSweepS: 15,                             // Command sweep interval (s)
-    commandCallbackTtlS: 86400,                    // Command callback token lifetime (s)
-    commandStreamIdleMs: 30000,                    // Tenant command stream idle timeout (ms)
-    commandStreamResumes: 3,                       // Tenant command stream resumptions
-    commandStreamMaxEvents: 1000000,               // Tenant command stream event cap
-    commandMetadataMaxGroups: 200,                 // Groups in a metadata command
-    cibaNotifyRetentionS: 3600,                    // CIBA notification retention (s)
-    cibaNotifyMaxRows: 2000,                       // CIBA notification rows kept
-    cibaNotifyConcurrency: 8,                      // CIBA notifications in flight
-    cibaNotifySummaryS: 60,                        // CIBA notification summary interval (s)
-    cibaSweepS: 30,                                // CIBA sweep interval (s)
-    maxRequestedClaims: 64,                        // Claims one claims request may name
-    idaTrustFrameworks: "urn:sts:local",           // Identity Assurance trust frameworks
-    idaAutomaticVerifications: true,               // Sign-ins record an identity verification
-    idaEvidenceRetentionDays: 730,                 // Keep identity-verification evidence for (days)
-    accessTokenTtlS: 3600,                         // Access token lifetime (s)
-    idTokenTtlS: 3600,                             // ID Token lifetime (s)
-    refreshTokenTtlS: 86400,                       // Refresh token lifetime (s)
-    maxAuthAgeS: 0,                                // Maximum authentication age (s)
-    expiredTokenRetentionS: 86400,                 // Keep an expired token on /admin/tokens for (seconds)
-    accessTokenStatusListTtlS: 60,                 // Access-token status list time to live (s)
-    accessTokenStatusListLifetimeS: 3600,          // Access-token status list lifetime (s)
-    accessTokenStatusListSigningAlg: "RS256",      // Access-token status list signing algorithm
-    maxRevokedJtis: 100000,                        // Most revoked token ids kept per realm
-    clockSkewS: 30,                                // Token clock skew (s)
-    redirectUris: "",                              // Registered redirect URIs
-    loopbackPortWildcard: true,                    // Loopback port wildcard
-    refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
-    refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
-    refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
-    sealOriginClients: false,                      // Seal the clients a token was issued from
-    refreshTokenEncryptionKeyBits: 3072,           // Refresh token encryption: RSA key size (bits)
-    refreshTokenEncryptionCurve: "P-384",          // Refresh token encryption: EC curve
-    requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)
-    authorizationDetailsMaxEntries: 20,            // Most authorization_details entries in one request (RFC 9396)
-    requestUriTimeoutMs: 5000,                     // request_uri fetch timeout (ms)
-    requestUriMaxBytes: 65536,                     // request_uri largest response (bytes)
-    requireRequestObjectType: false,               // Require typ oauth-authz-req+jwt on a request object
-    requireRequestObjectIssuerAudience: false,     // Require iss and aud in a request object
-    requestObjectJtiOnce: true,                    // A request object's jti is accepted once
-    requestObjectJtiRetentionS: 3600,              // How long a request object's jti is kept without exp (s)
-    clientJwksCacheS: 300,                         // Client jwks_uri cache (s)
-    clientJwksRefetchS: 30,                        // Client jwks_uri refetch interval (s)
-    clientIdMetadataDocuments: false,              // Accept Client ID Metadata Documents
-    clientIdMetadataAllowed: "",                   // Accepted Client ID Metadata Documents
-    clientIdMetadataMinCacheS: 300,                // Least Client ID Metadata Document cache (s)
-    clientIdMetadataMaxCacheS: 3600,               // Greatest Client ID Metadata Document cache (s)
-    clientIdMetadataMaxBytes: 5120,                // Largest Client ID Metadata Document (bytes)
-    clientIdMetadataMaxClients: 1000,              // Most clients registered from documents
-    clientIdMetadataInternalAddresses: false,      // Fetch Client ID Metadata Documents from internal addresses
-    clientIdMetadataSameOriginRedirects: false,    // Hold a document client's redirect URIs to its own origin
-    clientIdMetadataRevokeOnRefusal: false,        // Revoke tokens when a client's document is refused
-    clientIdMetadataReviewed: "",                  // Reviewed publishers of Client ID Metadata Documents
-    clientIdMetadataLogos: false,                  // Show the logo of a reviewed document client
-    clientIdMetadataService: false,                // Publish Client ID Metadata Documents for developers
-    clientIdMetadataServiceDays: 30,               // How long a published development document lasts (days)
-    requestUriFragmentCheck: true,                 // Check a request_uri's SHA-256 fragment against its content
-    requestUriCacheS: 0,                           // request_uri content cache (s)
-    requestObjectEncryptionCurve: "P-256",         // Request object encryption: EC curve
-    pushedAuthorizationRequests: true,             // Pushed authorization requests (RFC 9126)
-    parRequestUriLifetimeS: 60,                    // Pushed request_uri lifetime (seconds)
-    parMaxRequests: 10000,                         // Pushed requests held at once
-    parMaxBodyBytes: 65536,                        // Largest pushed authorization request (bytes)
-    parRequestsPerMinute: 600,                     // Pushed requests per client per window
-    parAllowUnregisteredRedirectUris: false,       // Pushed requests may name an unregistered redirect_uri
-    stepUpAcrValues: "",                           // Step-up: acr values this service's resource server requires
-    stepUpMaxAgeS: -1,                             // Step-up: oldest authentication this service's resource server accepts (s)
-    errorPageAutoRedirectS: 0,                     // Error page: continue to the client after (seconds)
-    keyBinding: true,                              // OpenID Connect Key Binding
-    undeclaredClientScopes: "openid",              // Scopes for a client that declares none
-    enterpriseClaimsAlways: false,                 // Enterprise Extensions claims in every ID Token
-    claimsAggregation: true,                       // Claims aggregation
-    didClaim: false,                               // The did claim
-    claimsLocales: "en-US",                        // Claims languages
-    sessionManagement: false,                      // OpenID Connect Session Management
-    frontchannelLogout: true,                      // OpenID Connect Front-Channel Logout
-    frontchannelLogoutWaitS: 3,                    // Front-channel logout: seconds before returning
-    backchannelLogout: true,                       // OpenID Connect Back-Channel Logout
-    backchannelLogoutOnExpiry: true,               // Back-channel logout on session expiry
-    backchannelLogoutTokenTtlS: 120,               // Back-channel Logout Token lifetime (seconds)
-    backchannelLogoutAttempts: 3,                  // Back-channel logout delivery attempts
-    backchannelLogoutTimeoutMs: 5000,              // Back-channel logout request timeout (ms)
-    backchannelLogoutBackoffMs: 1000,              // Back-channel logout retry backoff (ms)
-    backchannelLogoutLeaseMs: 60000,               // Back-channel logout attempt lease (ms)
-    backchannelLogoutSweepS: 10,                   // Back-channel logout sweep interval (seconds)
-    backchannelLogoutRetentionS: 86400,            // Back-channel logout delivery retention (seconds)
-    backchannelLogoutMaxRows: 2000,                // Back-channel logout deliveries kept per realm
-    backchannelLogoutConcurrency: 8,               // Back-channel logout sweep concurrency
-    backchannelLogoutSummaryS: 60                  // Back-channel logout summary interval (seconds)
+    jwtBearerRequireRegisteredIssuer: true,                                      // Require a registered assertion issuer
+    jwtBearerMaxLifetimeS: 300,                                                  // Longest assertion lifetime accepted (s)
+    saml2BearerGrant: true,                                                      // SAML 2.0 bearer authorization grant (RFC 7522 section 2.1)
+    saml2BearerRequireRegisteredIssuer: true,                                    // Require a registered SAML assertion issuer
+    saml2BearerMaxLifetimeS: 300,                                                // Longest SAML assertion lifetime accepted (s)
+    clientAssertionSkewS: 60,                                                    // Client assertion clock skew (s)
+    clientAttestationTrustAnchors: "",                                           // Trusted client attesters: certificate anchors (PEM)
+    clientAttestationTrustedKeys: "",                                            // Trusted client attesters: keys (JWKS)
+    clientAttestationChallengeRequired: true,                                    // Require a server challenge in a client attestation PoP
+    clientAttestationChallengeTtlS: 300,                                         // Client attestation challenge lifetime (s)
+    clientAttestationChallengeCacheSize: 10000,                                  // Client attestation challenges held per realm
+    clientAttestationMaxAgeS: 86400,                                             // Oldest client attestation accepted (s)
+    clientAttestationPopMaxAgeS: 300,                                            // Oldest client attestation PoP accepted (s)
+    fapiAllowClientAttestation: false,                                           // FAPI 2.0: accept client attestation (HAIP)
+    assertionReplayCacheSize: 1000,                                              // Assertion replay cache size (per realm)
+    dpopNonceRequired: false,                                                    // Require a DPoP server nonce
+    dpopIatSkewS: 300,                                                           // DPoP proof iat window (s)
+    dpopNonceTtlS: 300,                                                          // DPoP server nonce lifetime (s)
+    dpopReplayCacheSize: 10000,                                                  // DPoP proof replay history size (per realm)
+    dpopNonceCacheSize: 10000,                                                   // DPoP server nonces held (per realm)
+    refreshTokenRotation: false,                                                 // Rotate refresh tokens
+    refreshTokenRequireDpop: false,                                              // Require DPoP on refresh tokens
+    refreshTokenRequireMtls: false,                                              // Require mutual TLS on refresh tokens
+    httpSignatures: "off",                                                       // FAPI 2.0 HTTP Signatures at the resource servers
+    httpSignatureMaxAgeS: 60,                                                    // Signed request age limit (s)
+    httpSignatureResponseAlg: "ES256",                                           // Signed response algorithm
+    accessTokenRequireDpop: false,                                               // Require DPoP for every access token
+    accessTokenRequireMtls: false,                                               // Require mutual TLS for every access token
+    openRegistration: false,                                                     // Open dynamic client registration (product mode)
+    softwareStatementRequireTrustedIssuer: true,                                 // Refuse a software statement from an undeclared issuer
+    softwareStatementOpensRegistration: true,                                    // A trusted software statement opens a closed registration endpoint
+    softwareStatementRequired: false,                                            // Require a software statement on every registration
+    softwareStatementLifetimeS: 31536000,                                        // Issued software statement lifetime (s)
+    softwareStatementSigningAlg: "RS256",                                        // Issued software statement signing algorithm
+    clientSecretOverlapS: 604800,                                                // Keep a rotated client secret working for (seconds)
+    clientSecretsMax: 5,                                                         // Client secrets an application may hold
+    clientSecretAutoRotate: "",                                                  // Rotate these clients' secrets automatically
+    clientSecretAutoRotateDays: 30,                                              // Rotate a listed client's secret this many days ahead
+    clientSecretExpiryWarningDays: 14,                                           // Warn about an expiring client secret this many days ahead
+    clientSecretLifetimeDays: 365,                                               // Client secret lifetime (days)
+    registeredClientIdPrefix: "sts-client-",                                     // Dynamically registered client_id prefix
+    registeredClientIdBytes: 8,                                                  // Dynamically registered client_id random bytes
+    registeredSecretBytes: 48,                                                   // Dynamically registered secret random bytes
+    redeemedCodeCacheSize: 10000,                                                // Redeemed authorization codes remembered (per realm)
+    codeReplayIdempotent: false,                                                 // Answer a repeated code redemption with the same tokens
+    maxPendingTransactions: 500,                                                 // RFC 9700: remembered transactions (per realm)
+    maxRefreshTokenFamilies: 2000,                                               // RFC 9700: remembered refresh tokens (per realm)
+    maxOpaqueAccessTokens: 100000,                                               // Opaque access tokens remembered (per realm)
+    allowUndeclaredGrants: false,                                                // Let a client with no grant list use any grant
+    emptyResponseModesMeanAny: false,                                            // Let a client with no response mode list use any mode
+    signedMetadataAlgorithm: "ES384",                                            // Algorithm signed_metadata is signed with
+    accessTokenCertificateHeader: "x5u",                                         // Access token certificate header
+    idTokenCertificateHeader: "x5u",                                             // ID Token certificate header
+    refreshTokenCertificateHeader: "x5u",                                        // Refresh token certificate header
+    userinfoCertificateHeader: "x5u",                                            // Signed UserInfo certificate header
+    introspectionCertificateHeader: "x5u",                                       // JWT introspection response certificate header
+    signedMetadataCertificateHeader: "x5u",                                      // signed_metadata certificate header
+    signedMetadataCacheS: 60,                                                    // signed_metadata cache (s)
+    maxSignedMetadataEntries: 64,                                                // signed_metadata cache entries
+    basicAuthRealm: "sts",                                                       // Token endpoint Basic realm
+    maxAuthorizationServerProfiles: 200,                                         // Named authorization servers (per realm)
+    deviceAuthorization: false,                                                  // Device authorization grant (RFC 8628)
+    deviceCodeLifetimeS: 600,                                                    // Device code lifetime (seconds)
+    deviceCodeIntervalS: 5,                                                      // Device code polling interval (seconds)
+    ciba: false,                                                                 // CIBA (backchannel authentication)
+    cibaDefaultExpiryS: 120,                                                     // CIBA request lifetime (s)
+    cibaMaxExpiryS: 600,                                                         // CIBA request longest lifetime (s)
+    cibaIntervalS: 5,                                                            // CIBA poll interval (s)
+    cibaMaxPendingPerPerson: 5,                                                  // CIBA requests waiting per person
+    cibaMailPerson: false,                                                       // CIBA mails the person
+    cibaNotifyTimeoutMs: 5000,                                                   // CIBA notification timeout (ms)
+    cibaNotifyAttempts: 5,                                                       // CIBA notification attempts
+    cibaNotifyBackoffMs: 2000,                                                   // CIBA notification backoff (ms)
+    providerCommands: false,                                                     // OpenID Provider Commands
+    commandAutomatic: true,                                                      // Automatic provider commands
+    commandTokenTtlS: 120,                                                       // Command Token lifetime (s)
+    commandAttempts: 5,                                                          // Command attempts
+    commandTimeoutMs: 10000,                                                     // Command timeout (ms)
+    commandBackoffMs: 2000,                                                      // Command backoff (ms)
+    commandLeaseMs: 60000,                                                       // Command attempt lease (ms)
+    commandRetentionS: 86400,                                                    // Command retention (s)
+    commandMaxRows: 5000,                                                        // Command rows kept
+    commandConcurrency: 8,                                                       // Commands in flight
+    commandSummaryS: 60,                                                         // Command summary interval (s)
+    commandSweepS: 15,                                                           // Command sweep interval (s)
+    commandCallbackTtlS: 86400,                                                  // Command callback token lifetime (s)
+    commandStreamIdleMs: 30000,                                                  // Tenant command stream idle timeout (ms)
+    commandStreamResumes: 3,                                                     // Tenant command stream resumptions
+    commandStreamMaxEvents: 1000000,                                             // Tenant command stream event cap
+    commandMetadataMaxGroups: 200,                                               // Groups in a metadata command
+    cibaNotifyRetentionS: 3600,                                                  // CIBA notification retention (s)
+    cibaNotifyMaxRows: 2000,                                                     // CIBA notification rows kept
+    cibaNotifyConcurrency: 8,                                                    // CIBA notifications in flight
+    cibaNotifySummaryS: 60,                                                      // CIBA notification summary interval (s)
+    cibaSweepS: 30,                                                              // CIBA sweep interval (s)
+    maxRequestedClaims: 64,                                                      // Claims one claims request may name
+    idaTrustFrameworks: "urn:sts:local",                                         // Identity Assurance trust frameworks
+    idaAutomaticVerifications: true,                                             // Sign-ins record an identity verification
+    idaEvidenceRetentionDays: 730,                                               // Keep identity-verification evidence for (days)
+    accessTokenTtlS: 3600,                                                       // Access token lifetime (s)
+    idTokenTtlS: 3600,                                                           // ID Token lifetime (s)
+    refreshTokenTtlS: 86400,                                                     // Refresh token lifetime (s)
+    maxAuthAgeS: 0,                                                              // Maximum authentication age (s)
+    expiredTokenRetentionS: 86400,                                               // Keep an expired token on /admin/tokens for (seconds)
+    accessTokenStatusListTtlS: 60,                                               // Access-token status list time to live (s)
+    accessTokenStatusListLifetimeS: 3600,                                        // Access-token status list lifetime (s)
+    accessTokenStatusListSigningAlg: "RS256",                                    // Access-token status list signing algorithm
+    maxRevokedJtis: 100000,                                                      // Most revoked token ids kept per realm
+    clockSkewS: 30,                                                              // Token clock skew (s)
+    redirectUris: "",                                                            // Registered redirect URIs
+    loopbackPortWildcard: true,                                                  // Loopback port wildcard
+    refreshTokenSigningAlg: "access-token",                                      // Refresh token signing: algorithm (alg)
+    refreshTokenEncryptionAlg: "A256KW",                                         // Refresh token encryption: key management (alg)
+    refreshTokenEncryptionEnc: "A256GCM",                                        // Refresh token encryption: content (enc)
+    sealOriginClients: false,                                                    // Seal the clients a token was issued from
+    refreshTokenEncryptionKeyBits: 3072,                                         // Refresh token encryption: RSA key size (bits)
+    refreshTokenEncryptionCurve: "P-384",                                        // Refresh token encryption: EC curve
+    requireSignedRequestObject: false,                                           // Require a signed request object (RFC 9101)
+    authorizationDetailsMaxEntries: 20,                                          // Most authorization_details entries in one request (RFC 9396)
+    requestUriTimeoutMs: 5000,                                                   // request_uri fetch timeout (ms)
+    requestUriMaxBytes: 65536,                                                   // request_uri largest response (bytes)
+    requireRequestObjectType: false,                                             // Require typ oauth-authz-req+jwt on a request object
+    requireRequestObjectIssuerAudience: false,                                   // Require iss and aud in a request object
+    requestObjectJtiOnce: true,                                                  // A request object's jti is accepted once
+    requestObjectJtiRetentionS: 3600,                                            // How long a request object's jti is kept without exp (s)
+    clientJwksCacheS: 300,                                                       // Client jwks_uri cache (s)
+    clientJwksRefetchS: 30,                                                      // Client jwks_uri refetch interval (s)
+    clientIdMetadataDocuments: false,                                            // Accept Client ID Metadata Documents
+    clientIdMetadataAllowed: "",                                                 // Accepted Client ID Metadata Documents
+    clientIdMetadataAnyPublisher: false,                                         // Accept a Client ID Metadata Document from any publisher
+    clientIdMetadataMinCacheS: 300,                                              // Least Client ID Metadata Document cache (s)
+    clientIdMetadataMaxCacheS: 3600,                                             // Greatest Client ID Metadata Document cache (s)
+    clientIdMetadataMaxBytes: 5120,                                              // Largest Client ID Metadata Document (bytes)
+    clientIdMetadataMaxClients: 1000,                                            // Most clients registered from documents
+    clientIdMetadataUnlistedPerMinute: 600,                                      // Documents of unlisted clients fetched per minute
+    clientIdMetadataInternalAddresses: false,                                    // Fetch Client ID Metadata Documents from internal addresses
+    clientIdMetadataSameOriginRedirects: false,                                  // Hold a document client's redirect URIs to its own origin
+    clientIdMetadataRevokeOnRefusal: false,                                      // Revoke tokens when a client's document is refused
+    clientIdMetadataReviewed: "",                                                // Reviewed publishers of Client ID Metadata Documents
+    clientIdMetadataLogos: false,                                                // Show the logo of a reviewed document client
+    clientIdMetadataService: false,                                              // Publish Client ID Metadata Documents for developers
+    clientIdMetadataServiceDays: 30,                                             // How long a published development document lasts (days)
+    requestUriFragmentCheck: true,                                               // Check a request_uri's SHA-256 fragment against its content
+    requestUriCacheS: 0,                                                         // request_uri content cache (s)
+    requestObjectEncryptionCurve: "P-256",                                       // Request object encryption: EC curve
+    pushedAuthorizationRequests: true,                                           // Pushed authorization requests (RFC 9126)
+    parRequestUriLifetimeS: 60,                                                  // Pushed request_uri lifetime (seconds)
+    parMaxRequests: 10000,                                                       // Pushed requests held at once
+    parMaxBodyBytes: 65536,                                                      // Largest pushed authorization request (bytes)
+    parRequestsPerMinute: 600,                                                   // Pushed requests per client per window
+    parAllowUnregisteredRedirectUris: false,                                     // Pushed requests may name an unregistered redirect_uri
+    stepUpAcrValues: "",                                                         // Step-up: acr values this service's resource server requires
+    stepUpMaxAgeS: -1,                                                           // Step-up: oldest authentication this service's resource server accepts (s)
+    errorPageAutoRedirectS: 0,                                                   // Error page: continue to the client after (seconds)
+    keyBinding: true,                                                            // OpenID Connect Key Binding
+    undeclaredClientScopes: "openid",                                            // Scopes for a client that declares none
+    enterpriseClaimsAlways: false,                                               // Enterprise Extensions claims in every ID Token
+    claimsAggregation: true,                                                     // Claims aggregation
+    didClaim: false,                                                             // The did claim
+    claimsLocales: "en-US",                                                      // Claims languages
+    sessionManagement: false,                                                    // OpenID Connect Session Management
+    frontchannelLogout: true,                                                    // OpenID Connect Front-Channel Logout
+    frontchannelLogoutWaitS: 3,                                                  // Front-channel logout: seconds before returning
+    backchannelLogout: true,                                                     // OpenID Connect Back-Channel Logout
+    backchannelLogoutOnExpiry: true,                                             // Back-channel logout on session expiry
+    backchannelLogoutTokenTtlS: 120,                                             // Back-channel Logout Token lifetime (seconds)
+    backchannelLogoutAttempts: 3,                                                // Back-channel logout delivery attempts
+    backchannelLogoutTimeoutMs: 5000,                                            // Back-channel logout request timeout (ms)
+    backchannelLogoutBackoffMs: 1000,                                            // Back-channel logout retry backoff (ms)
+    backchannelLogoutLeaseMs: 60000,                                             // Back-channel logout attempt lease (ms)
+    backchannelLogoutSweepS: 10,                                                 // Back-channel logout sweep interval (seconds)
+    backchannelLogoutRetentionS: 86400,                                          // Back-channel logout delivery retention (seconds)
+    backchannelLogoutMaxRows: 2000,                                              // Back-channel logout deliveries kept per realm
+    backchannelLogoutConcurrency: 8,                                             // Back-channel logout sweep concurrency
+    backchannelLogoutSummaryS: 60                                                // Back-channel logout summary interval (seconds)
   },
 
   // --- Federation ------------------------------------------------------
@@ -2123,24 +2125,24 @@ var config = {
 
   // --- Agents ----------------------------------------------------------
   agents: {
-    requireAttestation: false,       // Require a current attestWorkload digest
-    unassessedRisk: "LOW",           // Risk of an agent nobody assessed
-    operationClasses: "",            // Classes of operations
-    neverOperations: "",             // Operations no agent may do
-    neverResources: "",              // Resources no agent may use
-    reviewIntervalDays: 0,           // Review agents every (days)
-    accountablePerson: "",           // Person who answers for the agents
-    registrationSponsor: "",         // Person who answers for agents that register themselves
-    registrationsWaiting: 20,        // Most registered agents that wait
-    auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
-    decisionRetentionDays: 30,       // Keep decisions about agents (days)
-    decisionsKept: 10000,            // Most decisions about agents kept
-    personDelegationDepth: 2,        // Most agents in a row a person may allow
-    approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
-    approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
-    approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)
-    approvalCarriesToGateway: true,  // An approval carries over to the gateway's agent
-    transactionTokenLifetimeS: 300   // Transaction Token lifetime (seconds)
+    requireAttestation: false,              // Require a current attestWorkload digest
+    unassessedRisk: "LOW",                  // Risk of an agent nobody assessed
+    operationClasses: "",                   // Classes of operations
+    neverOperations: "",                    // Operations no agent may do
+    neverResources: "",                     // Resources no agent may use
+    reviewIntervalDays: 0,                  // Review agents every (days)
+    accountablePerson: "",                  // Person who answers for the agents
+    registrationSponsor: "",                // Person who answers for agents that register themselves
+    registrationsWaiting: 20,               // Most registered agents that wait
+    auditTrailExport: false,                // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
+    decisionRetentionDays: 30,              // Keep decisions about agents (days)
+    decisionsKept: 10000,                   // Most decisions about agents kept
+    personDelegationDepth: 2,               // Most agents in a row a person may allow
+    approvalLifetimeS: 3600,                // Approval request lifetime (seconds)
+    approvalAuthenticationAgeS: 300,        // Oldest sign-in that may approve (seconds)
+    approvedTokenLifetimeS: 300,            // Approved transaction token lifetime (seconds)
+    approvalCarriesToDownstreamActor: true, // An approval carries over to the downstream delegation actor
+    transactionTokenLifetimeS: 300          // Transaction Token lifetime (seconds)
   },
 
   // --- Listener: Main port ---------------------------------------------

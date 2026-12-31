@@ -31,6 +31,8 @@
   "client.host": "Esta aplicación está en {host}.",
   "client.unchecked": "Su nombre y sus enlaces proceden de esa dirección y nadie los ha comprobado aquí. Continúe solo si esperaba esta dirección.",
   "client.development": "Esta aplicación todavía está en desarrollo. Continúe solo si sabe quién la está desarrollando.",
+  "client.loopback": "Recibe la respuesta en este dispositivo, así que cualquier programa que se ejecute aquí podría ser el que la solicita. Continúe solo si acaba de iniciarlo usted.",
+  "redirect": "Si lo permite, usted y este acceso se enviarán a <strong>{host}</strong>.",
   "resources": "Se usará en:",
   "duration": "Esto dura hasta que lo retire desde su cuenta.",
   "lifetime": "Cada vez puede conservar el acceso hasta {hours} horas."

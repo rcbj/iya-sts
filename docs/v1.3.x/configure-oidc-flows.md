@@ -849,6 +849,10 @@ client's tokens.
 | `pairwise` | a different value per sector (the host of `oauthSectorIdentifierUri`, or the one host all redirect URIs share) |
 | `ephemeral` | a new random value per session and client |
 
+A client whose stored value is none of these is issued nothing about a person
+until it is corrected: see
+[Applications](applications.md#the-directory-is-the-source-of-truth).
+
 ```bash
 api applications/set '{"application":"parmon-a","attribute":"oauthSubjectType","value":"pairwise"}'
 ```

@@ -1155,9 +1155,9 @@
     "en": "5308a92257a7b8f9",
     "text": "DIE ZIELE, FÜR DIE DIESE ANWENDUNG IM NAMEN EINES ANDEREN EIN TOKEN ERHALTEN DARF, wenn sie der VERMITTLER einer WS-Trust-Anfrage OnBehalfOf / ActAs oder eines Token-Exchange nach RFC 8693 ist — das Analogon zu msDS-AllowedToDelegateTo von Kerberos, auf der Vorderseite. Ein Anwendungsbezeichner (oder das Literal audience / AppliesTo) je Wert. Erzwungen im Produktmodus; der Entwicklungsmodus zeichnet unter /admin/delegation auf, was abgelehnt worden wäre. appAllowedToActOnBehalfOf am ZIEL ist der andere Weg, dasselbe Paar zuzulassen."
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
-    "en": "1fc2c23abdf00101",
-    "text": "DIE GATEWAYS, DIE FÜR DEN AGENTEN EINTRETEN DÜRFEN, ZU DEM DIESER CLIENT GEHÖRT, an der Anwendung des eigenen OAuth-Clients eines Agenten: eine client_id eines Gateways oder eine Anwendungskennung je Wert. Ein aufgeführtes Gateway, das ein Token vorlegt, das dieser Vertrauensbereich diesem Client für den Agenten ausgestellt hat und das an das Gateway adressiert ist (sein `aud` nennt die client_id des Gateways, seine Anwendung oder einen seiner oauthAudience-Werte), darf es an Stelle des Agenten tauschen, entschieden anhand der eigenen Delegierung des Agenten. appAllowedToDelegateTo wird dafür nicht gelesen. Ist es leer, darf kein Gateway eintreten."
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
+    "en": "93b12cb7685440d6",
+    "text": "DIE NACHGELAGERTEN DELEGATIONSAKTEURE, DIE FÜR DEN AGENTEN EINTRETEN DÜRFEN, ZU DEM DIESER CLIENT GEHÖRT, an der Anwendung des eigenen OAuth-Clients eines Agenten: eine client_id oder eine Anwendungskennung je Wert. Ein nachgelagerter Delegationsakteur ist die Partei, über die die Delegierung des Agenten vorgelegt wird und die nachgelagert auf ihrer Grundlage handelt — ein Produkt vor Werkzeugen oder ein anderer KI-Agent. Ein aufgeführter Akteur, der ein Token vorlegt, das dieser Vertrauensbereich diesem Client für den Agenten ausgestellt hat und das an diesen Akteur adressiert ist (sein `aud` nennt die client_id des Akteurs, seine Anwendung oder einen seiner oauthAudience-Werte), darf es an Stelle des Agenten tauschen, entschieden anhand der eigenen Delegierung des Agenten. appAllowedToDelegateTo wird dafür nicht gelesen. Ist es leer, darf kein nachgelagerter Delegationsakteur eintreten."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

@@ -1011,5 +1011,7 @@ class CommonProperties {
   static readonly PUBLIC_SUFFIX_OLDEST_MS = 30 * 24 * 60 * 60 * 1000;
   static readonly PUBLIC_SUFFIX_RETRY_MS = 5 * 60 * 1000;
   static readonly PUBLIC_SUFFIX_BYTES = 4 * 1024 * 1024;
+  // common/applications.js: the applications and values one process names
+  static readonly MAX_SUBJECT_TYPE_WARNINGS = 1000;
 }
 export = CommonProperties;

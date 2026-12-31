@@ -26,6 +26,9 @@ leaves it to "the policy of the authorization server", and WS-Trust describes
 only what a requester *asks for*. Active Directory's answer for Kerberos is a
 handful of account attributes.
 
+A delegation to an AI agent is a record of its own, decided in the same
+exchanges: see [Agent delegation](agent-delegation.md).
+
 iya-sts answers the question **once, for all four protocols**:
 
 * the same settings on the same directory entries;
@@ -68,6 +71,13 @@ kind of act, with `curl` wherever the protocol is HTTP.
 | Kerberos (RFC 4120) | forwarded TGT | recorded as impersonation | a forwardable TGT | a forwarded TGT | nowhere |
 | GNAP (RFC 9635) | trusted client (`gnapSkipInteraction`) with `user.assertions` | impersonation | an `id_token` or `saml2` assertion issued to that client | GNAP access tokens in the client's format | nowhere |
 | GNAP (RFC 9767) | `existing_access_token` | delegation | a GNAP access token issued for the deriving resource server | a derived GNAP access token, no wider than the original | `act`, in all five token formats |
+
+**Under impersonation, the outermost `act` is the subject token's, not the
+impersonating client's.** RFC 8693 section 1.1 says an impersonation token
+says nothing new about who acts, so Iya-STS adds no entry and keeps the history
+the subject token carried. A consumer that follows section 4.1 reads that
+`act` as the subject token's history, not as the party presenting the token
+now. Agents are refused impersonation, so no agent's token has this shape.
 
 Two more grants are recorded on Monitoring → Delegation as delegation,
 because a third party is asserting who the subject is: the

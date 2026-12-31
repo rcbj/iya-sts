@@ -1454,12 +1454,24 @@ agent may do what BOTH allow.
   (`APPROVED_CALL_SCOPE`).
 * **An answer about the approved token itself repeats** until the approval's
   lifetime ends, and is left so (rcbj, 2026-12-29). The service carries out
-  each `transaction_id` once; `docs/v1.3.x/agent-gateways.md` says so.
+  each `transaction_id` once; `docs/v1.3.x/downstream-delegation-actors.md` says so.
 * **A gateway registered as an agent** has a delegation of its own, and an
   approval of the agent's before it is not found for it.
 * **The facts and the policies are the ones every door asks**
   (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
   delegation and session the question is about, and decides nothing.
+* **A CALL DECIDES THE DELEGATION IT IS MADE ON, AND ONLY CHECKS THE ONES ABOVE
+  ARE LIVE** (rcbj, 2026-12-30, #3689). `ask()` and `onlyCovering()` gather
+  with `leafOnly`, as `AgentIssuance.mayUse()` does for Envoy's token
+  standing and introspection. rcbj's reasoning: every hop was decided in full
+  when its token exchange made it, the token is signed, and deciding the
+  whole history again on every call is processing for nothing. So an earlier
+  delegation narrowed, or a class or never list added above, takes effect at
+  the next exchange; one revoked, suspended, expired or held, an agent above
+  suspended or marked, a sponsor or the person disabled refuses the next
+  call. A question with no token behind it (a plain `/access/v1` evaluation)
+  is decided the same way, so it does not see a host class above that was
+  set before the hop was made either: the exchange that made the hop did.
 * **The hosts are the agent's own OAuth clients' and the caller's.** A gateway
   over mutual TLS has no client id and is not where the agent runs. Every one
   of them is asked for a hold on the person the chain begins with.
@@ -1491,7 +1503,7 @@ agent may do what BOTH allow.
 application, and a token it exchanged as the agent's stand-in names the
 gateway's client as its actor, so a PEP may ask about the gateway.
 `onBehalf()` takes a question as an agent's when its subject is a gateway (a
-client, or its application, that an application lists in `oauthAgentGateway`,
+client, or its application, that an application lists in `oauthDownstreamDelegationActor`,
 found by the kept listing's `byAgentGateway` index, `namingAgentGateway()`),
 or when `context.sts_agent` names a delegation, a session, a transaction or a
 client. Any id of a type that is no person's is looked up, whatever its shape
@@ -1519,7 +1531,7 @@ claimed and numbered as an agent's. A plain id of a person's type with no
 `context.sts_agent` is decided as a person, as `forEdge()` tells the edge;
 the edge forwards every question whose `context.sts_agent` names an agent's
 work (`xacml-pep`, `names_agent_work()`). A realm with no agent reads none of
-this. **A gateway just added to `oauthAgentGateway` is seen by another node
+this. **A downstream delegation actor just added to `oauthDownstreamDelegationActor` is seen by another node
 once its listing has caught up**, the same lag the token exchange's
 `registeredForClientId()` has: for that short window, until the node's
 listing catches up, that node decides the gateway as any application, as the
@@ -1555,7 +1567,7 @@ failing closed); the subject is now the `actor` claim's agent.
 
 **The gateway is still checked, in `agent_decision.ts`'s `presentedBy()`**:
 `context.sts_agent.client` must be the agent's own active client, or an
-application the agent's client's application names in `oauthAgentGateway`
+application the agent's client's application names in `oauthDownstreamDelegationActor`
 (`agent_carry_over.ts`'s `presents()`); any other is `STS-AGENT-1054`, and an
 unreadable record is the unreadable refusal. `decisionSubject()` also refuses
 an `actor` claim the current actor is not the client of. **What is NOT

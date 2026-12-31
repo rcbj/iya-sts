@@ -5832,8 +5832,8 @@
     "text": "接受 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "client_id 是否可以是描述用戶端的文件的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。關閉（預設）時，此類 client_id 與任何其他 client_id 的處理方式相同。啟用時，僅接受 oauth2.clientIdMetadataAllowed 指定的 URL，而且授權伺服器中繼資料會包含 client_id_metadata_document_supported。"
+    "en": "6469761a39e9098d",
+    "text": "client_id 是否可以是描述該用戶端之文件的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。關閉（預設）時，這樣的 client_id 與其他 client_id 同樣處理。開啟時，只接受 oauth2.clientIdMetadataAllowed 列出的 URL，除非 oauth2.clientIdMetadataAnyPublisher 已開啟，而且授權伺服器中繼資料會宣告 client_id_metadata_document_supported。"
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "此領域接受哪些文件，以逗號分隔：確切的 client_id URL（https://apps.example.com/client.json），或來源（https://apps.example.com，接受它提供的每個文件）。按書寫內容進行比較。為空（預設）則不接受任何文件。從清單中移除項目會立即拒絕其用戶端。"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "接受任何發布者的 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "c90392f4cee32743",
+    "text": "關閉（預設）時，只接受 oauth2.clientIdMetadataAllowed 列出的文件。開啟時，也接受任何其他公開 https 位址上的文件，這正是無人註冊的 Model Context Protocol 用戶端所需要的。這樣的用戶端只能使用授權碼流程，而且每次都會詢問使用者，並警告沒有人檢查過它，無論 oauth2.consentRequired 如何設定。它的 redirect_uris 來自它自己的文件，因此在使用者就該請求回答這個問題之前，請求遇到的任何錯誤都會顯示在本服務的頁面上，絕不會傳送給該用戶端，在每種模式下皆然。開啟期間，oauth2.clientIdMetadataInternalAddresses 沒有作用。"
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,24 @@
     "text": "從文件註冊的用戶端數量上限"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "此領域保存多少個來自 Client ID Metadata Document 的用戶端。超出時會拒絕新的用戶端，直到清理作業移除 90 天內未擷取文件的用戶端，或由管理員移除。"
+    "en": "f6d391f714c99167",
+    "text": "此 realm 保存多少個來自 Client ID Metadata Document 的用戶端。再多一個會被拒絕，直到清理工作移除文件 90 天未被擷取的用戶端，或由管理員移除。僅因 oauth2.clientIdMetadataAnyPublisher 而被接受的用戶端最多占其四分之三，並在 30 天後移除。"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "每分鐘擷取的未列出用戶端文件數"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "此 realm 每分鐘為僅因 oauth2.clientIdMetadataAnyPublisher 而被接受的用戶端擷取多少份 Client ID Metadata Document，所有主機和所有呼叫者合計，這是在單一主機和單一呼叫者的限制之外的上限。超出的會被拒絕，並告知用戶端稍後重試。管理員列出的文件不計入。"
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "從內部位址擷取 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "是否可以從回送、私人、連結本機或保留位址擷取文件、其 jwks_uri 或其標誌。預設關閉。草案僅允許將其用於開發和測試。啟用時，仍由 security.outboundAllowedHosts 決定。"
+    "en": "72a97b244704db13",
+    "text": "是否可以從迴路、私人、連結本機或保留位址擷取文件、其 jwks_uri 或其標誌。預設關閉。草案只允許在開發和測試中這樣做。開啟時，仍由 security.outboundAllowedHosts 決定。oauth2.clientIdMetadataAnyPublisher 開啟期間它沒有作用。"
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",
@@ -15324,8 +15340,8 @@
     "text": "人員最多可允許的連續代理程式數"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "人員在使用者入口網站中可以授予的委派的深度：可有多少個代理程式依次依據它行事，包括第一個代理程式。代理程式呼叫時所經過的閘道是應用程式，而不是代理程式，不計入其中。代理程式若要請求另一個代理程式，則需要 2。存取控制原則會拒絕更深的委派，但管理員仍可授予。變更不影響在此之前授予的委派。"
+    "en": "df062ed009799c10",
+    "text": "人員在使用者入口網站中可以授予的委派的深度：可有多少個代理程式依次依據它行事，包括第一個代理程式。註冊為應用程式而非代理程式的下游委派參與者不計入其中。代理程式若要請求另一個代理程式，則需要 2。存取控制原則會拒絕更深的委派，但管理員仍可授予。變更不影響在此之前授予的委派。"
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15351,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "依據已核准交易簽發的存取權杖的最長有效期。不會隨之簽發重新整理權杖。"
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "核准也適用於閘道的代理"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "核准也適用於下游委派參與者"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "開啟（預設）：某人對代理的一筆交易的核准，也適用於直接在其下方註冊為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，且核准者是委派鏈起始的那個人。核准仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的核准。"
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "開啟（預設）：某人對代理的一筆交易的核准，也適用於直接在其下方註冊為代理的下游委派參與者（另一個代理，或註冊為代理的產品），前提是該代理的應用程式在 oauthDownstreamDelegationActor 中列出該參與者、呼叫針對同一交易和對象，且核准者是委派鏈起始的那個人。核准仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，下游委派參與者需要自己的核准。"
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

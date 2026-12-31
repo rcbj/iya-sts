@@ -81,11 +81,15 @@ function anchors() {
  *
  * @param root - the service's base URL
  * @param realm - the realm to make
+ * @param [how] - `application: true`: the gateway is an application that
+ *   each agent's own names in `oauthDownstreamDelegationActor`, and no agent.
+ *   It has no host and nobody delegates to it
  * @returns the lab: its agents, tools and the ways to use them
  */
-async function lab(root, realm) {
+async function lab(root, realm, how) {
   log.debug('Entering lab(). ' + realm);
   const base = root + '/realm/' + realm;
+  const applied = !!how && how.application === true;
   const stamp = kit.stamp();
   const secrets = {};
   const username = 'agl-p-' + stamp;
@@ -334,7 +338,7 @@ async function lab(root, realm) {
   await kit.admin(base, '/xacml/set-root', { name: 'agl-open' });
 
   const agents = {};
-  for (const name of played.concat('gateway', others)) {
+  for (const name of played.concat(applied ? [] : 'gateway', others)) {
     const client = clientOf(name);
     const peers = played.indexOf(name) >= 0 ? played : others;
     if (client !== door) {
@@ -347,6 +351,10 @@ async function lab(root, realm) {
           }),
         appDelegationSemantics: ['delegation', 'impersonation'],
         appAllowedToDelegateTo: receivers.concat(door) });
+      if (applied) {
+        await kit.admin(base, '/applications/add', { application: client,
+          attribute: 'oauthDownstreamDelegationActor', value: door });
+      }
     }
     agents[name] = await kit.agent(base, username, client,
                                    name + ' ' + stamp);
@@ -374,26 +382,33 @@ async function lab(root, realm) {
     return made.id;
   }
 
-  const inside = agents.gateway.urn;
+  // To the gateway, below an agent's own, where the gateway is an agent.
+  const inside = applied ? [] : [agents.gateway.urn];
+  const onward = function (from, terms) {
+    log.debug('Entering onward(). ' + from);
+    log.debug('Leaving onward().');
+    return applied ? agents[from].delegation
+      : delegate(from, 'gateway', terms);
+  };
   agents.worker.delegation = await delegate('', 'worker', { depth: 3,
-    delegates: [inside, agents.helper.urn] });
-  agents.worker.onward = await delegate('worker', 'gateway');
+    delegates: inside.concat(agents.helper.urn) });
+  agents.worker.onward = await onward('worker');
   agents.helper.delegation = await delegate('worker', 'helper', { depth: 2,
-    delegates: [inside] });
-  await delegate('helper', 'gateway');
+    delegates: inside });
+  await onward('helper');
   agents.careful.delegation = await delegate('', 'careful', { depth: 2,
-    delegates: [inside] });
-  await delegate('careful', 'gateway', { approval: 'ciba' });
+    delegates: inside });
+  await onward('careful', { approval: 'ciba' });
   agents.own.delegation = await delegate('', 'own', { depth: 2,
-    delegates: [inside, agents.beside.urn] });
-  agents.own.onward = await delegate('own', 'gateway');
+    delegates: inside.concat(agents.beside.urn) });
+  agents.own.onward = await onward('own');
   agents.beside.delegation = await delegate('own', 'beside');
   agents.apart.delegation = await delegate('', 'apart');
   await delegate('', 'signer', { approval: 'ciba' });
 
   log.debug('Leaving lab().');
   return { base: base, realm: realm, username: username, password: password,
-    dn: dn, gateway: gateway, enter: enter, through: through,
+    dn: dn, pep: pep, door: door, gateway: gateway, enter: enter, through: through,
     addressOf: addressOf,
     agents: agents, setup: setup, signIn: signIn,
     own: own, held: held, transactionToken: transactionToken, tools: tools,
@@ -413,4 +428,5 @@ async function lab(root, realm) {
     } };
 }
 
-module.exports = { lab: lab, declines: declines, OUTSIDE: OUTSIDE };
+module.exports = { lab: lab, declines: declines, OUTSIDE: OUTSIDE,
+  ENTER: ENTER };

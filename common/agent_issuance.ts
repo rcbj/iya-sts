@@ -658,7 +658,10 @@ class AgentIssuance {
 
   /**
    * What is left of a token somebody presents. A permitted use is not
-   * recorded: it is asked at every request.
+   * recorded: it is asked at every request. It decides the delegation the
+   * token was issued on, and asks of each delegation above it only whether
+   * it is live (`leafOnly`; rcbj, 2026-12-30, #3689): those were decided
+   * when their hops were made, and the next exchange decides them again.
    *
    * @param token - `agentId`, `relationshipId` or none for an agent that
    *   acts for itself, `sessionId` and `grant`
@@ -669,7 +672,8 @@ class AgentIssuance {
     const { log } = this.deps;
     log.debug("Entering AgentIssuance.mayUse().");
     const out = this.deps.verdicts.ask({ action: ACTION.USE,
-      about: this.deps.question.gather(token), questions: questions });
+      about: this.deps.question.gather(Object.assign({}, token,
+        { leafOnly: true })), questions: questions });
     log.debug("Leaving AgentIssuance.mayUse(). " + out.ok);
     return out;
   }

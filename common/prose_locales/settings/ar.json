@@ -5832,8 +5832,8 @@
     "text": "قبول مستندات Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "هل يجوز أن يكون client_id عنوان URL من نوع https لمستند يصف العميل (OAuth Client ID Metadata Document، draft-ietf-oauth-client-id-metadata-document-03). عند الإيقاف، وهو الوضع الافتراضي، يُعامل client_id كهذا مثل أي client_id آخر. عند التفعيل لا تُقبل إلا العناوين التي يذكرها oauth2.clientIdMetadataAllowed، وتتضمن بيانات خادم التفويض الوصفية client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "هل يجوز أن يكون client_id عنوان https لمستند يصف العميل (OAuth Client ID Metadata Document، draft-ietf-oauth-client-id-metadata-document-03). عند الإيقاف، وهو الافتراضي، يُعامل client_id كهذا مثل أي client_id آخر. وعند التشغيل لا تُقبل إلا العناوين التي يذكرها oauth2.clientIdMetadataAllowed، ما لم يكن oauth2.clientIdMetadataAnyPublisher قيد التشغيل، وتذكر بيانات خادم التفويض الوصفية client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "المستندات التي يقبلها هذا النطاق، مفصولة بفواصل: عنوان client_id محدد (https://apps.example.com/client.json) أو أصل (https://apps.example.com) يقبل كل مستند يقدمه. تجري المقارنة كما هو مكتوب. القيمة الفارغة، وهي الافتراضية، لا تقبل أي مستند. إزالة إدخال من القائمة ترفض عملاءه فورًا."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "قبول Client ID Metadata Document من أي ناشر"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "c90392f4cee32743",
+    "text": "عند الإيقاف، وهو الافتراضي، لا يُقبل إلا مستند يذكره oauth2.clientIdMetadataAllowed. وعند التشغيل يُقبل أيضًا مستند على أي عنوان https عام آخر، وهو ما يحتاجه عميل Model Context Protocol لم يسجله أحد. لا يجوز لهذا العميل استخدام سوى تدفق رمز التفويض، ويُسأل الشخص في كل مرة، مع تحذير بأن أحدًا لم يتحقق منه، مهما كانت قيمة oauth2.consentRequired. عناوين redirect_uris الخاصة به مأخوذة من مستنده هو، لذلك ما لم يُجب الشخص عن ذلك السؤال لهذا الطلب، يُعرض أي خطأ يصادفه الطلب على صفحة هذه الخدمة ولا يُرسل إلى العميل أبدًا، في كل الأوضاع. ما دام هذا قيد التشغيل، لا تأثير لـ oauth2.clientIdMetadataInternalAddresses."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,24 @@
     "text": "أقصى عدد من العملاء المسجلين من المستندات"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "عدد العملاء القادمين من مستندات Client ID Metadata Document الذين يحتفظ بهم هذا النطاق. يُرفض أي عميل إضافي حتى تزيل مهمة التنظيف من لم يُجلب مستنده منذ 90 يومًا، أو يفعل ذلك مسؤول."
+    "en": "f6d391f714c99167",
+    "text": "عدد العملاء من Client ID Metadata Documents الذين يحتفظ بهم هذا الـ realm. يُرفض عميل إضافي حتى تزيل مهمة التنظيف من لم يُجلب مستندهم منذ 90 يومًا، أو يزيلهم مسؤول. يمكن للعملاء المقبولين فقط بسبب oauth2.clientIdMetadataAnyPublisher أن يشغلوا ثلاثة أرباعه، ويُزالون بعد 30 يومًا."
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|label": {
+    "en": "e864d1b8991fe9a0",
+    "text": "مستندات العملاء غير المدرجين التي تُجلب في الدقيقة"
+  },
+  "oauth2.clientIdMetadataUnlistedPerMinute|description": {
+    "en": "3b8022e931c05829",
+    "text": "عدد Client ID Metadata Documents للعملاء المقبولين فقط بسبب oauth2.clientIdMetadataAnyPublisher التي يجلبها هذا الـ realm في الدقيقة، مع احتساب كل المضيفين وكل المستدعين معًا، إلى جانب الحدّين على مضيف واحد وعلى مستدعٍ واحد. يُرفض مستند إضافي، ويُطلب من العميل المحاولة مرة أخرى. لا تُحتسب المستندات التي أدرجها مسؤول."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "جلب مستندات Client ID Metadata Document من عناوين داخلية"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "هل يجوز جلب المستند أو jwks_uri الخاص به أو شعاره من عنوان استرجاع أو خاص أو محلي للارتباط أو محجوز. متوقف افتراضيًا. لا تسمح المسودة بذلك إلا للتطوير والاختبار. عند التفعيل يبقى القرار لـ security.outboundAllowedHosts."
+    "en": "72a97b244704db13",
+    "text": "هل يجوز جلب مستند أو jwks_uri الخاص به أو شعاره من عنوان استرجاع أو خاص أو محلي الارتباط أو محجوز. الافتراضي هو الإيقاف. لا تسمح المسودة بذلك إلا للتطوير والاختبار. عند التشغيل يظل القرار لـ security.outboundAllowedHosts. لا تأثير له ما دام oauth2.clientIdMetadataAnyPublisher قيد التشغيل."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",
@@ -15324,8 +15340,8 @@
     "text": "أقصى عدد من الوكلاء المتتاليين يجوز لشخص السماح به"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "عمق التفويض الذي يجوز لشخص منحه في بوابة المستخدم: كم وكيلًا يجوز أن يتصرفوا واحدًا بعد آخر بناءً عليه، بمن فيهم الأول. وبوابة العبور التي يتصل الوكيل من خلالها تطبيقٌ وليست وكيلًا، فلا تُحسب. ويحتاج الوكيل الذي يطلب من وكيل آخر إلى القيمة 2. وترفض سياسة التحكم في الوصول تفويضًا أعمق، ويظل بإمكان المسؤول منحه. ولا يؤثر التغيير في تفويض مُنح قبله."
+    "en": "df062ed009799c10",
+    "text": "عمق التفويض الذي يجوز لشخص منحه في بوابة المستخدم: كم وكيلًا يجوز أن يتصرفوا واحدًا بعد آخر بناءً عليه، بمن فيهم الأول. ولا تُحسب الجهة الفاعلة اللاحقة في التفويض المسجلة كتطبيق لا كوكيل. ويحتاج الوكيل الذي يطلب من وكيل آخر إلى القيمة 2. وترفض سياسة التحكم في الوصول تفويضًا أعمق، ويظل بإمكان المسؤول منحه. ولا يؤثر التغيير في تفويض مُنح قبله."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15351,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "أقصى مدة يعيشها رمز وصول أُصدر لمعاملة ووفق عليها. ولا يُصدَر معه رمز تحديث."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "تسري الموافقة أيضًا على وكيل البوابة"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "تسري الموافقة أيضًا على الجهة الفاعلة اللاحقة في التفويض"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "مفعّل، وهو الافتراضي: تسري موافقة شخص على معاملة لوكيل أيضًا على بوابة مسجلة كوكيل تحته مباشرة، عندما يسمّي تطبيق الوكيل تلك البوابة في oauthAgentGateway، ويكون الاستدعاء للمعاملة نفسها والجمهور نفسه، ويكون الشخص الذي وافق هو من يبدأ به التفويض. وتظل الموافقة تُستهلك مرة واحدة، من قِبل أيٍّ من الاثنين يستخدمها، ولا يزال أي تعليق أو إيقاف في أي موضع من السلسلة يرفض. معطّل: يحتاج وكيل البوابة إلى موافقة خاصة به."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "مفعّل، وهو الافتراضي: تسري موافقة شخص على معاملة لوكيل أيضًا على جهة فاعلة لاحقة في التفويض مسجلة كوكيل تحته مباشرة (وكيل آخر، أو منتج مسجل كوكيل)، عندما يسمّي تطبيق الوكيل تلك الجهة في oauthDownstreamDelegationActor، ويكون الاستدعاء للمعاملة نفسها والجمهور نفسه، ويكون الشخص الذي وافق هو من يبدأ به التفويض. وتظل الموافقة تُستهلك مرة واحدة، من قِبل أيٍّ من الاثنين يستخدمها، ولا يزال أي تعليق أو إيقاف في أي موضع من السلسلة يرفض. معطّل: تحتاج الجهة الفاعلة اللاحقة في التفويض إلى موافقة خاصة بها."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

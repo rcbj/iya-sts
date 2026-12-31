@@ -10823,7 +10823,8 @@ const CODES = [
   { code: 'STS-OAUTH-0141',
     summary: 'A refresh token was presented by a client other than the one ' +
       'it was issued to (RFC 6749 section 6; every mode since #187).',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0142',
     summary: 'A refresh request asked for scope the original grant did ' +
       'not carry (RFC 6749 section 6; every mode since #187).',
@@ -11132,17 +11133,21 @@ const CODES = [
   { code: 'STS-OAUTH-0213',
     summary: 'A refresh token did not verify (bad signature, expired, or not ' +
       'issued here).',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0214',
     summary: 'A refresh token has been revoked.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0215',
     summary: 'A DPoP-bound refresh token was presented without a DPoP proof.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0216',
     summary: 'A DPoP-bound refresh token was presented with a proof from a ' +
       'different key.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request where the ' +
+      'refresh token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0217',
     summary: 'A refresh request asked for an RFC 8707 resource the original ' +
       'grant does not carry.',
@@ -12274,7 +12279,8 @@ const CODES = [
     summary: 'A refresh token granted without offline_access was presented ' +
       'after the sign-on session it came from ended (OIDC Core ' +
       'section 11).',
-    spec: 'HTTP 400 {error: invalid_grant}' },
+    spec: 'HTTP 400 {error: invalid_grant}; invalid_request where ' +
+      'the token is a token exchange\'s subject_token (#3682)' },
   { code: 'STS-OAUTH-0569',
     summary: 'A redirect_uri matched none of the redirect URIs the client ' +
       'registered (OIDC Core section 3.1.2.1), outside RFC 9700 mode.',
@@ -14244,7 +14250,8 @@ const CODES = [
       'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
       'token register does not say whom the token is about and its sign-on ' +
       'session has ended.',
-    spec: 'invalid_grant (HTTP 400)' },
+    spec: 'invalid_grant (HTTP 400); invalid_request in a token ' +
+      'exchange (#3682)' },
   { code: 'STS-OAUTH-1132',
     summary: 'A request that authenticates or is granted with an assertion ' +
       '(a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 ' +
@@ -14253,12 +14260,52 @@ const CODES = [
       'is not http or https), so nothing built ' +
       'from it can name this service as the assertion\'s audience.',
     spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-OAUTH-1133',
+    summary: 'Nothing was issued, UserInfo was not answered, or a Shared ' +
+      'Signals event that only announces access was not sent, because the ' +
+      'client\'s stored oauthSubjectType is not one of public, pairwise ' +
+      'and ephemeral, so the sub it should be told cannot be said. What ' +
+      'the client holds is not revoked, and a client_credentials token ' +
+      'about the client itself is issued unless the client is an ' +
+      'agent\'s. Events not sent are recorded once per stream and value ' +
+      'held in each process. STS-REG-0396 names the ' +
+      'application and the value. Correct or clear ' +
+      'the attribute on the application\'s page, over /admin-api or over ' +
+      'LDAP; pairwise and ephemeral change the sub the client is told.',
+    spec: 'unauthorized_client (HTTP 400, or the authorization response); ' +
+      'invalid_token (HTTP 401) at UserInfo and the groups endpoint; GNAP ' +
+      'request_denied (HTTP 403) or invalid_rotation; OpenID4VCI ' +
+      'credential_request_denied (HTTP 400); none for an event' },
   { code: 'STS-OAUTH-1135',
     summary: 'An authorization code, a device code, a CIBA request or ' +
       'a credential offer was granted on a sign-on session that ended when ' +
       'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
       'it was not redeemed.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint' },
+  { code: 'STS-OAUTH-1136',
+    summary: 'A client that this realm accepts only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside ' +
+      'the authorization code flow: device authorization, backchannel ' +
+      'authentication, introspection or the identity assertion issuer ' +
+      '(#3716). To let it, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: '401 invalid_client' },
+  { code: 'STS-OAUTH-1137',
+    summary: 'A Client ID Metadata Document of a client no administrator ' +
+      'listed was not fetched because this realm had fetched ' +
+      'oauth2.clientIdMetadataUnlistedPerMinute such documents in the last ' +
+      'minute, whatever their hosts and whoever asked (#3716). The client ' +
+      'is told to try again.',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1138',
+    summary: 'An RP-Initiated Logout request named a ' +
+      'post_logout_redirect_uri for a client accepted only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on, and the browser was not ' +
+      'sent there: such a client\'s addresses come from its own document. ' +
+      'The sign-out ends on this service\'s page (#3716). To have its ' +
+      'addresses followed, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: 'RP-Initiated Logout 1.0 section 3' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -19735,6 +19782,13 @@ const CODES = [
       'another username.',
     spec: 'LDAP entryAlreadyExists (68); a console or API refusal, or SCIM ' +
       '409 uniqueness, elsewhere' },
+  { code: 'STS-LDAP-0313',
+    summary: 'An LDAP add, modify or rename was refused because it gives an ' +
+      'attribute a name this directory does not take: "constructor" or ' +
+      '"__proto__", in any case and with or without an option, which name a ' +
+      'member of every object. Nothing was stored. Use another name; one an ' +
+      'entry already holds can be deleted.',
+    spec: 'RFC 4511 resultCode undefinedAttributeType (17)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -27211,7 +27265,7 @@ const CODES = [
     summary: 'A refresh token or a GNAP rotation of an agent\'s token was ' +
       'refused: its delegation requires an approval, names another agent, ' +
       'or could not be read, its client is now another agent\'s, or its ' +
-      'execution session was ended (#3028).',
+      'agent session was ended (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0353',
     summary: 'An assertion grant by an agent was refused because the ' +
@@ -27257,13 +27311,13 @@ const CODES = [
     summary: 'An agent\'s token exchange presented a JWT-SVID that did ' +
       'not verify: its signature, its expiry, its audience or ' +
       'its trust domain (#3028).',
-    spec: '' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0375',
     summary: 'An agent\'s token exchange presented the JWT-SVID of a ' +
       'workload that is not an active credential of that agent: ' +
       'bound to another agent or to none, or suspended, revoked ' +
       'or not activated (#3028).',
-    spec: '' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0390',
     summary: 'An agent session was refused because the delegation it names ' +
       'is not live (#3028).',
@@ -27281,19 +27335,19 @@ const CODES = [
       'or restricted, or an agent above it is not (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0394',
-    summary: 'An issuance was refused because the execution session it ' +
+    summary: 'An issuance was refused because the agent session it ' +
       'named belongs to another agent, delegation or audience ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
-      'its delegation, its agent or its execution session has ended, or ' +
+      'its delegation, its agent or its agent session has ended, or ' +
       'the delegator has lost every scope, or an API, it is for; or a ' +
       'token that names no agent was presented, and its client has become ' +
       'an agent\'s since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
-    summary: 'A request named an execution session that is not a string, or ' +
+    summary: 'A request named an agent session that is not a string, or ' +
       'named one where no agent is a party to what it asks for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0397',
@@ -27556,7 +27610,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0502',
     summary: 'An approval of an agent\'s transaction was refused because ' +
-      'its delegation, its agent or its execution session has ' +
+      'its delegation, its agent or its agent session has ' +
       'ended (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0503',
@@ -27615,17 +27669,17 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0515',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
-      'execution session, which they may not end. The denial stands ' +
+      'agent session, which they may not end. The denial stands ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0516',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
-      'execution session, which could not be found or ended. The denial ' +
+      'agent session, which could not be found or ended. The denial ' +
       'stands (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0517',
     summary: 'An answer to an agent\'s transaction was refused because it ' +
-      'asked to end the execution session without denying (#3028).',
+      'asked to end the agent session without denying (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0518',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
@@ -27852,7 +27906,9 @@ const CODES = [
     summary: 'An agent platform\'s assertion was refused because the ' +
       'client that presented it did not authenticate, or it was issued to ' +
       'another client (#3028).',
-    spec: '' },
+    spec: 'HTTP 401 invalid_client where the client did not authenticate, ' +
+      'HTTP 400 invalid_grant where it is another client; a workload ' +
+      'grant\'s unauthenticated client is invalid_grant (#3682)' },
   { code: 'STS-AGENT-0622',
     summary: 'An identity assertion authorization grant was refused ' +
       'because no one person is linked to its subject (#3028).',
@@ -28591,7 +28647,7 @@ const CODES = [
     summary: 'An identity assertion was not issued because audience did ' +
       'not name exactly one authorization server. Nothing was issued ' +
       '(#3028).',
-    spec: 'HTTP 400 invalid_target' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0902',
     summary: 'An identity assertion was not issued because the subject ' +
       'token was not an ID Token or a refresh token this authorization ' +
@@ -28622,12 +28678,13 @@ const CODES = [
       'that names no registered application is not refused for this. ' +
       'Nothing was issued, and a redemption that is refused here does ' +
       'not spend the assertion (#3028).',
-    spec: 'HTTP 400 invalid_target' },
+    spec: 'HTTP 400 invalid_target; invalid_grant where an identity ' +
+      'assertion\'s own resource claim names it (#3682)' },
   { code: 'STS-AGENT-0906',
     summary: 'No identity assertion was issued: the audience held a comma ' +
       'or white space, so it is a list and not one authorization server\'s ' +
       'issuer identifier. Nothing was signed.',
-    spec: 'HTTP 400 invalid_target' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0907',
     summary: 'No identity assertion was issued: the audience is an ' +
       'authorization server of this service, of this realm or another, ' +
@@ -28727,16 +28784,16 @@ const CODES = [
       'identifier of the person that it may tell that ' +
       'authorization server. The client is pairwise or ephemeral ' +
       'and identity_assertion_targets names no relyingParty for ' +
-      'the server, or the SAML name is transient. Nothing was ' +
-      'signed.',
+      'the server, the oauthSubjectType of that relyingParty is not ' +
+      'a subject type (STS-REG-0396 names it), or the SAML name is ' +
+      'transient. Nothing was signed.',
     spec: 'HTTP 400 invalid_target' },
   { code: 'STS-AGENT-0944',
     summary: 'No identity assertion was issued: the SAML 2.0 assertion ' +
       'presented is not one this realm issued to the application ' +
       'of the client that asks, is outside its validity, or its ' +
       'sign-on session has ended. Nothing was signed.',
-    spec: 'HTTP 400 invalid_request; invalid_grant where the session ' +
-      'ended while the request was judged' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0945',
     summary: 'A JWT DPoP grant was refused: the request carries no DPoP ' +
       'proof. The assertion was not spent.',
@@ -28808,7 +28865,7 @@ const CODES = [
     summary: 'Continuing work would have passed a limit: the actors in a ' +
       'chain, its steps, the branches from one step, or the ' +
       'requests in a minute. Nothing was signed.',
-    spec: 'HTTP 400 invalid_grant' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-0959',
     summary: 'A client asked to continue work to an authorization server ' +
       'or a resource that the record, or the chain as it was begun, ' +
@@ -28956,9 +29013,10 @@ const CODES = [
     summary: 'An agent\'s token, or a token for one, was refused because a ' +
       'restriction hold is in force for the person at the host of an ' +
       'agent above it on its delegation chain, as the realm recorded the ' +
-      'chain (#3028). A gateway that is an agent below the calling ' +
-      'agent\'s delegation is stopped with that agent, whatever token it ' +
-      'already holds, and is good again once the hold is lifted.',
+      'chain (#3028). A downstream delegation actor that is an agent ' +
+      'below the calling agent\'s delegation is stopped with that agent, ' +
+      'whatever token it already holds, and is good again once the hold ' +
+      'is lifted.',
     spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
       'invalid_grant' },
   { code: 'STS-AGENT-0987',
@@ -29084,16 +29142,18 @@ const CODES = [
   { code: 'STS-AGENT-1013',
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
-    spec: 'HTTP 400 invalid_grant' },
+    spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-1020',
     summary: 'A person\'s approval of an agent\'s transaction did not ' +
-      'carry over to the gateway registered as an agent directly below it, ' +
+      'carry over to the downstream delegation actor registered as an ' +
+      'agent directly below it, ' +
       'because the person who answered is not the one the delegation ' +
       'begins with (#3585).',
     spec: 'RFC 8693 section 2.2.2 invalid_grant; an AuthZEN decision of ' +
       'false (AuthZEN Authorization API 1.0 section 6.2)' },
   { code: 'STS-AGENT-1021',
-    summary: 'A gateway registered as an agent named the transaction ' +
+    summary: 'A downstream delegation actor registered as an agent named ' +
+      'the transaction ' +
       'approved for the agent above it, under its id, with another member ' +
       'or for an audience the approval was not given for, so the approval ' +
       'did not carry over (#3585).',
@@ -29101,7 +29161,8 @@ const CODES = [
       'false (AuthZEN Authorization API 1.0 section 6.2)' },
   { code: 'STS-AGENT-1022',
     summary: 'Whether a person\'s approval for an agent carries over to ' +
-      'its gateway registered as an agent could not be read: a register ' +
+      'its downstream delegation actor registered as an agent could not ' +
+      'be read: a register ' +
       'or the directory could not be asked, so nothing was carried and ' +
       'nothing was decided (#3585).',
     spec: 'RFC 8693 section 2.2.2 temporarily_unavailable; an AuthZEN ' +
@@ -29110,15 +29171,17 @@ const CODES = [
     summary: 'A token exchange\'s subject token carried a transaction a ' +
       'person approved, for the audience asked for, and it was not carried ' +
       'to the agent exchanging it: that agent is neither the one it was ' +
-      'approved for nor its gateway registered as an agent directly below, ' +
-      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'approved for nor its downstream delegation actor registered as an ' +
+      'agent directly below, or agents.approvalCarriesToDownstreamActor is ' +
+      'off. It was decided ' +
       'without it, and recorded on the audit row only (#3585).',
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
   { code: 'STS-AGENT-1024',
     summary: 'A token exchange by an application an agent\'s application ' +
-      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'names in oauthDownstreamDelegationActor was refused: there was no ' +
+      'delegation to ' +
       'stand in on. The delegation the subject token was issued on, or one ' +
       'above it, is not live; the agent is not its delegate; the token is ' +
       'about somebody the delegation\'s chain does not begin with, by its ' +
@@ -29235,11 +29298,18 @@ const CODES = [
       'away, or name another application on it), which a second ' +
       'administrator approves, then make the change (#3586).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-AGENT-1053',
+    summary: 'An identity assertion was not redeemed because its resource ' +
+      'claim names a resource no registered application maps, so this ' +
+      'Resource Authorization Server does not govern it (ID-JAG section ' +
+      '4.4.1). The assertion was not spent (#3682).',
+    spec: 'HTTP 400 invalid_grant' },
   { code: 'STS-AGENT-1054',
     summary: 'A question about an agent was refused because the token it ' +
       'was asked for came through a client that is neither one of the ' +
-      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
-      'names in oauthAgentGateway (#3683).',
+      'agent\'s own OAuth clients nor a downstream delegation actor the ' +
+      'agent\'s application ' +
+      'names in oauthDownstreamDelegationActor (#3683).',
     spec: 'AuthZEN decision false; ext_authz denied' },
   { code: 'STS-AGENT-1060',
     summary: 'An agent was to name an agent host this realm does not hold: ' +
@@ -29257,7 +29327,8 @@ const CODES = [
   { code: 'STS-AGENT-1075',
     summary: 'An AuthZEN question about an agent\'s work was refused ' +
       'because the delegation it is on could not be identified: its ' +
-      'subject is a gateway in front of an agent, or it names an agent\'s ' +
+      'subject is a downstream delegation actor acting for an agent, or ' +
+      'it names an agent\'s ' +
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
@@ -33928,7 +33999,8 @@ const CODES = [
   { code: 'STS-AUTHZEN-0201',
     summary: 'A question about a call that a person had approved was ' +
       'answered no, because the approval was already answered with a yes ' +
-      'once. The service received a token that a gateway exchanged for the ' +
+      'once. The service received a token that a downstream delegation ' +
+      'actor exchanged for the ' +
       'approved one.',
     spec: 'HTTP 200, decision false' },
   { code: 'STS-AUTHZEN-0202',
@@ -38783,6 +38855,23 @@ const CODES = [
       'Write TRUE or FALSE, replacing the value held, or clear the ' +
       'attribute (#3619).',
     spec: 'LDAP constraintViolation (19); HTTP 400 (the management API)' },
+  { code: 'STS-REG-0395',
+    summary: 'An LDAP add or modify of an application\'s oauthSubjectType, ' +
+      'oauthStepUpAcrValues or oauthStepUpMaxAge was refused: the value is ' +
+      'not one the console takes, or it would have been a second one. The ' +
+      'refusal says what the attribute takes. Replace the value held, or ' +
+      'clear the attribute.',
+    spec: 'LDAP constraintViolation (19)' },
+  { code: 'STS-REG-0396',
+    summary: 'An application holds an oauthSubjectType that is not public, ' +
+      'pairwise or ephemeral, or several that mean different types; the line ' +
+      'names them. Nothing about a person is issued to that client until ' +
+      'the attribute is corrected or cleared (STS-OAUTH-1133 is each ' +
+      'refusal). Said once per application and value in each process, and ' +
+      'again where a corrected value comes back. ' +
+      'Correcting the value to pairwise or ephemeral changes the sub the ' +
+      'client is told.',
+    spec: 'none — a log line' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

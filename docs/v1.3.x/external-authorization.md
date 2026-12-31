@@ -203,9 +203,10 @@ gateway's. Two things follow:
 - The MCP server must still verify the token, and must accept no other
   audience.
 
-**A gateway can do both: ask here, and exchange the token itself.** Use that
-when a tool should get a token that names the gateway in its chain, or when
-the agent must not hold a token that a tool accepts.
+**A gateway can do both: ask here, and exchange the token itself**, as the
+agent's [downstream delegation actor](downstream-delegation-actors.md). Use
+that when a tool should get a token that names the gateway in its chain, or
+when the agent must not hold a token that a tool accepts.
 
 ### With token exchange
 
@@ -214,16 +215,18 @@ about the request, and after a yes it exchanges the token (RFC 8693) for one
 whose only audience is the MCP server. Tested with agentgateway 1.8.1.
 
 The token is addressed to the gateway here, so the gateway's application is
-what the realm is asked about. The gateway is an application, not an agent:
-its exchange is decided on the agent's delegation.
+what the realm is asked about. The gateway is the downstream delegation actor,
+registered here as an application, not an agent: its exchange is decided on
+the agent's delegation.
 
 **The question is about the token's current actor**, the outermost `act`
 (RFC 8693 section 4.1). Where that actor is the token's own client and the
 token has a top-level `actor` claim, the question is about the agent `actor`
-names, and the client must be that agent's own or the gateway its
-application names in `oauthAgentGateway`. Otherwise the request is denied.
+names, and the client must be that agent's own or a downstream delegation
+actor its application names in `oauthDownstreamDelegationActor`. Otherwise the
+request is denied.
 A nested `act` is never the subject. See
-[Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about). Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
+[Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about). Beside [what every downstream delegation actor needs](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm):
 
 - **Put the rules on the application whose `oauthAudience` is the gateway's
   audience**, not on the MCP server's. Name that application in the
@@ -314,7 +317,7 @@ mcp:
 
 **The list shows a tool that the agent may not call**, and the call is
 refused. agentgateway can shorten the list when it asks by
-[AuthZEN](agent-gateways.md#agentgateway) instead.
+[AuthZEN](downstream-delegation-actors.md#agentgateway) instead.
 
 [A call that needs an approval](#a-call-that-needs-an-approval) is tested
 where the agent's own token goes to the MCP server. It is not tested together
@@ -569,7 +572,7 @@ client certificate.
 
 ## Related
 
-[AuthZEN](authzen.md) · [Agent gateways](agent-gateways.md) ·
+[AuthZEN](authzen.md) · [Downstream delegation actors](downstream-delegation-actors.md) ·
 [Agent delegation](agent-delegation.md) ·
 [Agent approvals](agent-approvals.md) · [Policies](policies.md) ·
 [Listeners](listeners.md)
