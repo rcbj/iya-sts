@@ -1598,6 +1598,9 @@ class AgentPlatformGrant {
         String(settled.sentence));
     }
     delete out.asks;
+    // The token minted on it is noted on the row (#3730). Taken off the
+    // grant by the token endpoint before the mint, so no claim carries it.
+    out.spentApprovalId = String(settled.approvalId || '');
     log.debug("Leaving AgentPlatformGrant.approved().");
     return out;
   }

@@ -131,6 +131,11 @@ class IyaAuthzen(CustomGuardrail):
                                 detail="litellm_authzen: not an agent")
         agent = {"session": str(claims["sessionId"]),
                  "delegation": str(claims["relationshipId"])}
+        # The token's own id (#3730): where a person's approval was spent on
+        # this very token, the realm answers on that approval for as long as
+        # the token lives, and spends nothing.
+        if isinstance(claims.get("jti"), str) and claims["jti"]:
+            agent["jti"] = claims["jti"]
         details = claims.get("authorization_details")
         if isinstance(details, list) and len(details) == 1:
             aud = claims.get("aud")

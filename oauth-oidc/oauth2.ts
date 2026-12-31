@@ -12233,7 +12233,9 @@ class OAuth2Server {
     // The token names the operation that was approved, and no other of the
     // delegation's.
     return Object.assign({}, finished, { approved: true, renewable: false,
-      operations: named.transaction.actions.slice() });
+      operations: named.transaction.actions.slice(),
+      // The token minted on it is noted on the row (#3730).
+      spentApprovalId: String(settled.approvalId || '') });
   }
 
   /**
@@ -23716,9 +23718,18 @@ class OAuth2Server {
           return self.oauthError(res, redeemed.status, redeemed.error,
                                  redeemed.sentence, redeemed.help);
         }
+        // THE ONE TOKEN AN APPROVAL WAS SPENT ON IS NOTED ON IT (#3730), as
+        // for a token exchange: the id is no option of the mint's.
+        const spentApprovalId = String(redeemed.grant.spentApprovalId || '');
+        const mintedGrant = Object.assign({}, redeemed.grant);
+        delete mintedGrant.spentApprovalId;
         const forAgent = await issue(Object.assign({
           jkt: dpopJkt, client_id: client.client_id,
-          grant: grant }, redeemed.grant));
+          grant: grant }, mintedGrant));
+        if (spentApprovalId && forAgent && forAgent.access_token) {
+          require('../common/agent_approvals').noteToken(spentApprovalId,
+            self.jtiOf(forAgent.access_token));
+        }
         log.debug("Leaving OAuth2Server.tokenGrant(). A platform's agent.");
         return respond(forAgent);
       }
@@ -26592,6 +26603,17 @@ class OAuth2Server {
         // halves of a grant out of one exchange rather than a credential it has
         // to know not to present.
         exchanged.issued_token_type = ACCESS_TOKEN_TYPE;
+        // THE ONE TOKEN AN APPROVAL WAS SPENT ON IS NOTED ON IT (#3730), so an
+        // enforcement point that names this token's `jti` is answered on the
+        // approval while the token lives. In the operation that spent it: a
+        // rollback takes the note back with the spend. A note that is lost
+        // costs that token its answer, never anybody a second one: the
+        // answer also needs the spend's claim (`spendHeld()`).
+        if (projected.spentApprovalId) {
+          require('../common/agent_approvals').noteToken(
+            String(projected.spentApprovalId),
+            self.jtiOf(exchanged.access_token));
+        }
       }
 
       // -----------------------------------------------------------------------

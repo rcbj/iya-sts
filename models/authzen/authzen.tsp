@@ -153,6 +153,16 @@ model StsAgent {
    */
   @field(#{ maxLength: 1024, nonEmpty: true, cite: "this service's own (#3028)" })
   client?: string;
+
+  /**
+   * The `jti` of the token the enforcement point was shown (#3730). Where
+   * that token is the one an approval was spent on, still lives, and was
+   * issued to an application the caller may ask about, the approved
+   * operation is decided on that approval, as often as it is asked, without
+   * spending anything. Every other value finds nothing.
+   */
+  @field(#{ maxLength: 256, nonEmpty: true, cite: "RFC 7519 section 4.1.7" })
+  jti?: string;
 }
 
 /**

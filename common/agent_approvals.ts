@@ -236,6 +236,10 @@ interface ApprovalRow extends Bound {
   ciba?: string;
   /** What the client said in its `binding_message`. */
   message?: string;
+  /** The `jti` of the one token this approval was spent on (#3730), noted
+   *  once that token is minted. An enforcement point that names it is
+   *  answered on the approval while the token lives (`byToken()`). */
+  tokenJti?: string;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -248,6 +252,9 @@ const APPROVAL_ROWS = {
     const keys = ['id:' + row.id, 'hash:' + row.hash];
     if (row.call) {
       keys.push('call:' + row.call);
+    }
+    if (row.tokenJti) {
+      keys.push('jti:' + row.tokenJti);
     }
     if (row.state === 'pending') {
       keys.push('pending', 'pending:' + row.relationshipId);
@@ -293,7 +300,8 @@ interface ApprovalDeps {
   store: AgentStore<ApprovalRow>;
   claims: { claim(opts: Json): Promise<Json>;
             digestOf(scope: string, value: string): string;
-            release(handle: Json): Promise<Json> };
+            release(handle: Json): Promise<Json>;
+            isClaimed(opts: Json): Promise<boolean> };
   approvers: Pick<typeof AgentApprovers,
                   'of' | 'available' | 'memberOf' | 'members' | 'agents' |
                   'nameOf'>;
@@ -829,6 +837,100 @@ class AgentApprovals {
   }
 
   /**
+   * Notes the `jti` of the one token an approval was spent on (#3730). It is
+   * written on the row of the operation that spent it, so a rollback of that
+   * operation takes the note back with the spend. Only a spent row is noted,
+   * and a row keeps the first token's: one approval, one token.
+   *
+   * @param approvalId - the row's id, as `settle()` answered it
+   * @param jti - the minted token's `jti`
+   * @returns true when the row now names that token
+   */
+  noteToken(approvalId: string, jti: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.noteToken().");
+    const key = approvalId ? store.keys('id:' + approvalId)[0] : '';
+    const row: ApprovalRow | null = key ? store.get(key) : null;
+    if (!row || row.state !== 'spent' || !jti) {
+      log.debug("Leaving AgentApprovals.noteToken(). Not a spent row.");
+      return false;
+    }
+    if (row.tokenJti) {
+      log.debug("Leaving AgentApprovals.noteToken(). Already noted.");
+      return row.tokenJti === jti;
+    }
+    store.change(key, function (copy: ApprovalRow) {
+      copy.tokenJti = jti;
+    });
+    log.debug("Leaving AgentApprovals.noteToken().");
+    return true;
+  }
+
+  /**
+   * The approval the token with this `jti` was spent on (#3730), while it is
+   * good, for the agent, delegation and session asked about: what
+   * `evidence()` answers, and the row's key for `spendHeld()`. Read on this
+   * node: a node that has not heard of it yet answers null, which is a no.
+   *
+   * @param query - `jti`, `agentId`, `relationshipId` and `sessionId`
+   * @returns `{ key, evidence }`, or null
+   */
+  byToken(query: Json): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.byToken().");
+    const q = query || {};
+    const jti = typeof q.jti === 'string' ? q.jti : '';
+    const key = jti ? store.keys('jti:' + jti)[0] : '';
+    const row: ApprovalRow | null = key ? store.get(key) : null;
+    const evidence = row && row.tokenJti === jti ? this.evidence({
+      approvalId: row.id, agentId: q.agentId,
+      relationshipId: q.relationshipId, sessionId: q.sessionId }) : null;
+    log.debug("Leaving AgentApprovals.byToken(). " + !!evidence);
+    return evidence ? { key: key, evidence: evidence } : null;
+  }
+
+  /**
+   * The key of the row that names a token's `jti` (#3730), on this node, or
+   * ''. Nothing about the row is read: `byToken()` decides whether it counts.
+   *
+   * @param jti - a token's `jti`
+   * @returns the key, or ''
+   */
+  tokenKey(jti: unknown): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.tokenKey().");
+    const key = typeof jti === 'string' && jti
+      ? String(store.keys('jti:' + jti)[0] || '') : '';
+    log.debug("Leaving AgentApprovals.tokenKey(). " + !!key);
+    return key;
+  }
+
+  /**
+   * Whether the spend of a row still stands in the claim store (#3730): the
+   * one statement every process against the store agrees on at once. A
+   * spend its operation gave back is no longer held. A store that cannot be
+   * asked answers false.
+   *
+   * @param key - the row's key, as `byToken()` answered it
+   * @returns a promise of true while the spend's claim is held
+   */
+  async spendHeld(key: string): Promise<boolean> {
+    const { log, claims: claimStore } = this.deps;
+    log.debug("Entering AgentApprovals.spendHeld().");
+    let held = false;
+    try {
+      held = !!key && await claimStore.isClaimed({
+        scope: AgentApprovals.SPEND_SCOPE, value: key }) === true;
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.spendHeld(): " +
+        ((e && (e as Error).message) || e));
+      held = false;
+    }
+    log.debug("Leaving AgentApprovals.spendHeld(). " + held);
+    return held;
+  }
+
+  /**
    * The approval a token was issued on, while it is still good: spent, and
    * within the life of what it was spent on. One a standing approval gave is
    * gone with that approval, unless it only ran out of days or runs.
@@ -1266,7 +1368,10 @@ class AgentApprovals {
       log.debug("Caught in AgentApprovals.settleIssuance(): " +
         ((e && (e as Error).message) || e));
     }
-    const out = settled && settled.ok === true ? { ok: true } : {
+    // The approval that was spent, which the token minted on it is noted
+    // on (#3730).
+    const out = settled && settled.ok === true ? { ok: true,
+      approvalId: String(settled.approvalId || '') } : {
       ok: false,
       code: String(errorCodes.codeOf(settled) ||
                    AgentApprovals.CODE_UNCONFIRMED),

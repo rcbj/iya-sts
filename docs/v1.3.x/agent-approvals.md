@@ -192,6 +192,38 @@ On each call agentgateway asks Iya-STS by
 assistant's key, Iya-STS checks the proof, so a copy of the token gets nobody
 a tool. The approved call is made once.
 
+### Asked before every call
+
+A gateway that asks Iya-STS by [AuthZEN](authzen.md) before every call can
+name the token it was shown, by its `jti`, in `context.sts_agent.jti`. Where a
+person's approval was spent on that very token, the approved operation is
+decided on that approval. The answer is yes as often as the gateway asks,
+until the token expires (`agents.approvedTokenLifetimeS`), and nothing more is
+spent. A retry is answered the same way, and the service behind the gateway
+does not have to ask too.
+
+What makes it sound:
+
+* **One approval, one token.** The approval is spent once, by one statement on
+  the cluster's claim store that every node agrees on at once. Only the token
+  minted on that spend is recorded on the approval, by its `jti`. An operation
+  that fails after the spend gives the spend back, and the record with it.
+* **The yes is read, never written.** Each question checks that the spend
+  still stands in the claim store, that the token was not revoked, that the
+  agent, the delegation and the session still allow it (a hold is a no), and
+  that the caller may ask about the application the token was issued to. A
+  node that has not yet heard of the approval answers no.
+* **Doing the work once is the service's part.** The same token may reach the
+  service more than once, for example when a gateway retries. Its token
+  exchange is answered with the same token, with the same `jti`, so a service
+  that refuses a `jti` it has already acted on does the approved work once.
+  RFC 7523 and the ID-JAG draft leave this check to the receiver in the same
+  way. A service that runs as several instances keeps that record where all
+  of them can see it.
+
+A question that names no `jti`, or names one no approval was spent on, is
+decided exactly as before.
+
 ## A recurring activity
 
 Asking every Friday about the same thing teaches people to press *Approve*
