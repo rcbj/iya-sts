@@ -335,9 +335,10 @@ async function malformed(t, w) {
   const e = w.e;
   const now = Math.floor(Date.now() / 1000);
   const stranger = keyPair('ES256');
-  const privateJwk = nodeCrypto.generateKeyPairSync('ec',
-    { namedCurve: 'P-256' })
-    .privateKey.export({ format: 'jwk' });
+  // Its header's key is the whole private JWK of the key that signed it.
+  const leaky = keyPair('ES256');
+  const leakyHeader = { alg: 'ES256', typ: 'JWT',
+    jwk: leaky.privateKey.export({ format: 'jwk' }) };
   const good = actorToken(w, w.kE, e);
   const parts = good.split('.');
   const body = JSON.parse(Buffer.from(parts[1], 'base64url')
@@ -353,8 +354,9 @@ async function malformed(t, w) {
     [asActor('a.b'), 'not a compact JWS'],
     [asActor(actorToken(w, w.kE, e, null, { jwk: undefined })),
       'no jwk in its header'],
-    [asActor(actorToken(w, w.kE, e, null, { jwk: privateJwk })),
-      'a private jwk in its header'],
+    [asActor(jws(leaky, leakyHeader, { iss: e.urn, sub: e.urn, aud: w.token,
+      iat: now, exp: now + 60, jti: 'apk-l-' + stamp() })),
+    'a private jwk in its header'],
     [asActor(actorToken(w, w.kE, e, null, { typ: 'dpop+jwt' })),
       'typ dpop+jwt'],
     [asActor(actorToken(w, w.kE, e, null, { x5c: ['AAAA'] })), 'an x5c'],

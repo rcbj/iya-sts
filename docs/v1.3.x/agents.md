@@ -451,7 +451,7 @@ with Admin Write, in every mode
 
 A credential is a reference recorded on the agent. It is not the agent's id.
 The kinds are an OAuth client id, a certificate fingerprint, a SPIFFE ID,
-and an outside platform's workload. The client id is not the agent id. An
+an outside platform's workload, and the agent's own public key. The client id is not the agent id. An
 OAuth client credential administers nothing. Once that client id is stored
 on an agent, a token for that client does not register an agent or change
 one. An application whose client id is stored on no agent is not that
@@ -463,6 +463,14 @@ this realm before its id can be stored. The fingerprint is
 not mint that certificate when it records the reference. The SPIFFE ID must
 name a workload, and the reserved `/spire` path is refused. The ID does not
 have to exist in the SPIRE registry.
+
+A **public key** (`public-key`) is recorded by its RFC 9278 JWK Thumbprint
+URI, `urn:ietf:params:oauth:jwk-thumbprint:sha-256:` and 43 base64url
+characters. Send that URI as `ref`, or send the public key itself as a JWK or
+as a `PUBLIC KEY` PEM, and Iya-STS records its thumbprint. The key is not
+kept. A JWK with a private member, a symmetric key, and anything that is not
+a public RSA, EC, OKP or ML-DSA key are refused. A key longer than 1024
+characters, such as an ML-DSA key as a PEM, is recorded by its thumbprint URI.
 
 A **workload** is named by an outside platform, by an `issuer` and a
 `subject` and no `ref`, and by a `tenant` when that issuer has several. They
@@ -576,6 +584,66 @@ a person's approval does not replace it.
   with its own credential and presents no SVID, so such a class is refused it.
 - The token is not bound to the SVID's key and carries no `cnf` for it. To bind
   a token to a key its holder must prove, use a [certificate-bound or DPoP-bound token](oauth-security.md).
+
+### How an agent proves which one it is
+
+Several agents can run on one [agent host](#agent-hosts) and share its
+application's client, so the client alone does not say which agent is asking.
+Each agent proves itself with a credential of its own, in one of four ways:
+
+| Proof | What the agent presents | The credential it must match |
+|---|---|---|
+| JWT-SVID | its workload's JWT-SVID | an active `spiffe` credential |
+| Actor token | an RFC 8693 `actor_token` it signed with its own key | an active `public-key` credential |
+| DPoP | a DPoP proof made with its own key (RFC 9449) | an active `public-key` credential |
+| Mutual TLS | its own certificate on the TLS connection (RFC 8705) | an active `certificate` credential |
+
+Iya-STS takes the proof only where it names exactly one agent, that agent is
+active or restricted, and the credential is active. A suspended, revoked or
+rotated credential is refused, and so is the credential of a suspended agent.
+The agent must then be on the client's host. A host with exactly one agent and
+no proof lets the host's client stand for that agent, as before.
+
+**An actor token** is a JWT with these members:
+
+- In the header: `alg`, an asymmetric algorithm the key allows; `jwk`, the
+  agent's public key; and `typ`, if present, `JWT`. A header that names a key
+  any other way (`jku`, `x5u`, `x5c`) is refused.
+- `iss` and `sub`: both the agent's `urn:uuid:` identifier.
+- `aud`: the realm's token endpoint or its issuer, as the realm is configured
+  (`global.publicBaseUrl` or `oauth2.issuer`). A realm that sets neither
+  accepts no actor token (STS-AGENT-1045).
+- `iat` and `exp`, both required. An expired token is refused with no clock
+  allowance. `iat` may be at most `oauth2.clockSkewS` ahead, and the token may
+  live at most `oauth2.jwtBearerMaxLifetimeS` (300 seconds by default).
+- `jti`, required. Each actor token is accepted once: a second use is refused
+  (STS-AGENT-1082), on every node.
+- No `act`.
+
+```json
+{"alg":"ES256","typ":"JWT","jwk":{"kty":"EC","crv":"P-256","x":"…","y":"…"}}
+.
+{"iss":"urn:uuid:7c0e…","sub":"urn:uuid:7c0e…",
+ "aud":"https://sts.example/oauth2/token",
+ "iat":1767225600,"exp":1767225720,"jti":"a6f4…"}
+```
+
+**A DPoP proof** is checked as any DPoP proof is, and its key must be the
+agent's recorded public key. A token issued on it is bound to that key. One
+key can serve as the agent's actor-token key and as its DPoP key.
+
+**Mutual TLS** uses the certificate presented on the connection, never one in
+a header. Its SHA-256 fingerprint must be the agent's recorded certificate.
+The recorded fingerprint is what Iya-STS trusts, so the certificate does not
+have to chain to the realm's truststore. It must be within its validity
+period, and a certificate refused on revocation is refused.
+
+These checks are the same in development and product mode. The refusals are
+STS-AGENT-1080 to STS-AGENT-1086 in the [error codes](error-codes.md).
+
+Today, a token exchange takes the JWT-SVID as its `actor_token`, as described
+above. The other three proofs are checked by Iya-STS and are not yet accepted
+at a door.
 
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.

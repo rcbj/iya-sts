@@ -69,6 +69,11 @@ resource=https://payroll.example.com
 scope=payroll.read
 ```
 
+Where several agents share one host's client, each agent also proves which
+agent it is with a credential of its own. The four proofs, and the actor
+token an agent signs with its own key, are in
+[How an agent proves which one it is](agents.md#how-an-agent-proves-which-one-it-is).
+
 The issued token holds the overlap of what was asked, what the delegation
 allows and what the delegator still holds. It is addressed to one audience. If
 nothing is left, the request is refused.
