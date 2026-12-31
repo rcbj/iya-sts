@@ -38,10 +38,9 @@ const DelegationsApi = require('../mgmt-api/agent_delegations_api')
 const log = require('bunyan').createLogger({ name: 'agent_tables_paging',
   level: process.env.LOG_LEVEL || 'info' });
 
-// Invented values: a delegation, two agents, a person and an operation.
+// Invented values: a delegation, an agent, a person and an operation.
 const ID = '0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e';
 const AGENT = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
-const HOST = 'b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const PERSON = 'uid=pat.example,ou=users,dc=tables,dc=example';
 const OPERATION = 'urn:example:tables:ledger:read-every-entry';
 
