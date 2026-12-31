@@ -1520,9 +1520,18 @@ const SETTINGS = [
                  'administrator: changing a person\'s password, second ' +
                  'factor, passkey, recovery codes, email address or app ' +
                  'passwords through the console or /admin-api, which ' +
-                 'answers RFC 9470\'s insufficient_user_authentication. 0 ' +
-                 'means it is not asked, which is the development default. ' +
-                 'Product mode defaults to 15.' },
+                 'answers RFC 9470\'s insufficient_user_authentication. The ' +
+                 'same applies to an administrator granting or removing a ' +
+                 'role, creating, changing or removing a trust realm, ' +
+                 'acting on the PKI, the signing keys, the key-encryption ' +
+                 'key or the secret push destinations, and changing any ' +
+                 'setting; and to changing an application, a ' +
+                 'federation relationship, a SAML service provider, an ' +
+                 'access policy, a group, a named policy, the claims a ' +
+                 'token carries, or anything else that decides who can ' +
+                 'sign in, what they are issued or where it goes. ' +
+                 '0 means it is not asked, which is the development ' +
+                 'default. Product mode defaults to 15.' },
 
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
@@ -1533,13 +1542,15 @@ const SETTINGS = [
                  'file\'s sts_app, or a password equal to the user name. On, ' +
                  'it starts anyway. Use it only for a test stack.' },
 
+  // An ACT recorded as a setting, read through `laterOfRealmAndProcess()`.
   { key: 'authn.sessionsEndedBefore', group: 'Web security',
     label: 'Sessions started before this instant have ended (ms)',
     env: 'STS_AUTHN_SESSIONS_ENDED_BEFORE', type: 'int', dflt: 0, min: 0, max: 9007199254740991,
     runtime: true,
     description: 'Set by End every session on the Sessions page. A sign-on ' +
                  'session started before this instant, in milliseconds since ' +
-                 '1970, has ended. 0 means none has.' },
+                 '1970, has ended. 0 means none has. The default realm\'s ' +
+                 'value counts in every realm.' },
 
   { key: 'oauth2.consentAlwaysForPublicClients', group: 'OAuth 2.0 / OIDC per-client',
     label: 'Always ask consent for a public client',
@@ -22529,6 +22540,20 @@ function processValue(key) {
   }
 }
 
+/**
+ * The later of a realm's own value of an instant and the service's. An
+ * administrator of the default realm ends every session in every realm, and
+ * a realm that once ended its own must not keep its older instant above that
+ * one, which is what `value()` would answer. No Entering/Leaving pair, for
+ * `processValue()`'s reason.
+ *
+ * @param {string} key - a setting holding milliseconds since 1970, or 0
+ * @returns {number} the later instant, or 0
+ */
+function laterOfRealmAndProcess(key) {
+  return Math.max(Number(value(key)) || 0, Number(processValue(key)) || 0);
+}
+
 // ---------------------------------------------------------------------------
 // THE BASE URL OF THE MANAGEMENT API, AS THE PROCESS KNOWS IT WITHOUT A
 // REQUEST. `adminApi.audience`'s derived default, and what
@@ -24256,6 +24281,7 @@ module.exports = {
   // What a setting is for the PROCESS, the realm layer set aside (#99, #472:
   // a custom listener's port is checked against the process's own listeners).
   processValue: processValue,
+  laterOfRealmAndProcess: laterOfRealmAndProcess,
   clearAllOverrides: clearAllOverrides,
   setOverrideStore: setOverrideStore,
   noteRefusedStored: noteRefusedStored,

@@ -2676,6 +2676,7 @@ class WebKit {
       copy[name] = query[name];
     });
     return { query: copy, write: write === true, security: security === true,
+             everyRealm: false,
              t: t || webMessages.WebTranslator.fallback() };
   }
 

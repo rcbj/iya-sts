@@ -6332,7 +6332,9 @@ class WsTrust {
       if (result.errorCode) {
         errorCodes.mark(res, result.errorCode);
       }
-      res.status(result.status).type(ct).send(result.body);
+      // It may carry a token (ASVS 5.0.0 14.3.2).
+      res.status(result.status).set('Cache-Control', 'no-store').type(ct)
+         .send(result.body);
       log.debug("Leaving the WS-Trust STS endpoint. HTTP " + result.status +
                 ".");
     } catch (e) {

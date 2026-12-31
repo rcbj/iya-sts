@@ -90,5 +90,6 @@
   "accounts.switched": "predeterminada cambiada",
   "accounts.forgotten": "cuentas olvidadas",
   "accounts.expired": "cuentas recordadas caducadas",
-  "endAll": "Finalizar todas las sesiones de este dominio"
+  "endAll": "Finalizar todas las sesiones de este dominio",
+  "endAllRealms": "Finalizar todas las sesiones de todos los dominios"
 }

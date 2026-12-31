@@ -65,8 +65,9 @@ product mode, how strong each is, and the rules that hold for all of them.
 
 ## Doors that take only a password
 
-An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals and EST Basic cannot
-ask for a second factor. **In product mode they refuse the person's own password**
+An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals, EST Basic and a
+remote PEP's reverse proxy (HTTP Basic, checked at `POST /xacml/pep/basic`)
+cannot ask for a second factor. **In product mode they refuse the person's own password**
 and accept an **app password** scoped to that door. An app password is generated,
 shown once, stored as a scrypt hash and revocable. It works without a second
 factor on purpose, and `amr` records it as a password. See
@@ -87,6 +88,7 @@ LDAP also accepts SASL EXTERNAL with a client certificate over LDAPS. See
 | Management API, account API, report API | A token audienced to that API | With the required scope. The console and portal tokens are DPoP-bound |
 | SPIRE Server API, Broker API | An X509-SVID | |
 | XACML and AuthZEN endpoints | A client certificate holding the required role | |
+| HOBA at SCIM (RFC 7486) | A signature by a key registered for the account | On by default (`scim.authHoba`). In product mode only the signed-in owner of an account may register a key for it |
 
 A service account is refused a browser session.
 

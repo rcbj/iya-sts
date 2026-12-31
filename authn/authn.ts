@@ -1478,8 +1478,8 @@ class Authn {
     // AN ADMINISTRATOR ENDED EVERY SESSION (#1520, ASVS 5.0.0 7.4.5). One
     // instant rather than a walk of the population, so ending them costs the
     // same whatever the number of people.
-    const endedBefore = Number(this.deps.config.value(
-      'authn.sessionsEndedBefore'));
+    const endedBefore = this.deps.config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
     if (endedBefore > 0 && Number(session.startedAt || 0) < endedBefore) {
       log.debug("Leaving Authn.sessionEnded(). Ended by an administrator.");
       return 'expired';
@@ -9396,6 +9396,65 @@ class Authn {
           bcp.revokeRefreshOnLogout(clientId);
     }
     log.debug("Leaving Authn.endsWithSession(). " + out);
+    return out;
+  }
+
+  /**
+   * Says whether a token was issued on a session that "End every session"
+   * ended, and is one a sign-out ends (`endsWithSession()`): the rule for the
+   * two is one rule.
+   *
+   * A token issued after the instant is on a session that started after it:
+   * a grant made before it is refused where it is redeemed
+   * (`grantEndedWithEverySession()`). Times on a token are whole seconds, so
+   * one issued in the instant's own second is judged by its session's start,
+   * where the session is held.
+   *
+   * @param record - the token's record in the register
+   * @returns true when that act ended it
+   */
+  endedWithEverySession(record): boolean {
+    const { config, mode, log } = this.deps;
+    log.debug("Entering Authn.endedWithEverySession().");
+    const before = config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
+    const id = String((record && record.sessionId) || '');
+    if (!id || !(before > 0) || Number(record.iat || 0) * 1000 >= before) {
+      log.debug("Leaving Authn.endedWithEverySession(). Not one.");
+      return false;
+    }
+    // A GNAP grant ends with its session where an administrator ends that one
+    // session, in either mode, and so do its tokens here.
+    if (String(record.typ || '') !== 'GNAP' &&
+        !this.endsWithSession(record, id,
+                              mode.revokesAccessTokensAtSignOut())) {
+      log.debug("Leaving Authn.endedWithEverySession(). It outlives one.");
+      return false;
+    }
+    const held = this.sessionById(id);
+    log.debug("Leaving Authn.endedWithEverySession().");
+    return !held || Number(held.startedAt || 0) < before;
+  }
+
+  /**
+   * Says whether a grant made on a sign-on session, and not redeemed yet,
+   * ended with "End every session": an authorization code, a device code or
+   * a CIBA request. It would otherwise be redeemed, after the act, for
+   * tokens on a session the act ended.
+   *
+   * @param sessionId - the session the grant was made on, or ''
+   * @param grantedAtMs - when the person granted it, in milliseconds; one
+   *   that does not say counts as made before the act
+   * @returns true when that act ended it
+   */
+  grantEndedWithEverySession(sessionId, grantedAtMs): boolean {
+    const { config, log } = this.deps;
+    log.debug("Entering Authn.grantEndedWithEverySession().");
+    const before = config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
+    const out = !!sessionId && before > 0 &&
+      !(Number(grantedAtMs) >= before);
+    log.debug("Leaving Authn.grantEndedWithEverySession(). " + out);
     return out;
   }
 
@@ -20892,6 +20951,10 @@ const slot = new InstanceSlot<Authn>(
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
 
+// Installed when this module loads (rule 3e): `admin_stats` cannot require
+// this module, which requires it.
+stats.setEndedSessionCheck(slot.forward('endedWithEverySession'));
+
 // The facade is a plain object the checker sees as a Map, so forEach is
 // typed read-only. Replacing it is what a caller that still walks
 // authn.sessions does while the window is on: the realm Map is unflushed
@@ -21162,6 +21225,8 @@ export = {
   sessionWindowOn: slot.forward('sessionWindowOn'),
   sessionsHeldUnder: slot.forward('sessionsHeldUnder'),
   sessionById: slot.forward('sessionById'),
+  endedWithEverySession: slot.forward('endedWithEverySession'),
+  grantEndedWithEverySession: slot.forward('grantEndedWithEverySession'),
   warmSessionAsync: slot.forward('warmSessionAsync'),
   // Who vouched for a session's latest sign-in — asked by the authorization
   // endpoint for the bootstrap administrator's claim at issuance (#446).
