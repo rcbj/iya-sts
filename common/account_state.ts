@@ -539,7 +539,8 @@ class AccountState {
    * After the write has been answered it ends what the person holds (for a
    * disable) and writes the audit row.
    *
-   * @param change - `username`, `realm`, `disabled` and `kind` of the write
+   * @param change - `username`, `realm`, `disabled` and `kind` of the write,
+   *   and `uuid`, the entry's `entryUUID`, by which what they hold is ended
    */
   directoryChanged(change: Json): void {
     const { log, later, realms, audit } = this.deps;
@@ -568,7 +569,7 @@ class AccountState {
                    'write.');
         }
         const ended = c.disabled
-          ? self.endEverything(name, {
+          ? self.endEverything(c.uuid ? 'urn:uuid:' + c.uuid : name, {
               channel: 'internal',
               initiatingEntity: 'admin',
               by: 'an administrator disabling the account through the ' +
@@ -620,7 +621,8 @@ class AccountState {
    * person re-created under the same name keeps what they hold. A batch of one
    * of directoryDeletedMany().
    *
-   * @param change - `username`, `realm` and `door` of the delete
+   * @param change - `username`, `realm` and `door` of the delete, and
+   *   `holder`, who they were (`ldap_server.js`'s `holderNamed()`)
    */
   directoryDeleted(change: Json): void {
     const { log } = this.deps;
@@ -649,15 +651,15 @@ class AccountState {
    * Ends what each deleted person held at the moment of the delete, reading
    * the stores once for the set.
    *
-   * @param changes - `username`, `realm` and `door` per delete
+   * @param changes - `username`, `realm`, `door` and `holder` per delete
    */
   directoryDeletedMany(changes: Json[]): void {
     const { log, realms } = this.deps;
     log.debug("Entering AccountState.directoryDeletedMany(). " +
               (changes || []).length + ".");
-    // By realm, in the order given; a name once per realm.
+    // By realm, in the order given; a person once per realm.
     const byRealm = new Map<string, { realm: Json, door: string,
-                                      names: string[] }>();
+                                      people: Json[] }>();
     (changes || []).forEach((change) => {
       const c = change || {};
       const name = String(c.username || '');
@@ -668,31 +670,34 @@ class AccountState {
       let group = byRealm.get(realm.id);
       if (!group) {
         group = { realm: realm, door: String(c.door || 'a directory delete'),
-                  names: [] };
+                  people: [] };
         byRealm.set(realm.id, group);
       }
-      if (group.names.indexOf(name) < 0) {
-        group.names.push(name);
+      // Two people in turn may have had one name: each is their own.
+      const holder = c.holder && c.holder.key ? c.holder : null;
+      const id = holder ? holder.uuids.concat(holder.key).join() : name;
+      if (!group.people.some((one: Json) => { return one.id === id; })) {
+        group.people.push({ id: id, name: name, holder: holder });
       }
     });
     byRealm.forEach((group) => {
-      this.endHeldByDeleted(group.realm, group.names, group.door);
+      this.endHeldByDeleted(group.realm, group.people, group.door);
     });
     log.debug("Leaving AccountState.directoryDeletedMany().");
   }
 
   // One realm's deleted people: read what they hold now, end it later.
-  private endHeldByDeleted(realm: Json, names: string[], door: string): void {
+  private endHeldByDeleted(realm: Json, people: Json[], door: string): void {
     const { log, later, realms } = this.deps;
     const self = this;
-    log.debug("Entering AccountState.endHeldByDeleted(). " + names.length +
+    log.debug("Entering AccountState.endHeldByDeleted(). " + people.length +
               ".");
     const held: Map<string, string[]> | null = realms.run(realm,
       function (): Map<string, string[]> | null {
-        return self.heldByMany(names);
+        return self.heldByMany(people);
       });
-    const toEnd = names.filter(function (name) {
-      return !held || (held.get(name) || []).length > 0;
+    const toEnd = people.filter(function (person) {
+      return !held || (held.get(person.id) || []).length > 0;
     });
     if (!toEnd.length) {
       log.debug("Leaving AccountState.endHeldByDeleted(). They held " +
@@ -708,9 +713,9 @@ class AccountState {
       }
       const chunk = toEnd.slice(from, from + AccountState.CHUNK);
       realms.run(realm, function (): void {
-        const results = self.endEach(chunk.map(function (name) {
-          return { who: name,
-                   selection: held ? held.get(name) : undefined };
+        const results = self.endEach(chunk.map(function (person) {
+          return { who: person.name, holder: person.holder,
+                   selection: held ? held.get(person.id) : undefined };
         }), {
           channel: 'internal',
           initiatingEntity: 'admin',
@@ -727,9 +732,9 @@ class AccountState {
         });
         return;
       }
-      log.info('account state: ' + (names.length === 1
-        ? names[0] + ' was deleted; '
-        : names.length + ' people were deleted (' + door + '); ' +
+      log.info('account state: ' + (people.length === 1
+        ? people[0].name + ' was deleted; '
+        : people.length + ' people were deleted (' + door + '); ' +
           totals.people + ' of them held something, and ') +
         totals.ended + ' live item(s) they held were ended' +
         (totals.backchannel
@@ -746,9 +751,9 @@ class AccountState {
 
   // heldBy() for several people at once: the stores read once for the set.
   // Null where no sign-out module is loaded, as heldBy()'s.
-  private heldByMany(names: string[]): Map<string, string[]> | null {
+  private heldByMany(people: Json[]): Map<string, string[]> | null {
     const { log, findLogout } = this.deps;
-    log.debug("Entering AccountState.heldByMany(). " + names.length + ".");
+    log.debug("Entering AccountState.heldByMany(). " + people.length + ".");
     const logout = findLogout();
     if (!logout) {
       log.debug("Leaving AccountState.heldByMany(). No logout family.");
@@ -756,15 +761,16 @@ class AccountState {
     }
     const out = new Map<string, string[]>();
     if (typeof logout.heldIdsFor === 'function') {
-      const byKey = logout.heldIdsFor(names.map((name) => {
-        return this.keyOf(name);
+      const byKey = logout.heldIdsFor(people.map((person) => {
+        return person.holder || this.keyOf(person.name);
       }));
-      names.forEach((name) => {
-        out.set(name, byKey.get(this.keyOf(name)) || []);
+      people.forEach((person) => {
+        out.set(person.id, byKey.get(person.holder ? person.holder.key
+          : this.keyOf(person.name)) || []);
       });
     } else if (typeof logout.heldIds === 'function') {
-      names.forEach((name) => {
-        out.set(name, this.heldBy(name) || []);
+      people.forEach((person) => {
+        out.set(person.id, this.heldBy(person.name) || []);
       });
     } else {
       log.debug("Leaving AccountState.heldByMany(). No logout family.");
@@ -791,7 +797,7 @@ class AccountState {
     let results: Json[] = [];
     try {
       results = logout.terminateEach(list.map((one) => {
-        return { key: this.keyOf(one.who),
+        return { key: one.holder || this.keyOf(one.who),
                  selection: Array.isArray(one.selection) ? one.selection
                    : [] };
       }), {
