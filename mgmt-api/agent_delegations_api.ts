@@ -315,12 +315,51 @@ class AgentDelegationsApi {
   }
 
   /**
+   * One list's place in the answer about one relationship: which rows of it,
+   * and its paging. `AgentHostsApi.cut()`'s shape.
+   *
+   * @param query - the request's query, for `per`
+   * @param param - the parameter that moves it
+   * @param total - how many rows it has
+   * @returns `{ offset, limit, paging }`
+   */
+  private cut(query: Json, param: string, total: number): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegationsApi.cut(). " + param);
+    const of = this.deps.loadAgents().pageOf({ page: query[param],
+      per: query.per }, total);
+    log.debug("Leaving AgentDelegationsApi.cut().");
+    // JSON leaves out what is undefined: the offset is this module's.
+    return { offset: of.offset, limit: of.perPage, paging: Object.assign({},
+      of, { param: param, noun: '', offset: undefined }) };
+  }
+
+  /**
+   * Whether the answer about one relationship pages its open sessions and
+   * the transactions waiting on it. Only where one of their parameters, or
+   * `per`, was asked: an answer to a caller who asked none is all of them,
+   * as it was before they paged (rcbj, 2026-12-30).
+   *
+   * @param query - the request's query
+   * @returns whether they page
+   */
+  static pagesParts(query: Json): boolean {
+    helpers.log.debug("Entering AgentDelegationsApi.pagesParts().");
+    const out = ['sessionsPage', 'waitingPage', 'per'].some(
+      (name) => query[name] !== undefined && query[name] !== '');
+    helpers.log.debug("Leaving AgentDelegationsApi.pagesParts(). " + out);
+    return out;
+  }
+
+  /**
    * One relationship, with what is above it, under it and open on it.
    *
    * @param id - the relationship id
+   * @param query - optional; `onwardPage`, `sessionsPage`, `waitingPage`
+   *   and `per`
    * @returns the answer, or a refusal
    */
-  oneOf(id: string): Json {
+  oneOf(id: string, query: Json = {}): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegationsApi.oneOf().");
     const engine = this.deps.loadDelegations();
@@ -329,7 +368,17 @@ class AgentDelegationsApi {
       log.debug("Leaving AgentDelegationsApi.oneOf(). Refused.");
       return result;
     }
-    const onward = engine.page({ parent: id }, 0, PART_MAX);
+    // What was passed on is read from the index a page at a time: the first
+    // read asks one row for the total, the second the page.
+    const counted = engine.page({ parent: id }, 0, 1);
+    if (counted.ok !== true) {
+      log.debug("Leaving AgentDelegationsApi.oneOf(). Uncounted.");
+      return counted;
+    }
+    // It paged before as its newest PART_MAX, which is the default page.
+    const onwardCut = this.cut(query, 'onwardPage', counted.total);
+    const onward = engine.page({ parent: id }, onwardCut.offset,
+                               onwardCut.limit);
     if (onward.ok !== true) {
       log.debug("Leaving AgentDelegationsApi.oneOf(). Unreadable.");
       return onward;
@@ -338,8 +387,18 @@ class AgentDelegationsApi {
     // and null when a use would be refused.
     const now = engine.liveById(id);
     const chain = engine.chainOf(id);
+    const sessions = this.deps.loadSessions().openOn(id);
+    const waiting = this.deps.loadApprovals().waitingOn(id);
+    const paged = AgentDelegationsApi.pagesParts(query);
+    const sessionsCut = this.cut(query, 'sessionsPage', sessions.length);
+    const waitingCut = this.cut(query, 'waitingPage', waiting.length);
+    const part = function (rows: Json[], cut: Json): Json[] {
+      log.debug("Entering part().");
+      log.debug("Leaving part().");
+      return paged ? rows.slice(cut.offset, cut.offset + cut.limit) : rows;
+    };
     log.debug("Leaving AgentDelegationsApi.oneOf().");
-    return {
+    return Object.assign({
       ok: true,
       authority: result.authority,
       relationship: result.relationship,
@@ -353,9 +412,9 @@ class AgentDelegationsApi {
         this.summaries(chain.rows.slice().reverse()) : null,
       onward: this.summaries(onward.relationships),
       onwardTotal: onward.total,
-      sessions: this.deps.loadSessions().openOn(id)
-        .map(this.deps.actingIn),
-      waiting: this.deps.loadApprovals().waitingOn(id).map(
+      onwardPaging: onwardCut.paging,
+      sessions: part(sessions, sessionsCut).map(this.deps.actingIn),
+      waiting: part(waiting, waitingCut).map(
         function (one: Json): Json {
           return { id: one.id, operation: one.operation,
             resource: one.resource, at: one.at, expiresAt: one.expiresAt };
@@ -366,7 +425,8 @@ class AgentDelegationsApi {
             resource: one.resource, chosenBy: one.chosenBy, runs: one.runs,
             maxRuns: one.maxRuns, endsAt: one.endsAt };
         })
-    };
+    }, paged ? { sessionsPaging: sessionsCut.paging,
+                 waitingPaging: waitingCut.paging } : {});
   }
 
   /**
@@ -474,14 +534,29 @@ class AgentDelegationsApi {
               maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
             description: 'Rows per page. Defaults to ' +
               CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
-              CommonProperties.AGENT_PAGE_MAX + '.' }
+              CommonProperties.AGENT_PAGE_MAX + '. With relationship, ' +
+              'of each list of it that pages.' },
+          { name: 'onwardPage', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, examples: [1] },
+            description: 'With relationship: which page of those passed ' +
+              'on from it. A page past the end returns the last one.' },
+          { name: 'sessionsPage', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, examples: [1] },
+            description: 'With relationship: which page of its open ' +
+              'sessions. A page past the end returns the last one.' },
+          { name: 'waitingPage', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, examples: [1] },
+            description: 'With relationship: which page of the ' +
+              'transactions waiting on it. A page past the end returns ' +
+              'the last one.' }
         ],
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API delegation read.");
           return Promise.resolve().then(async function (): Promise<void> {
             const query = (req && req.query) || {};
             const id = String(query.relationship || '').trim();
-            const result = id ? self.oneOf(id) : await self.pageOf(query);
+            const result = id ? self.oneOf(id, query)
+              : await self.pageOf(query);
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
               const status = code === 'STS-AGENT-0072' ?

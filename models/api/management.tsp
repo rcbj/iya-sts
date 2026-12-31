@@ -54690,14 +54690,20 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `state`?: string;
   @js(#{`description`:"One relationship: from the first of its chain to itself. Null when one above it cannot be found."})
   `chain`?: AgentDelegationSummary[] | null;
-  @js(#{`description`:"One relationship: the newest 50 its delegate passed on from it."})
+  @js(#{`description`:"One relationship: one page of those its delegate passed on from it, newest first; the newest 50 unless `onwardPage` or `per` asks another."})
   `onward`?: AgentDelegationSummary[];
   @js(#{`description`:"One relationship: how many were passed on from it."})
   `onwardTotal`?: integer;
-  @js(#{`description`:"One relationship: its execution sessions that have not ended, newest first."})
+  @js(#{`description`:"One relationship: the paging of `onward`, moved by `onwardPage`."})
+  `onwardPaging`?: AgentPaging;
+  @js(#{`description`:"One relationship: its execution sessions that have not ended, newest first. One page where `sessionsPage`, `waitingPage` or `per` was asked, and all of them otherwise."})
   `sessions`?: AgentSessionView[];
-  @js(#{`description`:"One relationship: the transactions a person has not answered yet, oldest first."})
+  @js(#{`description`:"One relationship: the paging of `sessions`, moved by `sessionsPage`. Only where it is a page."})
+  `sessionsPaging`?: AgentPaging;
+  @js(#{`description`:"One relationship: the transactions a person has not answered yet, oldest first. One page where `sessions` is."})
   `waiting`?: AgentDelegationWaiting[];
+  @js(#{`description`:"One relationship: the paging of `waiting`, moved by `waitingPage`. Only where it is a page."})
+  `waitingPaging`?: AgentPaging;
   @js(#{`description`:"One relationship: its newest 50 standing approvals."})
   `standing`?: AgentDelegationStanding[]
 }
@@ -54796,7 +54802,10 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
       #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too."},
       #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing."},
       #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
-      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300. With `relationship`, of each list of it that pages."},
+      #{`name`:"onwardPage",`in`:"query",`required`:false,`schema`:null,`description`:"With `relationship`: which page of those passed on from it. A page past the end returns the last one."},
+      #{`name`:"sessionsPage",`in`:"query",`required`:false,`schema`:null,`description`:"With `relationship`: which page of its open sessions. A page past the end returns the last one. Asked, or `waitingPage` or `per`, and its open sessions and the transactions waiting on it are each one page; asked none of the three, all of them."},
+      #{`name`:"waitingPage",`in`:"query",`required`:false,`schema`:null,`description`:"With `relationship`: which page of the transactions waiting on it. A page past the end returns the last one."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-delegations"
@@ -54809,6 +54818,9 @@ op `getAgentDelegation`(
   @js(#{`maxLength`:32}) `parameters/4/schema`: string,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/5/schema`: integer,
   @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/6/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/7/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/8/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/9/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentDelegationRead,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
@@ -55954,8 +55966,10 @@ op `scheduleAgentStanding`(
   `ok`: boolean;
   @js(#{`description`:"How the named agent stands."})
   `risk`?: AgentRiskView;
-  @js(#{`description`:"With no agent named: the agents marked as compromised, the newest 200."})
-  `compromised`?: AgentRiskMark[]
+  @js(#{`description`:"With no agent named: the agents marked as compromised, newest first: the newest 200, or one page where `page` or `per` was asked."})
+  `compromised`?: AgentRiskMark[];
+  @js(#{`description`:"With no agent named, only when `page` or `per` was asked: the paging of `compromised`."})
+  `paging`?: AgentPaging
 }
 
 @hoisted model AgentRiskAssessBody {
@@ -55987,13 +56001,17 @@ op `scheduleAgentStanding`(
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `parameters`:#[
-      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The agent, by the id this service assigned."}
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The agent, by the id this service assigned. Without it, the agents marked as compromised."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Without `agent`: which page of the marked agents to return, clamped. Without `page` and `per` the answer is the newest marked, as many as it lists."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Without `agent`: rows per page. Defaults to 50 and is capped at 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-risk"
   })
 op `getAgentRisk`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/1/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/2/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentRiskAnswer,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;

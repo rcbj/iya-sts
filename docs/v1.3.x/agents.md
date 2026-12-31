@@ -199,7 +199,16 @@ something: it limits the delegation, and there is no role to ask about.
 
 `GET /admin-api/agent-delegations?relationship=<id>` answers the delegation as
 it was granted in `relationship`, and what a use of it would be given now in
-`passesOn`, which is null when a use would be refused.
+`passesOn`, which is null when a use would be refused. What was passed on from
+it is one page in `onward`, the newest 50 unless `onwardPage` or `per` asks
+for another, with `onwardPaging`. Its open `sessions` and the transactions
+`waiting` on it are all of them, or one page each, with `sessionsPaging` and
+`waitingPaging`, when `sessionsPage`, `waitingPage` or `per` is asked.
+
+On **Directory → Agents → Delegations** the list shows the start of each id,
+person, sponsor and operation, and the whole value when you hover over it. The
+id is still the link to the delegation's own page, and that page shows every
+value whole. Each list on the page moves a page at a time.
 
 ### Who grants, and what is recorded
 
@@ -901,7 +910,10 @@ removes a platform: on **Directory → Agents → Platforms**, or with
 `/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
 issuer and the tenant of a registration cannot be changed. A suspended
 registration matches no assertion. Registering, changing or resuming a `wag`
-registration is refused while its sponsor is not a person who can sign in.
+registration is refused while its sponsor is not a person who can sign in. The
+page lists the registrations a page at a time; `GET /admin-api/agent-platforms`
+answers all of them, or one page with `paging` when `q`, `page` or `per` is
+asked.
 
 ## Agent hosts
 
@@ -1172,7 +1184,9 @@ An administrator scores an agent and marks one. **Only a Security Administrator
 takes a mark off.** The realm's `access-control` policy decides both, and each
 is audited. An owner or an operator cannot, and an agent never can.
 **Directory → Agents → Risk** (`/admin/agent-risk`) lists the agents that are
-marked, and shows one agent's level with the acts.
+marked, a page at a time, and shows one agent's level with the acts. `GET
+/admin-api/agent-risk` with no `agent` answers the newest 200 that are marked,
+or one page of them with `paging` when `page` or `per` is asked.
 
 The mark is kept on the agent's entry (`stsAgentCompromised`), so it survives a
 restart wherever the directory does. The scores survive one in product mode. A

@@ -182,6 +182,12 @@ interface WebPage {
   // WHAT THE PAGE ALWAYS ASKS ITS OPERATION, beside its own query: the PKI
   // page's `rows=shown`, so the API reads only what the page draws.
   fixed?: Record<string, string>;
+  // WHAT THE PAGE ASKS ITS OPERATION WHEN ITS OWN QUERY ASKS NOTHING ELSE
+  // (rcbj, 2026-12-30): the first page of a list whose operation answers
+  // every row to a caller who names no page, as the agent platforms' and the
+  // marked agents' do so that a caller older than their paging is answered
+  // as before. Unlike `fixed`, the page's own query wins.
+  defaults?: Record<string, string>;
   // A FAMILY OF NAMES THE OPERATION DECLARES AS ONE EXPLODED OBJECT
   // (#3025): the PKI page's `ca-<scope>-<ca>-issuedPage` and the like, one
   // per authority, which `GET /admin-api/pki` declares as `revocationLists`.
@@ -786,6 +792,7 @@ const PAGES: WebPage[] = [
                            AgentGovernancePage.render) },
   { path: '/admin/agent-delegations', title: 'Agent delegations',
     operation: '/admin-api/agent-delegations', within: AgentTabs.HOME,
+    defaults: { sessionsPage: '1', waitingPage: '1' },
     render: AgentTabs.page('/admin/agent-delegations',
                            AgentDelegationsPage.render) },
   { path: '/admin/agent-holds', title: 'Agent holds',
@@ -794,6 +801,7 @@ const PAGES: WebPage[] = [
                            AgentHoldsPage.render) },
   { path: '/admin/agent-platforms', title: 'Agent platforms',
     operation: '/admin-api/agent-platforms', within: AgentTabs.HOME,
+    defaults: { page: '1' },
     render: AgentTabs.page('/admin/agent-platforms',
                            AgentPlatformsPage.render) },
   { path: '/admin/agent-standing', title: 'Standing approvals',
@@ -807,6 +815,7 @@ const PAGES: WebPage[] = [
                            AgentContinuationsPage.render) },
   { path: '/admin/agent-risk', title: 'Agent risk',
     operation: '/admin-api/agent-risk', within: AgentTabs.HOME,
+    defaults: { page: '1' },
     render: AgentTabs.page('/admin/agent-risk', AgentRiskPage.render) },
   // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
   // list's Register tab.
@@ -1869,6 +1878,13 @@ class WebPages {
       if (!declared || declared.indexOf(asked) >= 0 ||
           (family && declared.indexOf(family) >= 0)) {
         out[asked] = query[name];
+      }
+    });
+    // What the page asks its operation where its own query did not.
+    Object.keys((page && page.defaults) || {}).forEach(function (name) {
+      if (out[name] === undefined &&
+          (!declared || declared.indexOf(name) >= 0)) {
+        out[name] = page.defaults[name];
       }
     });
     // What the page always asks its operation, whatever its own query.
