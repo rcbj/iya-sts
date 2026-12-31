@@ -218,12 +218,8 @@ async function administrator(w) {
   }
   await kit.admin(base, '/applications/add', { application: w.web,
     attribute: 'appAllowedToDelegateTo', value: 'sts-resource' });
-  await kit.admin(base, '/agents/issueCredential', {
-    id: w.agents.assistant.id, kind: 'oauth-client', ref: w.web });
-  await kit.admin(base, '/agent-hosts/update', {
-    id: w.agents.assistant.host, clientId: w.web });
-  await kit.admin(base, '/applications/add', { application: w.web,
-    attribute: 'oauthAgentGateway', value: w.gatewayClient });
+  // It is the assistant's one client (the world's `signsInAs`): already
+  // its credential, the client its host runs it on, and named the gateway.
   // This page is where her sign-in comes back to.
   await kit.admin(base, '/applications/add', { application: w.web,
     attribute: 'oauthRedirectUri', value: PAGE + '/callback' });
@@ -537,9 +533,16 @@ async function assistantPage(w, set) {
     res.writeHead(status, Object.assign({
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
+      // A question is a form whose answer sends the browser to the realm
+      // to sign in, and a browser holds a redirect after a form to
+      // `form-action` too: the realm's origin is listed beside this page's.
       'Content-Security-Policy': 'default-src \'none\'; ' +
-        'frame-ancestors \'none\'; base-uri \'none\'; form-action \'self\'',
-      'Referrer-Policy': 'no-referrer',
+        'frame-ancestors \'none\'; base-uri \'none\'; form-action ' +
+        '\'self\' ' + new URL(w.base).origin,
+      // `same-origin`, not `no-referrer`: under `no-referrer` a browser
+      // sends `Origin: null` with a form, and `form()` would refuse every
+      // one of this page's own. Nothing is sent to another origin.
+      'Referrer-Policy': 'same-origin',
       'X-Content-Type-Options': 'nosniff' }, headers || {}));
     res.end(body);
     log.debug('Leaving send().');

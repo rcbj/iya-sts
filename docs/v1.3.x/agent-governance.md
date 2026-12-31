@@ -479,7 +479,7 @@ With `agents.auditTrailExport` on,
 `GET /admin-api/agent-audit-trail?agent=<id>` exports the decisions,
 delegations, approvals and lifecycle changes of one agent as JSON Lines, in
 the record format of `draft-sharif-agent-audit-trail-12`. `session=` exports
-one execution session, and `from=` and `to=` bound the time.
+one agent session, and `from=` and `to=` bound the time.
 
 The service writes the records, never the agent. They hold identifiers and
 digests: a person is their subject, a resource is a digest, and the reason of

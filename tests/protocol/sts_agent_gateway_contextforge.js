@@ -18,7 +18,9 @@
 // the realm let that caller see. It keeps an exchanged token until the token
 // expires, so a revocation is what the tool servers' introspection finds.
 //
-// 1. Only a token of this realm, addressed to the gateway, gets in.
+// 1. Only a token of this realm, addressed to the gateway, gets in. A person
+//    the gateway never saw gets the provider's default role on their first
+//    call, and nothing more: nobody grants a role per person.
 // 2. The catalog is filled through an exchange, never with a credential of
 //    the gateway's own, and lacks the tool nobody was given.
 // 3. The tool gets the exchanged token: the tool server is its audience, and
@@ -50,6 +52,11 @@ const log = require('bunyan').createLogger({
 const NAME = 'contextforge';
 const ROOT = chain.serviceBase();
 const ADMIN = 'admin@example.com';
+// The role every person of the realm gets.
+const ROLE = 'agent-caller';
+// What ContextForge gives every person it makes (its `default_user_role`, and
+// the owner's role of the person's own team).
+const SET_ROLES = ['platform_viewer', 'team_admin'];
 const job = jobKit.counter(log);
 const w = {};
 
@@ -140,6 +147,12 @@ async function setUp() {
     MCP_REQUIRE_AUTH: 'true',
     SSO_ENABLED: 'true',
     SSO_API_TOKEN_AUTH_ENABLED: 'true',
+    // One process. Each keeps its own list of the providers trusted for API
+    // tokens for a minute, and only the one that made the provider forgets
+    // its list then: another that read it before the provider existed
+    // takes the realm's tokens for its own JWTs for up to a minute, and
+    // answers 401 "Invalid token" to a person it let in a moment before.
+    GUNICORN_WORKERS: '1',
     SSRF_ALLOWED_NETWORKS: JSON.stringify(await inside()) });
   w.admin = await gateways.until('contextforge lets its administrator in',
     240, async function () {
@@ -147,6 +160,14 @@ async function setUp() {
         password: password })).json.access_token;
     });
   const metadata = w.realm.metadata;
+  // The one role a person of the realm gets, made once. The provider names
+  // it as its default, so ContextForge gives it to a person it never saw on
+  // their first call (`provider_metadata.default_role`): there is no step
+  // per person.
+  w.role = await managed('POST', '/rbac/roles', { name: ROLE,
+    description: 'Calls tools for a person', scope: 'global',
+    permissions: ['gateways.read', 'gateways.update', 'servers.read',
+                  'servers.use', 'tools.read', 'tools.execute'] });
   await managed('POST', '/auth/sso/admin/providers', { id: 'realm',
     name: 'realm', display_name: 'The realm', provider_type: 'oidc',
     client_id: w.realm.clients.gateway,
@@ -157,7 +178,7 @@ async function setUp() {
     jwks_uri: metadata.jwks_uri, ca_certificate: root,
     auto_create_users: true, trusted_for_api_auth: true,
     api_audience: w.realm.audience,
-    provider_metadata: { email_claim: 'username' } });
+    provider_metadata: { email_claim: 'username', default_role: ROLE } });
   for (const server of ['docs', 'calendar']) {
     w.gateways[server] = (await managed('POST', '/gateways', {
       name: server, url: w.tools.url(server), transport: 'STREAMABLEHTTP',
@@ -170,24 +191,53 @@ async function setUp() {
   log.debug('Leaving setUp().');
 }
 
-// The person is made on their first call, with nothing granted. The role is
-// what filling the catalog and calling a tool ask for.
+// The person is made on their first call, with the provider's default role
+// and the roles ContextForge gives everybody it makes. Nobody granted them
+// anything.
 async function catalog() {
   log.debug('Entering catalog().');
+  const unknown = await managed('GET', '/rbac/users/' +
+    encodeURIComponent(w.email) + '/roles');
   const first = await manage('POST', '/gateways/' + w.gateways.docs +
     '/tools/refresh', {}, w.worker.value);
-  job.check('1. a person the gateway never saw may fill nothing',
-    function () {
-      assert.strictEqual(first.status, HttpStatus.FORBIDDEN,
-                         first.text.slice(0, 300));
-      assert.strictEqual(w.tools.seen.length, 0);
+  const roles = await managed('GET', '/rbac/users/' +
+    encodeURIComponent(w.email) + '/roles');
+  // Its answer names a role by its id alone.
+  const names = {};
+  (await managed('GET', '/rbac/roles')).forEach(function (one) {
+    names[one.id] = one.name;
+  });
+  const own = await manage('POST', '/rbac/roles', { name: 'more',
+    description: 'More than the default', scope: 'global',
+    permissions: ['admin.system_config'] }, w.worker.value);
+  const after = (await managed('GET', '/rbac/roles')).map(function (one) {
+    return one.name;
+  });
+  job.check('1. a person the gateway never saw gets the provider\'s ' +
+    'default role, and nothing more', function () {
+    assert.deepStrictEqual(unknown, [], JSON.stringify(unknown));
+    assert.strictEqual(first.status, HttpStatus.OK,
+                       first.text.slice(0, 300));
+    assert.ok(w.tools.seen.length > 0, 'the catalog was not filled');
+    // What the provider gave: its default role, and that alone.
+    const given = roles.filter(function (one) {
+      return one.grant_source === 'sso';
+    }).map(function (one) {
+      return names[one.role_id] + '@' + one.scope;
     });
-  const role = await managed('POST', '/rbac/roles', { name: 'agent-caller',
-    description: 'Calls tools for a person', scope: 'global',
-    permissions: ['gateways.read', 'gateways.update', 'servers.read',
-                  'servers.use', 'tools.read', 'tools.execute'] });
-  await managed('POST', '/rbac/users/' + encodeURIComponent(w.email) +
-    '/roles', { role_id: role.id, scope: 'global' });
+    assert.deepStrictEqual(given, [ROLE + '@global'], JSON.stringify(roles));
+    // And no role of the gateway's own above a viewer's.
+    roles.forEach(function (one) {
+      assert.ok(SET_ROLES.indexOf(names[one.role_id]) >= 0 ||
+                names[one.role_id] === ROLE, JSON.stringify(one));
+    });
+    // It cannot make itself more: 403, the person known and refused, and
+    // the role is not there afterwards. (A 401 here was a second process
+    // that did not yet trust the realm's tokens, which one process ends.)
+    assert.strictEqual(own.status, HttpStatus.FORBIDDEN,
+                       own.status + ' ' + own.text.slice(0, 300));
+    assert.ok(after.indexOf('more') < 0, JSON.stringify(after));
+  });
   for (const server of ['docs', 'calendar']) {
     await managed('POST', '/gateways/' + w.gateways[server] +
       '/tools/refresh', {}, holder(server).value);

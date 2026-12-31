@@ -3,14 +3,15 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
 # THE DEMONSTRATION'S DRIVER, INSIDE ITS CONTAINER (#3028). Started by
-# agentgateway-demo.sh in a container of the service's own image that shares
-# the service's network namespace, so `https://localhost:<port>` is the same
-# address here, in the service and in the person's browser.
+# agentgateway-demo.sh, or contextforge-demo.sh, in a container of the
+# service's own image that shares the service's network namespace, so
+# `https://localhost:<port>` is the same address here, in the service and in
+# the person's browser.
 #
 # It does what the protocol suite's runner does before a job (the trust of the
 # service's chain, its key pin, an /admin-api token) and then hands over to
-# agentgateway_demo.js, which builds the world and keeps the assistant's page
-# up. Node reads NODE_EXTRA_CA_CERTS only when it starts, which is why this is
+# the driver (agentgateway_demo.js or contextforge_demo.js), which builds the
+# world and keeps the assistant's page up. Node reads NODE_EXTRA_CA_CERTS only when it starts, which is why this is
 # a script of its own and not the first lines of the driver.
 set -eu
 B="${DEMO_BASE_URL:?DEMO_BASE_URL names the service}"
@@ -62,4 +63,6 @@ export STS_ADMIN_API_TOKEN
 export NODE_OPTIONS="--require /usr/src/sts/tests/tools/attach-admin-token.js"
 export CONFIG_FILE=./env/local.js
 cd tests/protocol
-exec node /usr/src/sts/tests/agent-gateways/agentgateway_demo.js
+# The driver: agentgateway's unless the script that started this names
+# another (contextforge-demo.sh names contextforge_demo.js).
+exec node "${DEMO_DRIVER:-/usr/src/sts/tests/agent-gateways/agentgateway_demo.js}"

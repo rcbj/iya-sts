@@ -474,4 +474,6 @@ its template with `evidenceClasses` set. It is `none` at first
 - [Agent identity](agent-identity.md): how the parts work together.
 - [Agent gateways](agent-gateways.md): the tested gateways and what each needs.
 - [Video: agentgateway, end to end](agentgateway-tutorial-video.md) and
-  [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md).
+  [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md);
+  [Videos: ContextForge registered as an agent](contextforge-videos.md) and
+  [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md).

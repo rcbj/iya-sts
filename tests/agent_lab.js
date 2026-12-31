@@ -242,7 +242,7 @@ async function world() {
   it.setup = async function (more) {
     log.debug('Entering setup().');
     const r = await it.at('/_setup', Object.assign({ base: it.realm.base,
-      gateway: { audience: GATEWAY, client: 'edge', pep: 'asks' },
+      gateway: { audience: GATEWAY, client: 'edge' },
       tools: TOOLS, agents: [{ name: 'worker', client: 'worker' },
         { name: 'helper', client: 'helper' }] }, more || {}));
     Object.assign(it.realm.registered, r.json.keys || {});
@@ -280,7 +280,7 @@ async function settingUp(t, w) {
   const one = await w.setup();
   const two = await w.setup();
   t.check(one.status === HttpStatus.OK && one.json.issuer === w.realm.base &&
-    Object.keys(one.json.keys).sort().join() === 'asks,edge,helper,worker' &&
+    Object.keys(one.json.keys).sort().join() === 'edge,helper,worker' &&
     one.text.indexOf('"d"') < 0 &&
     JSON.stringify(two.json.keys) === JSON.stringify(one.json.keys),
     '1b. it answers each client\'s public key, and keeps them', one.text);
@@ -297,7 +297,7 @@ async function settingUp(t, w) {
     { tools: [Object.assign({}, TOOLS[0], { audience: GATEWAY })] },
     { tools: [Object.assign({}, TOOLS[0], { operation: '' })] },
     { tools: [Object.assign({}, TOOLS[0], { name: '../x' })] },
-    { gateway: { audience: GATEWAY, client: 'edge' } }, { mode: 'open' },
+    { gateway: { audience: GATEWAY } }, { mode: 'open' },
     { lab: '../x' }, { caPem: 'not one' },
     { agents: Array.from({ length: CompanionProperties.LAB_NAMES },
       function (_, i) {
@@ -366,7 +366,9 @@ async function gateway(t, w) {
     t.check(call.json.error && call.json.error.data.reason ===
       (reason || 'not-permitted') && listed &&
       !r.forms.slice(forms).some(function (one) {
-        return one.get('client_id') === 'edge';
+        // The gateway's own AuthZEN token is no exchange.
+        return one.get('client_id') === 'edge' &&
+          one.get('grant_type') !== 'client_credentials';
       }), '3d. refused, and nothing exchanged: ' + what,
     call.text + list.text);
     log.debug('Leaving refuse().');
@@ -415,9 +417,9 @@ async function gateway(t, w) {
   const waits = await w.mcp(token, 'tools/call', { name: 'notes.read',
     _meta: { authorization_details: [DETAIL] } });
   t.check(waits.json.error.data.reason === 'approval-pending' &&
-    r.forms.pop().get('authorization_details') === JSON.stringify([DETAIL]),
-    '3f. the transaction goes to the exchange, and its wait is said',
-    waits.text);
+    r.forms.pop().get('authorization_details') === null,
+    '3f. an exchange that waits is said to, and what a call names in _meta ' +
+    'is not put in it', waits.text);
   await approvals(t, w, token);
   r.reset();
   r.registered.edge = r.registered.worker;
@@ -429,78 +431,121 @@ async function gateway(t, w) {
   log.debug('Leaving gateway().');
 }
 
-// A no that a person can lift, and one that nobody can.
+// A no that a person can lift, and one that nobody can: the agent asks for
+// the approval, or, where the lab says so, the gateway does.
 async function approvals(t, w, token) {
   log.debug('Entering approvals().');
   const r = w.realm;
   const ASK = { xacml_obligation: 'urn:sts:xacml:obligation:agent-approval',
                 approval: 'ciba', approver: 'urn:uuid:alice' };
-  const call = async function (says, details, issue) {
+  const asking = function (properties) {
+    return function () {
+      return { decision: false, context: { obligations: [{ id: 'o',
+        type: 'custom', properties: properties }] } };
+    };
+  };
+  const MODERN = { 'mcp-protocol-version': '2026-07-28' };
+  const ran = async function () {
+    return (await w.at('/_calls')).json.calls.filter(function (one) {
+      return one.kind === 'tool';
+    }).length;
+  };
+  const call = async function (says, issue, params, headers, as) {
     log.debug('Entering call().');
     r.reset();
     r.answer = says;
     r.issue = issue || r.issue;
     const before = { forms: r.forms.length, asked: r.questions.length,
-      tools: (await w.at('/_calls')).json.calls.filter(function (one) {
-        return one.kind === 'tool';
-      }).length };
-    const got = await w.mcp(token, 'tools/call', { name: 'notes.read',
-      _meta: details ? { authorization_details: details } : {} });
-    const all = (await w.at('/_calls')).json.calls;
+                     tools: await ran() };
+    const got = await w.mcp(as || token, 'tools/call', Object.assign({
+      name: 'notes.read' }, params), headers);
+    const result = got.json.result || {};
     log.debug('Leaving call().');
     return { data: (got.json.error || {}).data || {}, text: got.text,
-      result: got.json.result, asked: r.questions.slice(before.asked),
+      result: result, state: result.resultType === 'input_required'
+        ? String(result.requestState || '') : '',
+      asked: r.questions.slice(before.asked),
       exchanged: r.forms.slice(before.forms).filter(function (one) {
-        return one.get('client_id') === 'edge';
-      }).length, tools: all.filter(function (one) {
-        return one.kind === 'tool';
-      }).length - before.tools };
-  };
-  // The realm: a no that asks for an approval, until the token has it.
-  const until = function (after) {
-    return function (question) {
-      const holds = !!question.context.sts_agent.transaction;
-      return holds ? { decision: after } : { decision: false, context: {
-        obligations: [{ id: 'o', type: 'custom', properties: ASK }] } };
-    };
+        // The gateway's own AuthZEN token is no exchange.
+        return one.get('client_id') === 'edge' &&
+          one.get('grant_type') !== 'client_credentials';
+      }), tools: await ran() - before.tools };
   };
   const pending = function () {
     return { error: 'authorization_pending' };
   };
   const approved = function (form) {
-    const kept = JSON.parse(form.get('authorization_details'));
     return { claims: { aud: form.get('resource'), scope: form.get('scope'),
-      act: { sub: EDGE, act: { sub: WORKER } }, relationshipId: 'd-2',
-      sessionId: 's-2', authorization_details: kept } };
+      act: { sub: EDGE, act: { sub: WORKER } }, relationshipId: 'd-1',
+      sessionId: 's-2', authorization_details: JSON.parse(
+        form.get('authorization_details')) } };
   };
-  const bare = await call(until(true));
-  t.check(bare.data.reason === 'approval-needed' && !bare.exchanged &&
-    bare.data.approval.approver === ASK.approver &&
+
+  const bare = await call(asking(ASK), null,
+    { _meta: { authorization_details: [DETAIL] } }, MODERN);
+  t.check(bare.data.error === 'approval_required' && !bare.exchanged.length &&
+    JSON.stringify(bare.data.approval) === JSON.stringify(
+      { actions: ['read'], identifier: 'notes' }) &&
     bare.asked[0].asked.context.supported_obligations.join() === 'custom',
-  '3g. a no that a person can lift says so, and exchanges nothing',
-  bare.text);
-  const waits = await call(until(true), [DETAIL], pending);
-  t.check(waits.data.reason === 'approval-pending' && waits.exchanged === 1 &&
-    !waits.tools, '3g. with the transaction, the person is asked',
-  waits.text);
-  const no = await call(function () {
-    return { decision: false, context: { obligations: [{ id: 'o',
-      type: 'custom', properties: { xacml_obligation: 'urn:other' } }] } };
-  }, [DETAIL]);
-  t.check(no.data.reason === 'not-permitted' && !no.exchanged,
-    '3g. any other no is final, whatever the call names', no.text);
-  const yes = await call(until(true), [DETAIL], approved);
-  const last = yes.asked[1] ? yes.asked[1].asked : { subject: {},
-    context: { sts_agent: {} } };
-  t.check(yes.asked.length === 2 && last.subject.id === EDGE &&
-    last.context.sts_agent.session === 's-2' && yes.tools === 1 &&
-    JSON.stringify(last.context.sts_agent.transaction) ===
-      JSON.stringify(DETAIL), '3g. approved, the token itself is asked ' +
-    'about, and then the tool is called', yes.text +
-    JSON.stringify(yes.asked));
-  const still = await call(until(false), [DETAIL], approved);
-  t.check(still.data.reason === 'not-permitted' && !still.tools,
-    '3g. and a no to that token stops the call', still.text);
+  '3g. a no that a person can lift says what to ask for, and exchanges ' +
+    'nothing, whatever the call names', bare.text);
+  const no = await call(asking({ xacml_obligation: 'urn:other' }));
+  t.check(no.data.reason === 'not-permitted' && !no.exchanged.length,
+    '3g. any other no is final', no.text);
+
+  await w.setup({ gateway: { audience: GATEWAY, client: 'edge',
+                             approvals: 'gateway' } });
+  const args = { arguments: { amount: '10.00', note: 'n-1' } };
+  const old = await call(asking(ASK), pending, args);
+  t.check(old.data.error === 'approval_required' && !old.exchanged.length,
+    '3h. where the gateway asks, a caller that could not send the call ' +
+    'again is told as before', old.text);
+  const final = await call(asking({ xacml_obligation: 'urn:other' }), pending,
+                           args, MODERN);
+  t.check(final.data.reason === 'not-permitted' && !final.exchanged.length,
+    '3h. it asks nobody about a no that is final', final.text);
+  const first = await call(asking(ASK), pending, args, MODERN);
+  const form = first.exchanged[0] || new URLSearchParams();
+  const entry = (JSON.parse(form.get('authorization_details')) || [{}])[0];
+  t.check(!!first.state && first.exchanged.length === 1 && !first.tools &&
+    form.get('subject_token') === token && entry.actions.join() === 'read' &&
+    entry.identifier === 'notes' && entry.amount === '10.00' &&
+    entry.details.note === 'n-1' && form.get('scope') === 'lab.read',
+  '3h. it names the call in its own exchange, and the caller is to send it ' +
+    'again', first.text + form);
+  const back = Object.assign({ requestState: first.state }, args);
+  const again = await call(asking(ASK), pending, back, MODERN);
+  t.check(again.state === first.state && again.exchanged.length === 1 &&
+    again.exchanged[0].get('authorization_details') ===
+      form.get('authorization_details'),
+  '3h. the same call again is the same transaction', again.text);
+  const others = [
+    ['with other arguments', { requestState: first.state,
+      arguments: { amount: '99.00', note: 'n-1' } }],
+    ['with a state somebody changed', Object.assign({}, back, {
+      requestState: first.state.slice(0, -4) + 'AAAA' })],
+    ['from another session', back, r.agent(GATEWAY, { sessionId: 's-9' })],
+    ['on another delegation', back,
+      r.agent(GATEWAY, { relationshipId: 'd-9' })]];
+  for (const one of others) {
+    const got = await call(asking(ASK), approved, one[1], MODERN, one[2]);
+    t.check(got.data.reason === 'not-approved' && !got.exchanged.length &&
+      !got.tools, '3h. a call ' + one[0] + ' is not that call', got.text);
+  }
+  const denied = await call(asking(ASK), function () {
+    return { error: 'access_denied' };
+  }, back, MODERN);
+  t.check(denied.data.reason === 'not-approved' && !denied.tools,
+    '3h. a person who says no ends it', denied.text);
+  const taken = await call(asking({ xacml_obligation: 'urn:other' }), approved,
+                           back, MODERN);
+  t.check(taken.data.reason === 'not-permitted' && !taken.exchanged.length,
+    '3h. and so does a realm that no longer permits it', taken.text);
+  const yes = await call(asking(ASK), approved, back, MODERN);
+  t.check(yes.tools === 1 && yes.result.isError === false,
+    '3h. approved, the tool is called once, with the token for that call',
+    yes.text);
+  await w.setup();
   log.debug('Leaving approvals().');
 }
 
@@ -572,7 +617,7 @@ async function tool(t, w) {
   const door = GATEWAY + '/lab.enter';
   const declared = async function (scope) {
     await w.setup({ gateway: { audience: GATEWAY, client: 'edge',
-      pep: 'asks', scope: door },
+      scope: door },
     tools: [Object.assign({}, TOOLS[1], { audience: home, scope: scope })] });
     const said = [];
     for (const one of ['lab.read', 'lab.reading', home + 'lab.read']) {

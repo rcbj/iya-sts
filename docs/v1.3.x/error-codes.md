@@ -5645,7 +5645,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0331` | The delegator of a delegation is missing from the realm's directory, disabled, or its authority could not be read (#3028). | — |
 | `STS-AGENT-0350` | The agent register could not say which agent records an OAuth client, a SPIFFE ID or an attestation: there is no directory to ask, or an agent's stored records cannot be parsed and name it. The request is refused, never treated as an ordinary client's (#3028). | — |
 | `STS-AGENT-0351` | An OAuth client that is an agent's credential tried to authenticate and the credential has not been activated (#3028). | — |
-| `STS-AGENT-0352` | A refresh token or a GNAP rotation of an agent's token was refused: its delegation requires an approval, names another agent, or could not be read, its client is now another agent's, or its execution session was ended (#3028). | — |
+| `STS-AGENT-0352` | A refresh token or a GNAP rotation of an agent's token was refused: its delegation requires an approval, names another agent, or could not be read, its client is now another agent's, or its agent session was ended (#3028). | — |
 | `STS-AGENT-0353` | An assertion grant by an agent was refused because the delegation requires an approval, which the grant has nothing to carry (#3028). | — |
 | `STS-AGENT-0354` | An agent's token exchange was issued no refresh token, because an approval covers that exchange only, or the token is a workload grant or an identity assertion (#3028). | — |
 | `STS-AGENT-0355` | An agent's GNAP client asked for a token for a person on a user assertion, with nobody asked. It must derive from a token, on a delegation (#3028). | — |
@@ -5659,9 +5659,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0391` | An agent session was refused because the delegation it names was made to another agent (#3028). | — |
 | `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
 | `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
-| `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
-| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended, or the delegator has lost every scope, or an API, it is for; or a token that names no agent was presented, and its client has become an agent's since it was issued (#3028). | — |
-| `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
+| `STS-AGENT-0394` | An issuance was refused because the agent session it named belongs to another agent, delegation or audience (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its agent session has ended, or the delegator has lost every scope, or an API, it is for; or a token that names no agent was presented, and its client has become an agent's since it was issued (#3028). | — |
+| `STS-AGENT-0396` | A request named an agent session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
 | `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
 | `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
 | `STS-AGENT-0399` | An agent's own OAuth client asked the authorization endpoint for a token or an ID Token in the response itself (#3028). | — |
@@ -5719,7 +5719,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0499` | An answer to an agent's transaction was refused: no such request waits for the signed-in person, or they are no longer one of its approvers (#3028). | — |
 | `STS-AGENT-0500` | An answer to an agent's transaction was refused because it was already answered, at this node or another (#3028). | — |
 | `STS-AGENT-0501` | An answer to an agent's transaction could not be recorded because the claim store could not be asked (#3028). | — |
-| `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its agent session has ended (#3028). | — |
 | `STS-AGENT-0503` | An approval of an agent's transaction was refused because the session did not prove the authentication the delegation asks for, or not recently enough (#3028). | — |
 | `STS-AGENT-0504` | An answer to an agent's transaction was refused because the access token was issued to an agent's own OAuth client, or the register could not say (#3028). | — |
 | `STS-AGENT-0505` | An agent's token request was refused because the transaction it names is an operation or a resource the delegation does not list (#3028). | — |
@@ -5732,9 +5732,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0512` *(retired)* | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy, to say what an agent nobody assessed counts as, or to take a compromise mark off one (#3028). | — |
-| `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its execution session, which they may not end. The denial stands (#3028). | — |
-| `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
-| `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
+| `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its agent session, which they may not end. The denial stands (#3028). | — |
+| `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its agent session, which could not be found or ended. The denial stands (#3028). | — |
+| `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the agent session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
 | `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory, or the register of agents, could not say who was asking. Nothing was changed, and the request can be sent again (#3028, #539). | HTTP 503 (500 over SCIM) |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |

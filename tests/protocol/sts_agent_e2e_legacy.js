@@ -73,14 +73,14 @@ function bridging(kind, more) {
   log.debug('Leaving bridging().');
   return { name: kind.bridge, tools: [{ name: kind.tool,
     description: 'Reads ' + kind.bridge + '.', scope: 'work.read',
-    operation: 'read', collection: 'rows', backend: kind.backend }]
+    operation: 'work.read', collection: 'rows', backend: kind.backend }]
     .concat(more || []) };
 }
 
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'].concat(each('bridge')),
-  classes: ['read=read', 'pay=reversible'],
+  classes: ['work.read=read', 'pay=reversible'],
   backends: ALL.map(function (kind) {
     return { name: kind.backend, kind: kind.kind, over: kind.over,
              records: { rows: [{ id: '1', text: kind.found }],
@@ -171,9 +171,16 @@ async function through(s, name) {
   audit: { action: 'agent.session.opened',
            session: called.claims.sessionId } });
   const at2 = 'backend:' + kind.backend;
+  // A SAML assertion's delegates are the whole chain the token beneath it
+  // names: agents and applications alike, so a gateway that is only an
+  // application is a delegate by its client (rcbj, 2026-12-30: the full
+  // chain is kept for applications, agents and a mix of both). The client
+  // the person signed in to, beneath the first agent, is the kit's to add
+  // where the realm names it (`agentsAgree()`, #3694).
   const out = await s.step({ number: '2 and 3, ' + name, say: 'The bridge ' +
     'asked Iya-STS for ' + kind.what + '. What it got names Alice as the ' +
-    'person' + (kind.kind === 'saml' ? ' and every agent as a delegate.' : '.'),
+    'person' + (kind.kind === 'saml'
+    ? ' and every party of the chain as a delegate.' : '.'),
   facts: Object.assign({ audience: kind.backend }, facts,
     kind.kind === 'saml' ? { agents: [kind.bridge].concat(acting) } : {}),
   token: { none: 'It is no token. Step 5 shows what the ' +
@@ -225,10 +232,10 @@ function message(operation, security) {
 
 async function refusals(s) {
   log.debug('Entering refusals().');
-  // A good token of the realm's, and nobody's secret.
-  await kit.admin(s.base, '/applications/add', { application: s.gatewayApi,
-    attribute: 'oauthGrantType', value: 'client_credentials' });
-  const got = await s.token(s.gatewayApi, { scope: '',
+  // A good token of the realm's, and nobody's secret: the gateway's own,
+  // for itself, with client credentials, a grant its one application has
+  // in every world. Neither back end takes it.
+  const got = await s.token(s.gatewayClient, { scope: '',
     grant_type: 'client_credentials' });
   const token = got.json.access_token;
   assert.ok(token, got.text.slice(0, 300));
@@ -364,7 +371,7 @@ async function scenario(s) {
   }
   const grant = await s.grant('alice', 'assistant', { scopes: ['work.read'],
     services: each('bridge'), backends: each('backend'),
-    bridges: each('bridge'), operations: ['read'], days: 1,
+    bridges: each('bridge'), operations: ['work.read'], days: 1,
     depth: s.gateway.can.exchanges ? 3 : undefined });
   await s.connect('alice', 'assistant');
   await through(s, 'saml');

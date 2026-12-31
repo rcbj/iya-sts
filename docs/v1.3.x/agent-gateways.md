@@ -20,8 +20,9 @@ identifies the agent, issues the token for each tool, and decides each call.
 **It never forwards the person's token.** A tool that receives a token
 addressed to somebody else has to refuse it.
 
-The gateway is an application in the realm, and not an agent. It acts for
-the agent that called it, which the person delegated to. The application of
+The gateway is one application in the realm. It may also be registered as
+an agent, and it is still that one application. It acts for the agent that
+called it, which the person delegated to. The application of
 that agent's client names the gateway's client in `oauthAgentGateway`. The
 gateway may then exchange the agent's token when the token is addressed to the
 gateway itself: its `aud` names the gateway's client, the gateway client's
@@ -144,9 +145,13 @@ the one transaction, and calls through the gateway with that token once the
 person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
-the Resource Authorization Server. No gateway here asks for an approval
-itself, with the transaction in its own token exchange. That way is not
-available yet.
+the Resource Authorization Server.
+
+A gateway can also ask for the approval itself, as an option: it names the
+transaction in its own token exchange, the person is asked there, and it
+makes the call once they have approved. None of the four does that. The
+agent lab's own gateway in the test companion can, with
+`gateway.approvals` set to `gateway`; it is off by default.
 
 **A gateway that asks by [external
 authorization](external-authorization.md) instead can.** Iya-STS then asks the
@@ -362,10 +367,12 @@ expires or the realm refuses it. Keep the lifetime of these tokens short.
    servers' audiences, the resources and the operations, one of which is the
    operation a listing asks for. Give each operation the agent runs alone a
    [class](agent-governance.md#what-an-agent-may-do-alone): one the realm gave no
-   class needs a person's approval every time. Nobody delegates to the
-   gateway.
-5. Whoever asks for the decision, the gateway or the tool, as an
-   [AuthZEN caller](authzen.md) scoped to the gateway's application.
+   class needs a person's approval every time. The person does not
+   delegate to the gateway. Where the gateway is also an agent, the agent
+   hands it a delegation below the person's.
+5. Whoever asks for the decision, the gateway or the tool server, as an
+   [AuthZEN caller](authzen.md) on its own application, scoped to the
+   application it asks about. Neither is given another application for it.
 6. The service's Root certificate, where the gateway reads its trusted
    authorities. Never turn verification off.
 
@@ -375,34 +382,20 @@ exchanged for, and refuses to exchange it for another. A gateway that opens
 several tool servers for one inbound token gets a token for the first, and is
 refused for the rest.
 
-### Why the applications stay separate
+### One application for each party
 
-The assistant in the worked example uses two applications.
+**Each party is one application, and one party is never two.** A role a
+party plays is a setting on its application, not another application.
 
-The application the person signs in to has the authorization-code grant
-and a redirect URI. It holds that person's session. The agent's client
-has the token-exchange grant. It is the credential recorded on the agent,
-and it is who asks for the next token. They stay two. One client would
-let the browser client exchange tokens for tools, and would record the
-sign-in client as the agent's credential.
-
-A gateway adds three records, for three roles. This service asks for the
-split. The tested gateways use the same three. They do not add another.
-
-| Record | What it is |
+| Party | Its one application |
 |---|---|
-| The gateway's audience | The application the inbound token is addressed to |
-| The gateway's client | Named in `oauthAgentGateway` on the agent's client. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
-| The decision caller | By default a client certificate in `authzen-peps`, scoped to the gateway's application. A caller that authenticates with a token is a third application, with `client_credentials` and the evaluate permission, and it is not the client that exchanges tokens |
+| The assistant | The application Alice signs in to and the agent's client: the authorization-code grant and a redirect URI for her sign-in, and the token-exchange grant for the next token. It is the credential recorded on the agent |
+| The gateway | Its audience, the address a token for it is issued to, in `oauthAudience`. Its client, named in `oauthAgentGateway` on the agent's application, exchanges that token for one addressed to a tool, and is not given `refresh_token`. Where it asks AuthZEN, it asks as this application: by a client certificate in `authzen-peps`, or by a token from `client_credentials` with the evaluate permission. It may also be registered as an [agent](agents.md), as ContextForge is in the [tutorial](contextforge-tutorial-hands-on.md), and it stays one application |
+| The payroll service | Its audience and its permissions. Where the gateway asks nobody, the service asks AuthZEN for itself, as this application, scoped to it |
 
-The tool server is a further application, with its own audience. A
-payroll demonstration therefore shows the person's sign-in application,
-the agent's client, the three gateway records, and the payroll
-application.
-
-A grouping on the console would only be a view of those records.
-Collapsing them into one application would mix who a token is for, who
-asks for the next token, and who may ask for a decision.
+A payroll demonstration therefore has three applications: the assistant's,
+the gateway's and the payroll service's. A grouping on the console would
+only be a view of them.
 
 ### agentgateway
 
@@ -472,19 +465,34 @@ front of a model provider or of another agent.
 
 ### ContextForge
 
-[Iya-STS and ContextForge: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=G62RRMs6FIo)
-(25 min 54 s) follows one run with ContextForge as an application of the
-realm. Alice asks her assistant to list her unpaid invoices, then to pay one.
-Each call that makes that happen is a step on one large sequence diagram,
-with every token decoded beside it: her sign-in, the identity assertion and
-its redemption, the token exchanges, the AuthZEN decisions, her approval of
-the payment, and her taking the delegation back. Iya-STS runs in product
-mode.
+Two films show ContextForge registered as an agent of the realm, sending a
+token about itself as the actor token in each exchange. Each agent is on an
+[agent host](agents.md#agent-hosts) of its own, and the host names the
+agent's application.
 
-{% include video.html file="contextforge-diagram-film.mp4" length="25 min 54 s" %}
-[Watch on YouTube](https://www.youtube.com/watch?v=G62RRMs6FIo)
+[Iya-STS and ContextForge as an agent: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=r1MwDgkMCbI)
+(29 min 9 s) follows one run. Alice asks her assistant to summarize this
+week's payroll exceptions, then to pay a bill from Acme. Each call that makes that happen is a step on one
+large sequence diagram, with every token decoded beside it: her sign-in, the
+identity assertion and its redemption, the token exchanges, the AuthZEN
+decisions, her approval of the payment, and her taking the delegation back.
+Iya-STS runs in product mode.
 
-How it was made is on
+{% include video.html file="iya-sts-contextforge-as-agent-diagram-film-v2.mp4" length="29 min 9 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=r1MwDgkMCbI)
+
+[Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY)
+(42 min 31 s) is the same story on the screens of the people in it: the
+administrator's setup, Alice, Dana and ContextForge's own pages, in product
+mode. [Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md)
+takes you through it on your own machine.
+
+{% include video.html file="iya-sts-contextforge-as-agent-tutorial-v4.mp4" length="42 min 31 s" %}
+[Watch on YouTube](https://www.youtube.com/watch?v=bR_AA0ikItY)
+
+Both films, with their chapters, are on
+[Iya-STS and ContextForge, in two videos](contextforge-videos.md). How they
+were made is on
 [How the videos are made](how-the-videos-are-made.md#contextforge-diagram-video).
 
 - Add the realm as an SSO provider with `trusted_for_api_auth` and the
@@ -498,8 +506,28 @@ How it was made is on
   whose token has none, is not let in: it is answered 401.
 - Register each tool server with `oauth_config` set to
   `grant_type: token-exchange`, the realm's token endpoint, the server's
-  audience as `target_audience`, and `subject_token_type` set to the access
-  token type.
+  audience as `target_audience`, `subject_token_type` set to the access
+  token type, and `actor_token_source: client_credentials`.
+- **Register ContextForge as an [agent](agents.md) too.** Make its
+  [host](agents.md#agent-hosts) first, *Gateway server* in the films, and
+  set ContextForge's application on the host. The agent names that host and
+  has no client or credential of its own: it acts as the host's
+  application. An agent given a client of its own uses that application
+  instead of the host's. Give ContextForge's client the
+  `client_credentials` grant. With
+  `actor_token_source` set, ContextForge first gets a token about itself
+  with client credentials, at the same token endpoint, and sends it as the
+  actor token beside the agent's token. The realm names ContextForge's
+  agent in the new token's `act`, acting for the calling agent, and decides
+  the exchange on a delegation the calling agent hands ContextForge below
+  the person's ([a gateway also registered as an agent](#a-gateway-also-registered-as-an-agent)).
+  The calling agent's application names ContextForge's client in
+  `oauthAgentGateway` and in `appAllowedToDelegateTo`, and the
+  person's delegation lets the agent pass it on to ContextForge, with two
+  agents in a row. ContextForge can also be run as an application only,
+  without the actor token, and its exchanges are still decided; registering
+  it as an agent is the semantically accurate way, because every party that
+  acted is named in the token and in the audit trail.
 - List the addresses it may dial inside your network in
   `SSRF_ALLOWED_NETWORKS`, rather than turning that protection off.
 - To put it in front of another agent, set `AUTH_HEADER_NAME` to a header of
@@ -516,3 +544,42 @@ It asks no AuthZEN decision point, so the tool has to. **Its catalog is shared
 by its callers**: it is filled by one caller's refresh and shows what the realm
 let that caller see. A tool another caller may not use can be listed to them,
 and is refused when they call it.
+
+Its plugins can ask instead: an external plugin on its `tool_pre_invoke` hook
+can call the realm's AuthZEN endpoint before each call, so the tool no longer
+has to. [The decision at ContextForge](contextforge-tutorial-hands-on.md#design-note-the-decision-at-contextforge)
+outlines it.
+
+**Give every person one role, once.** Name a role in the provider's
+`provider_metadata` as `default_role`, and ContextForge gives it to each
+person the realm signs in on their first call, so nobody is set up in
+ContextForge one by one. The tutorial's role, `agent-caller`, holds
+`gateways.read`, `gateways.update`, `servers.read`, `servers.use`,
+`tools.read` and `tools.execute`.
+
+#### Run the ContextForge tutorial yourself
+
+The ContextForge tutorial can be tried by hand too, in product mode, as in
+the film
+[Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent](https://www.youtube.com/watch?v=bR_AA0ikItY).
+From the top of the checkout:
+
+```bash
+tests/agent-gateways/contextforge-demo.sh up      # build, start, set up
+tests/agent-gateways/contextforge-demo.sh status  # what runs, and the URLs
+tests/agent-gateways/contextforge-demo.sh down    # remove all of it
+```
+
+`up` starts Iya-STS (with postgres) in product mode, ContextForge 1.1.3,
+Mailpit and the companion, and sets up the realm and ContextForge as the
+film's administrator did, with ContextForge registered as an agent and
+sending an actor token. It prints each person's user name, password and
+authenticator-app secret, all generated by that `up` and deleted by `down`.
+[Try the ContextForge tutorial yourself](contextforge-tutorial-hands-on.md)
+takes you through the story: Alice delegates, the assistant hands
+ContextForge part of her delegation, the assistant reads through ContextForge
+with an identity assertion, she revokes, and a payment waits
+until she approves it. The defaults are 8081 for the service, 9900 for the
+assistant's page, 9700 for the companion, 8025 for Mailpit and 4444 for
+ContextForge, each published on `127.0.0.1`; the script's header lists the
+settings that change them.

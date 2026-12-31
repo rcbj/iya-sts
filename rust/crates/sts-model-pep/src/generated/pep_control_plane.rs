@@ -564,7 +564,7 @@ pub mod components {
         /// The delegation an agent acts on.
         #[serde(rename = "relationshipId", default, skip_serializing_if = "Option::is_none")]
         pub relationship_id: Option<String>,
-        /// The agent's execution session.
+        /// The agent session.
         #[serde(rename = "sessionId", default, skip_serializing_if = "Option::is_none")]
         pub session_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

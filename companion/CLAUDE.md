@@ -325,10 +325,16 @@ declares a permission of the tool's name where one is to go through to it.
 What must stay true:
 
 * **A no that a person can lift says so** (use case 14.2), in the obligation
-  the gateway declares (`custom`). With `_meta.authorization_details` in the
-  call it exchanges, which asks the person, and asks AuthZEN about the token it
-  gets back before it calls the tool. Without them it answers
-  `approval-needed`. Any other no is final.
+  the gateway declares (`custom`). **The agent asks for the approval, unless
+  `_setup` says `gateway.approvals: "gateway"`.** By default the call is
+  answered `approval_required` with the operation and the resource, and what a
+  call names in `_meta` is not used. Where the gateway asks, it puts the call's
+  arguments in its own exchange and answers MCP's `input_required`, and the
+  same call is sent again with its `requestState`, which permits nothing and
+  is good for no other call. It works with the gateway as an application and
+  as an agent. A consequential operation has to give a reason, and only the
+  agent knows it, so there it is an argument of the call. Any other no is
+  final.
 * **The gateway enforces and never decides.** `tools/list` asks about each
   tool, `tools/call` asks again, and an answer is used once. A rule about who
   may use a tool belongs in the realm's `agent-authorization` policy.
@@ -397,7 +403,8 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   has to be here.
 * `agent_key.js`: the key an agent's tokens are bound to, and its proofs (RFC
   9449). **The lab's own gateway takes a bound token only with a fresh proof
-  for that request**, and a service, where nobody can check one, takes none.
+  for that request**, and so does a service an agent calls directly. A
+  gateway that passes a bound token on without the proof is refused there.
   A task's `proof` has it go wrong on purpose.
 * `agent_outbound.js`: the gateway another organization's requests leave by.
   It forwards to the address its route names and reads nothing.
@@ -427,10 +434,16 @@ what discovery hid from it.
   the token. A job names the secrets it knows, and each row answers which of
   them were in it.
 
-**With `model.retrieval` the lab's gateway reads for the model**: it exchanges
-the token of whoever asks, calls that one tool for them, and puts the answer
-before the question. It asks the provider nothing when the read is refused, and
-the provider never has the token.
+**The lab's gateway reads nothing for anybody** (rcbj, 2026-12-28): a gateway
+is an application, never an agent, and acts for nobody who comes to it
+themselves. What a person may read is a tool their agent calls, and the
+gateway exchanges the agent's token for it. In front of a model it passes the
+question on with its own key, and the provider never has a token.
+
+**An approval is the agent's to ask for, never the gateway's.** A call that
+needs one is answered `approval_required`, with the operation and the
+resource, as the realm answers a published gateway's external authorization,
+and the gateway exchanges the token it is sent where that token was issued.
 
 **A tool that is not there and one that is not permitted are refused in the
 same words**, by the gateway and the service. Two answers would tell a caller
@@ -529,8 +542,8 @@ that fails its signature or its nonce signing nobody in. Section 12 holds
 where `/agent-lab` is dispatched; `tests/agent_lab.js` holds the lab against a
 stand-in realm, and `tests/agent_lab_parties.js` a scenario's parties.
 
-**THREE PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js` and
-`sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where
+**FOUR PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js`,
+`sts_agent_gateway_approval.js` and `sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where
 it is unset, and the remote PEP's has since #1760, and so it is on the
 test stack: `docker-compose-run-tests.yml`'s `companion`, in every local
 mode, pinned at `.49`, with `XACML_PEP_UPSTREAM_URL=http://companion:9700`
