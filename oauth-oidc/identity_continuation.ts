@@ -172,7 +172,9 @@ class IdentityContinuation {
       // what the person has here: everything else is read after it.
       const named = IdentityAssertionIssue.namedBy(input);
       const refused = await IdentityContinuation.homeRefusal(input, named);
-      if (!refused && typeof input.readActor === 'function') {
+      // Where nobody can be named, `prepare()` refuses, and an actor's own
+      // credential is not spent on that.
+      if (!refused && named && typeof input.readActor === 'function') {
         input.actor = await input.readActor();
       }
       const ready = refused || IdentityAssertionIssue.prepare(input);

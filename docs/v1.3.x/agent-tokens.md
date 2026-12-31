@@ -390,7 +390,10 @@ issuer. A client that does not authenticate is refused with
 `invalid_client` (`STS-AGENT-0900`). An `audience` that is not exactly one
 server is `invalid_target` (`STS-AGENT-0901`), and a subject token that is
 not an ID Token or refresh token this server issued to that client is
-`invalid_request` (`STS-AGENT-0902`). A named Resource Authorization
+`invalid_request` (`STS-AGENT-0902`). So is one about a person this service
+never verified (`STS-AGENT-1076`): the result of a development-mode
+[exchange of a token from elsewhere](delegation.md), or anything refreshed or
+exchanged from it. A named Resource Authorization
 Server does not issue one (`STS-AGENT-0603`). That issuance is not the
 decision to allow the API. The assertion is redeemed at a **Resource
 Authorization Server**, a

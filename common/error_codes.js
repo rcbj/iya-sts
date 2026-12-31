@@ -29083,6 +29083,12 @@ const CODES = [
     summary: 'An identity assertion was not issued because the token ' +
       'presented is about nobody this realm holds now. Nothing was signed.',
     spec: 'HTTP 400 invalid_grant' },
+  { code: 'STS-AGENT-1076',
+    summary: 'An identity assertion, or a JWT authorization grant, for ' +
+      'another authorization server was not issued because the person it ' +
+      'would name was never verified here: the subject token carries ' +
+      'sts_unverified_subject. Nothing was signed.',
+    spec: 'RFC 8693 section 2.2.2 invalid_request' },
   { code: 'STS-AGENT-1020',
     summary: 'A person\'s approval of an agent\'s transaction did not ' +
       'carry over to the gateway registered as an agent directly below it, ' +
