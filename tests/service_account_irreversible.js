@@ -42,7 +42,9 @@
 //        B3 delete of the last owner (0065);
 //        B4 the bound DN deleting itself (0066);
 //        B5 the bound DN deleting the group that is its only way (0067);
-//        B6 another bound DN deleting an owner while one remains.
+//        B6 another bound DN deleting an owner while one remains;
+//        B7 the bound DN deleting itself where its name, stored by an older
+//           version, holds a credential attribute, which no text may show.
 //   C. THE CONSOLE: no "Make them an ordinary person" button and the
 //      permanent note in its place; the Make carries the unfolded warning
 //      and a REQUIRED, unnamed checkbox ahead of it, which every other
@@ -363,6 +365,25 @@ async function theLdapModify(t) {
       'STS-SVCACCT-0065', dn, ann, [['delete', 'stsServiceAccountOwner']],
       function () {
         return ownerDns('svcl').length === 1;
+      });
+    const held = 'cn=svcl-held+userPassword=held-in-a-name' +
+                 dn.slice(dn.indexOf(','));
+    ldap.directoryHooks.applyEntry(realms.currentId(), held.toLowerCase(), {
+      dn: held, attributes: {
+        objectclass: ['top', 'person', 'organizationalPerson',
+                      'inetOrgPerson'],
+        cn: ['svcl-held'], sn: ['Held'], uid: ['svcl-held'] },
+      createdAt: '20260101000000Z', modifiedAt: '20260101000000Z',
+      origin: 'ldap' });
+    const added = await modify(dn, bo, [
+      ['add', 'stsServiceAccountOwner', held]]);
+    t.check(added.ok !== false && ownerDns('svcl').length === 2,
+            'B7a. an owner whose stored name holds a credential attribute',
+            JSON.stringify(added));
+    await refusedOverLdap(t, 'B7. it is refused deleting itself too',
+      'STS-SVCACCT-0066', dn, held,
+      [['delete', 'stsServiceAccountOwner', held]], function () {
+        return ownerDns('svcl').length === 2;
       });
   });
   log.debug('Leaving theLdapModify().');
