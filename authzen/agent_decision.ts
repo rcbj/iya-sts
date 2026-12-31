@@ -97,6 +97,7 @@ import errorCodes = require('../common/error_codes');
 import agentQuestion = require('../common/agent_question');
 import verdicts = require('../xacml/agent_verdicts');
 import model = require('../xacml/xacml_model');
+import SubjectUrn = require('../common/subject_urn');
 
 type Json = any;
 
@@ -130,7 +131,9 @@ const URN = 'urn:uuid:';
 
 const CLIENT_URN = 'urn:sts:client:';
 
-const APPLICATION_URN = 'urn:sts:application:';
+// An application's name, as a client certificate's SAN URI carries it;
+// the one spelling of the form is `common/subject_urn.ts`'s (#1827).
+const APPLICATION_URN = SubjectUrn.APPLICATION;
 
 const SPIFFE = 'spiffe://';
 
