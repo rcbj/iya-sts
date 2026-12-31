@@ -1611,9 +1611,35 @@ function sweepJob(t) {
 
 // THE APPLICATION BY EITHER NAME (#3426): `ledger`, whose client_id is
 // `ledger-client`; and `desk`, whose client_id `wiki-n` is also the
-// identifier of another application.
+// identifier of another application. An application's names are its own
+// since #3586, so a write can no longer make `desk` (the write is refused,
+// STS-AGENT-1030); a realm that held the pair before still does, and `desk`
+// is made as it was then, with the registry's lookups of who answers to a
+// name stubbed out for that one create (`sharedBefore()`).
 const NAMED = [['ledger', 'ledger-client'], ['wiki-n', 'elsewhere'],
                ['desk', 'wiki-n']];
+
+// A create that the check of another application's names does not see: a
+// name two applications shared before #3586 (`tests/agent_application_
+// names.js`'s `unchecked()`).
+function sharedBefore(applications, fn) {
+  log.debug('Entering sharedBefore().');
+  const real = { name: applications.everyForName,
+                 client: applications.everyForClientId };
+  applications.everyForName = function () {
+    return [];
+  };
+  applications.everyForClientId = function () {
+    return [];
+  };
+  try {
+    return fn();
+  } finally {
+    applications.everyForName = real.name;
+    applications.everyForClientId = real.client;
+    log.debug('Leaving sharedBefore().');
+  }
+}
 
 // What an OAuth 2.0 request naming the application by `name` is decided on,
 // as the issuance gate resolves it.
@@ -1647,8 +1673,12 @@ function eitherName(t) {
   log.debug('Entering eitherName().');
   const applications = require('../common/applications');
   const created = NAMED.map(function (one) {
-    const out = applications.createApplication({ identifier: one[0],
-      protocols: ['oauth2'], fields: { oauthClientId: [one[1]] } });
+    const make = function () {
+      return applications.createApplication({ identifier: one[0],
+        protocols: ['oauth2'], fields: { oauthClientId: [one[1]] } });
+    };
+    const out = one[0] === 'desk' ? sharedBefore(applications, make)
+      : make();
     return out.ok ? '' : JSON.stringify(out.errors);
   }).filter(Boolean);
   t.check(!created.length && applications.clientIdentifierOf('wiki-n') ===

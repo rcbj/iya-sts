@@ -927,10 +927,73 @@ protocol uses, by its identifier. The host is found from that application:
 the OAuth client that asks for the token belongs to an application, and
 exactly one host in the realm has to name it. A client whose application is
 on no host, or a client id two applications register with a host each, is an
-agent with no host, and no token is issued about it. The same is asked of an
+agent with no host, and no token is issued about it.
+
+**An agent that uses only GNAP is found the same way, through its
+application's identifier.** A GNAP client is an application with an
+identifier and a GNAP instance identifier (`gnapInstanceId`), and it need
+register no OAuth client id. An agent's credential names it by the
+application's identifier (an `oauth-client` credential whose `ref` is the
+identifier), and the host that names that application is the agent's. A
+GNAP request is placed on the host by any name its client goes by: the
+application's identifier, its instance identifier, or a client id it
+registers. A name that two applications answer to, as an identifier, an
+instance identifier or a client id, which can only be one written before
+the rule below, puts the agent on both hosts, as a client id two
+applications register does: a hold at either stops it, and no token that
+needs its one host is issued. The same hosts decide who the
+host's own Agent Supervisors supervise. The same is asked of an
 AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
 row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
+
+**An application's names are its own.** A write that gives an application
+an identifier, an instance identifier or a client id that another
+application in the realm already goes by, as any of the three, is refused
+(`STS-AGENT-1030`), at every door, and an application entry is always a
+direct child of `ou=applications`: an LDAP add, modify or rename that puts
+an identifier, an instance identifier or a client id on an entry below one
+is refused (`namingViolation`, `STS-AGENT-1034`). The doors are the console, `/admin-api`, an LDIF
+import, an LDAP add, modify or rename (`constraintViolation`), and an OpenID
+Federation registration. An application's client id may be its own
+identifier. **Two applications can rarely share one OAuth client id now**:
+the first application to hold a client id is usually named by it (a
+registration, or a create from the console), so a second application that
+lists it is refused as naming the first one's identifier. Give each
+application a client id of its own. A name two applications
+shared before this rule is not taken from either, and does not stop their
+other changes. Where whether another application goes by the name cannot be
+read, the write is refused too (`STS-AGENT-1031`). Two writes that give one
+name to two applications at once, on two nodes, cannot both succeed.
+
+**On a host that names Agent Supervisors of its own, an application's names
+are a Security Administrator's to change.** Adding or removing an instance
+identifier or a client id, or renaming the identifier, moves agents onto or
+off that host, so on an application such a host names it is a Security
+Administrator's act. A host keeps naming an application after it is deleted,
+so deleting an application such a host names, and creating or importing an
+application with an identifier or client id such a host names, are treated
+the same way.
+
+**Under [two-person approval](admin-console.md#two-person-approval) these
+acts are refused, not held**, on the console and `/admin-api`
+(`STS-AGENT-1047`) and over LDAP (`STS-AGENT-1032`), wherever another
+administrator could decide them. The delete is refused too. Change the host first: take its Agent Supervisors and operation classes
+away, or name another application on it, which under two-person approval
+a second administrator approves; then make the change, and give the host
+its rules back. Where nobody else could decide, the act runs, as
+any act two-person approval would hold does.
+
+**Restoring or moving a realm whose applications share names.** A realm
+written before this rule may hold two applications that answer to one name.
+Both keep working where they are. But importing both into a fresh realm,
+from their LDIF exports or over LDAP, is refused at the second one
+(`STS-AGENT-1030`). Before you export, find the pairs. The service's log records
+a client id that two applications register (`STS-REG-0026`), and the second
+import's refusal names the application that already holds the name. For
+each pair, take the name off the application that should not answer to it,
+or give one application a name of its own, then import again. An agent
+whose credential names the old name must then be given the new one.
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners` and `application`, and optionally `operators`, `roles`,
@@ -1126,7 +1189,8 @@ lifted, if it has not expired. A hold on any host of the agent stops it.
 **The hosts of an agent include every host it was issued a token on, and
 every host its client ids and platforms were on before they moved**, so a
 hold there still stops it after its application is deleted or renamed,
-after its client id is taken off the application, after its host names
+after its client id is taken off the application, after its GNAP instance
+identifier is removed or changed, after its host names
 another application, or after a platform names another host or is removed,
 whether the hold was placed before or after that change. Where that cannot
 be recorded, the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`), at

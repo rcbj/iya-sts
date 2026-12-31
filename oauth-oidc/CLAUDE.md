@@ -4656,6 +4656,31 @@ rather than passed by each grant, for the reason that closure already gives
 about the client certificate: every grant mints through it, so a seventh added
 later inherits the decision without its author having to know it exists.
 
+## A TOKEN ABOUT A CLIENT COMES WITH NO ID TOKEN (#3705, 2026-12-30)
+
+**rcbj: "We must NOT issue an ID Token for client_credentials grant."** No
+setting, neither mode, whatever scope was asked for. `idToken()` asks
+`aboutPerson()` and answers `''` for a subject that is a client, an agent or a
+workload, and `tokenSet()` and GNAP's assertions leave the member out, so an
+exchange or a refresh of a client's own token has none either. `openid` stays
+on the access token and in the answer's `scope`, which RFC 6749 section 5.1
+has say what was granted. The issuance policy is still asked about the ID
+Token for that scope (`issuanceKindsOf()`), so who is refused an access token
+did not change. `tests/client_no_id_token.js`.
+
+**Nor has an exchange about nobody this service knows (#3711).** Development
+exchanges a token it cannot verify, and it may name anybody. The exchange asks
+`exchangeAboutNobody()` before it records the subject, and `about_nobody` goes
+to `aboutPerson()` and into the refresh token (inside the JWE), so no refresh
+brings an ID Token either. **Known** is a person with an entry in the realm, a
+client's own subject resolved to one (`personBehind()`), and whoever a declared
+issuer's assertion or a Kerberos ticket names. Recording the subject makes an
+entry in development, as every accepted name does; it says it was made for
+such a token (`TOLD_ONLY_NOTE` in `ldap/ldap_server.js`), and until something
+else is written beside that it is nobody known, so the same token presented
+twice is answered alike. The access token is the same.
+`tests/unknown_subject_no_id_token.js`.
+
 ## THERE ARE EXACTLY TWO PLACES THIS MODULE HANDS BACK SEVERAL CREDENTIALS AT ONCE, AND BOTH NOW SAY SO (2026-09-05)
 
 `/admin/tokens` lists one row per REPLY rather than one per credential, and what

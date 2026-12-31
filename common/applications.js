@@ -18770,6 +18770,10 @@ function buildListing(backing) {
     // door offered an unknown handle knows without a walk of the listing.
     anyOpaqueFormat: false,
     byClientId: new Map(),
+    // #3586: the other names a credential may call an application by, its
+    // identifier and each GNAP instance identifier (`gnapInstanceId`), so an
+    // agent that uses only GNAP is found on its host without a walk.
+    byName: new Map(),
     byAudience: new Map(),
     byAppliesTo: { wstrustAppliesTo: new Map(), samlEntityId: new Map() },
     byWsfedRealm: new Map(),
@@ -18808,6 +18812,14 @@ function buildListing(backing) {
     const fields = item.record.fields;
     valuesOf(fields.oauthClientId).forEach(function (value) {
       indexInto(listing.byClientId, String(value), item);
+    });
+    // Trimmed, as `everyForName()` trims the name it is asked.
+    [String(item.record.identifier || '')].concat(
+      valuesOf(fields.gnapInstanceId)).forEach(function (value) {
+      const name = String(value).trim();
+      if (name) {
+        indexInto(listing.byName, name, item);
+      }
     });
     valuesOf(fields.oauthAudience).forEach(function (value) {
       indexInto(listing.byAudience, String(value), item);
@@ -20986,6 +20998,33 @@ function everyForClientId(clientId) {
   }
   const found = byStanding(lookedUp('byClientId', wanted), wanted);
   log.debug("Leaving everyForClientId(). " + found.length + ".");
+  return found;
+}
+
+// EVERY APPLICATION A CREDENTIAL'S NAME CALLS BY ITS IDENTIFIER OR BY A GNAP
+// INSTANCE IDENTIFIER (#3586), in `forClientId()`'s order. A GNAP client is
+// an application with an identifier and a `gnapInstanceId`, and has no OAuth
+// client id: an agent whose credential names it by either is on the host
+// that names the application (`agent_hosts.ts`, `hostsOfClient()`), which
+// asks this beside `everyForClientId()`. Matched exactly, as a client id is:
+// two spellings are two names. Read off the listing's index; a store that
+// cannot be read throws, and the caller refuses.
+/**
+ * Lists every application whose identifier is this name, or whose
+ * `gnapInstanceId` lists it, matched exactly, in `forClientId()`'s order.
+ *
+ * @param name - the name
+ * @returns the views, possibly none
+ */
+function everyForName(name) {
+  log.debug("Entering everyForName().");
+  const wanted = String(name == null ? '' : name).trim();
+  if (!wanted) {
+    log.debug("Leaving everyForName(). Nothing was asked for.");
+    return [];
+  }
+  const found = byStanding(lookedUp('byName', wanted), wanted);
+  log.debug("Leaving everyForName(). " + found.length + ".");
   return found;
 }
 
@@ -23651,6 +23690,7 @@ module.exports = {
   // Every entry registering it, for a caller choosing among them (the token
   // exchange's Kerberos output, which wants the Kerberos service).
   everyForClientId: everyForClientId,
+  everyForName: everyForName,
   isResourceServer: isResourceServer,
   API_PERMISSIONS: API_PERMISSIONS,
   // And the WS-Trust / SAML spelling of forAudience(), exported for

@@ -60,6 +60,18 @@
 // register's index and the hosts' own; it does not walk the hosts, does not
 // open a session and does not resolve the client id under ou=agents.
 //
+// A CREDENTIAL'S NAME IS NOT ONLY A CLIENT ID (#3586, rcbj 2026-12-29: "an
+// application object must be registered in the directory and it has a unique
+// identifier"). A GNAP client is an application with an identifier and a
+// GNAP instance identifier (`gnapInstanceId`) and need register no OAuth
+// client id, and an agent's credential names it by its identifier. So
+// `hostsOfClient()` finds the applications a name calls by either index of
+// the register: the client ids (`everyForClientId()`), and the identifiers
+// and instance identifiers (`everyForName()`). A name two applications
+// answer to is the shared client id's case: both hosts, a hold at either
+// counts, and `hostForClient()` is ''. Resolving a host's `clientId` to its
+// application (`mapping()`) still asks the client ids alone.
+//
 // COUNTERS ARE THE SESSION ROWS. live is the sessions still open.
 // unique is every session id this host has counted, including one
 // whose session has ended and one whose row has been dropped.
@@ -292,6 +304,12 @@ interface HostApplications {
   get(identifier: string): { identifier: string, fields?: any } | null;
   /** Every application that registers this OAuth client id. */
   everyForClientId(clientId: string): Array<{ identifier: string }>;
+  /**
+   * Every application whose identifier is this name, or that lists it as a
+   * GNAP instance identifier (#3586). A register without it is asked for
+   * client ids alone.
+   */
+  everyForName?(name: string): Array<{ identifier: string }>;
 }
 
 interface Caller {
@@ -907,6 +925,10 @@ class AgentHosts {
       get: one,
       everyForClientId: function (clientId: string) {
         const found = one(clientId);
+        return found ? [found] : [];
+      },
+      everyForName: function (name: string) {
+        const found = one(name);
         return found ? [found] : [];
       }
     };
@@ -1722,8 +1744,9 @@ class AgentHosts {
     return yes;
   }
 
-  // Keeps this host as one its application's client ids were on. False when
-  // that could not be read or written.
+  // Keeps this host as one its application's names were on: its client
+  // ids, and its identifier and GNAP instance identifiers (#3586). False
+  // when that could not be read or written.
   private keptClients(row: HostRow): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.keptClients().");
@@ -1731,13 +1754,13 @@ class AgentHosts {
     try {
       const found = row.application
         ? this.deps.applications().get(row.application) : null;
-      const listed = found && found.fields ? found.fields.oauthClientId : [];
-      const clients = [row.clientId || ''].concat(Array.isArray(listed)
-        ? listed.map(String) : listed ? [String(listed)] : []);
+      const clients = [row.clientId || '', row.application || '']
+        .concat(AgentHosts.namesIn(found));
       const bound = this.deps.bound();
-      clients.filter((one) => !!one).forEach((one) => {
-        bound.keepClientHosts(one, [row.id]);
-      });
+      clients.filter((one, i, all) => !!one && all.indexOf(one) === i)
+        .forEach((one) => {
+          bound.keepClientHosts(one, [row.id]);
+        });
       ok = true;
     } catch (e) {
       log.debug("Caught in AgentHosts.keptClients(): " +
@@ -1961,6 +1984,52 @@ class AgentHosts {
   }
 
   /**
+   * Every name a host's agents' credentials may call its application by
+   * (#3586): the client ids of `clientIdsOf()`, then the application's
+   * identifier and its GNAP instance identifiers.
+   *
+   * @param host - the host, as a view or a row
+   * @returns the names, without repeats
+   */
+  namesOf(host: { application?: string, clientId?: string }): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.namesOf().");
+    const out = this.clientIdsOf(host);
+    const found = host && host.application
+      ? this.deps.applications().get(String(host.application)) : null;
+    AgentHosts.namesIn(found).forEach(function (one: string) {
+      if (one && out.indexOf(one) < 0) {
+        out.push(one);
+      }
+    });
+    log.debug("Leaving AgentHosts.namesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Every name a credential may call an application by (#3586): its OAuth
+   * client ids, its identifier and its GNAP instance identifiers.
+   *
+   * @param found - the application, or null
+   * @returns the names, client ids first, possibly with repeats
+   */
+  static namesIn(found: { identifier?: string, fields?: any } | null):
+      string[] {
+    helpers.log.debug("Entering AgentHosts.namesIn().");
+    const fields = (found && found.fields) || {};
+    const listed = function (value: unknown): string[] {
+      return [].concat(value === undefined || value === null ? []
+        : value as any).map(String);
+    };
+    const out = listed(fields.oauthClientId)
+      .concat(found && found.identifier ? [String(found.identifier)] : [],
+        listed(fields.gnapInstanceId))
+      .filter((one) => !!one);
+    helpers.log.debug("Leaving AgentHosts.namesIn(). " + out.length);
+    return out;
+  }
+
+  /**
    * The identifiers of the applications that register a client id.
    *
    * @param clientId - the client id
@@ -1975,6 +2044,31 @@ class AgentHosts {
     }
     for (const one of this.deps.applications().everyForClientId(clientId) ||
          []) {
+      const id = String((one && one.identifier) || '');
+      if (id && out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The identifiers of the applications a credential's name calls (#3586):
+   * those registering it as a client id, then those whose identifier or
+   * GNAP instance identifier it is. Both off the register's indexes.
+   *
+   * @param name - the name
+   * @returns the identifiers, without repeats
+   */
+  private applicationsNamed(name: string): string[] {
+    // On the path of every token an agent asks for: no Entering/Leaving
+    // pair, which would drown the log.
+    const out = this.ownersOf(name);
+    const register = this.deps.applications();
+    if (!name || typeof register.everyForName !== 'function') {
+      return out;
+    }
+    for (const one of register.everyForName(name) || []) {
       const id = String((one && one.identifier) || '');
       if (id && out.indexOf(id) < 0) {
         out.push(id);
@@ -2231,6 +2325,51 @@ class AgentHosts {
   }
 
   /**
+   * The hosts an application is bound to that name rules of their own for
+   * its agents: Agent Supervisors of their own (#3523), or operation
+   * classes of their own (#3584), whose reach is the application's names
+   * (#3589). A change of the
+   * names the application answers to moves agents onto or off such a host,
+   * so it is a Security Administrator's act (#3586). By the index: the hosts
+   * that name the application, and those stored before #3521 under one of
+   * its client ids. A store that cannot be read throws, and the caller
+   * counts it as bound.
+   *
+   * @param identifier - the application's identifier
+   * @param clientIds - its OAuth client ids
+   * @returns the hosts' ids
+   */
+  ownRuleHostsOf(identifier: string, clientIds: string[]): string[] {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.ownRuleHostsOf().");
+    const out: string[] = [];
+    const add = function (id: string): void {
+      const row = hosts.get(id);
+      if (row && ((row.supervisors || []).length ||
+          (row.operationClasses || []).length) && out.indexOf(id) < 0) {
+        out.push(id);
+      }
+    };
+    const application = this.text(identifier);
+    if (application) {
+      hosts.keys('app:' + application).forEach(add);
+    }
+    (clientIds || []).forEach((clientId) => {
+      const key = this.text(clientId);
+      if (key) {
+        hosts.keys('client:' + key).forEach(function (id) {
+          const row = hosts.get(id);
+          if (row && !row.application && row.clientId === key) {
+            add(id);
+          }
+        });
+      }
+    });
+    log.debug("Leaving AgentHosts.ownRuleHostsOf(). " + out.length);
+    return out.sort();
+  }
+
+  /**
    * A host's own operation classes (#3584), as stored.
    *
    * @param id - the host's id
@@ -2331,7 +2470,10 @@ class AgentHosts {
    * it now, sorted. A name nobody holds, or whose holder cannot be read, is
    * left out: an agent bound to it later takes the classes only where they
    * ask for more. No classes reach nobody. The cost is the application's
-   * names, each one index lookup.
+   * names, each one index lookup. A GNAP instance identifier is not one of
+   * them (#3586): an agent's credential names a GNAP client by its
+   * application's identifier, which is, and `issueCredential` refuses an
+   * instance identifier, so no agent could hold one.
    *
    * @param application - the host's application
    * @param clientId - the host's client id
@@ -2488,13 +2630,18 @@ class AgentHosts {
   }
 
   /**
-   * Every host bound to a client id: every host that names an application
-   * registering it, and one stored before #3521 under it. There is one,
-   * unless two processes each made one at the same moment, or two
-   * applications register the client id. `hostForClient()` says '' for those,
-   * as it does for none, and a hold at either still counts.
+   * Every host bound to a credential's name: every host that names an
+   * application registering it as an OAuth client id, or whose identifier
+   * or GNAP instance identifier it is (#3586), and one stored before #3521
+   * under it. There is one, unless two processes each made one at the same
+   * moment, or two applications answer to the name. `hostForClient()` says
+   * '' for those, as it does for none, and a hold at either still counts.
+   * THIS IS THE ONE LOOKUP FROM A CREDENTIAL TO ITS HOSTS: a hold, a host's
+   * supervisors, the hosts an issuance records and a host-scoped rule all
+   * ask it.
    *
-   * @param clientId - the client's id
+   * @param clientId - the name: a client id, an application's identifier
+   *   or a GNAP instance identifier
    * @returns the ids, read off the indexes
    */
   hostsOfClient(clientId: unknown): string[] {
@@ -2508,7 +2655,7 @@ class AgentHosts {
       }
     };
     if (key) {
-      this.ownersOf(key).forEach(function (application) {
+      this.applicationsNamed(key).forEach(function (application) {
         hosts.keys('app:' + application).forEach(add);
       });
       hosts.keys('client:' + key).forEach(function (id) {
@@ -2523,7 +2670,8 @@ class AgentHosts {
   }
 
   /**
-   * The one host whose application registers this client id.
+   * The one host whose application answers to this name: an OAuth client
+   * id it registers, its identifier or a GNAP instance identifier (#3586).
    *
    * The indexes answer: the application register's and the hosts'. It is
    * not a walk of the hosts. Zero hosts, or two, is ''. An empty client id

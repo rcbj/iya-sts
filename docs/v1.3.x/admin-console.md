@@ -324,6 +324,13 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
 * **An administrator role's group, or the Agent Supervisors', is created with
   nobody in it.** With members the create is refused (`STS-ADMIN-1142`). Each
   member is added afterwards, and each waits for the second administrator.
+* **An application an agent host with Agent Supervisors or operation classes
+  of its own names keeps its names.** Changing its identifier, a GNAP
+  instance identifier or an OAuth client id, deleting it, and creating or
+  importing one such a host names are refused (`STS-AGENT-1047`). Change the
+  host first (take its supervisors and classes away, or name another
+  application on it), which waits for the second administrator; then make
+  the change ([Agent hosts](agents.md#agent-hosts)).
 * **Withdraw.** Only the administrator who asked may withdraw the act.
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask

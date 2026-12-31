@@ -215,7 +215,15 @@ whose only audience is the MCP server. Tested with agentgateway 1.8.1.
 
 The token is addressed to the gateway here, so the gateway's application is
 what the realm is asked about. The gateway is an application, not an agent:
-its exchange is decided on the agent's delegation. Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
+its exchange is decided on the agent's delegation.
+
+**The question is about the token's current actor**, the outermost `act`
+(RFC 8693 section 4.1). Where that actor is the token's own client and the
+token has a top-level `actor` claim, the question is about the agent `actor`
+names, and the client must be that agent's own or the gateway its
+application names in `oauthAgentGateway`. Otherwise the request is denied.
+A nested `act` is never the subject. See
+[Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about). Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
 
 - **Put the rules on the application whose `oauthAudience` is the gateway's
   audience**, not on the MCP server's. Name that application in the
