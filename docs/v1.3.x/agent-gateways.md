@@ -459,8 +459,8 @@ token about itself as the actor token in each exchange. Each agent is on an
 agent's application.
 
 [Iya-STS and ContextForge as an agent: an AI agent's delegation, call by call](https://www.youtube.com/watch?v=r1MwDgkMCbI)
-(29 min 9 s) follows one run. Alice asks her assistant to list her unpaid
-invoices, then to pay one. Each call that makes that happen is a step on one
+(29 min 9 s) follows one run. Alice asks her assistant to summarize this
+week's payroll exceptions, then to pay a bill from Acme. Each call that makes that happen is a step on one
 large sequence diagram, with every token decoded beside it: her sign-in, the
 identity assertion and its redemption, the token exchanges, the AuthZEN
 decisions, her approval of the payment, and her taking the delegation back.
@@ -496,9 +496,13 @@ were made is on
   `grant_type: token-exchange`, the realm's token endpoint, the server's
   audience as `target_audience`, `subject_token_type` set to the access
   token type, and `actor_token_source: client_credentials`.
-- **Register ContextForge as an [agent](agents.md) too**, with its client
-  as the agent's credential and a [host](agents.md#agent-hosts) of its own,
-  and give that client the `client_credentials` grant. With
+- **Register ContextForge as an [agent](agents.md) too.** Make its
+  [host](agents.md#agent-hosts) first, *Gateway server* in the films, and
+  set ContextForge's application on the host. The agent names that host and
+  has no client or credential of its own: it acts as the host's
+  application. An agent given a client of its own uses that application
+  instead of the host's. Give ContextForge's client the
+  `client_credentials` grant. With
   `actor_token_source` set, ContextForge first gets a token about itself
   with client credentials, at the same token endpoint, and sends it as the
   actor token beside the agent's token. The realm names ContextForge's
