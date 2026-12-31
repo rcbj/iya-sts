@@ -183,6 +183,7 @@ class AgentGateway {
     // `actor`, which `agentBearer()` reads (#3683). A nested `act` is never
     // read for the question (RFC 8693 section 4.1).
     const agent = caller.agent;
+    const self = String(this.lab.config.gateway.client || "");
     const got = await this.lab.service.evaluate({
       subject: { type: "agent", id: agent },
       action: { name: operation },
