@@ -208,6 +208,21 @@ class AccountState {
     return key;
   }
 
+  // The key a sign-out is filed under. A subject names the entry, and is
+  // kept: turning it into a filing name first can name a different entry
+  // that answers to that name.
+  private heldKey(who: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering AccountState.heldKey().");
+    const given = String(who == null ? '' : who).trim();
+    if (/^urn:uuid:/i.test(given)) {
+      log.debug("Leaving AccountState.heldKey(). A subject.");
+      return given;
+    }
+    log.debug("Leaving AccountState.heldKey(). A name.");
+    return this.keyOf(given);
+  }
+
   // -------------------------------------------------------------------------
   // IS THIS ACCOUNT DISABLED? The question every door asks. It never throws.
   // The anonymous principal and an application are never disabled here: an
@@ -335,7 +350,7 @@ class AccountState {
     }
     let result: Json = null;
     try {
-      result = logout.terminate(this.keyOf(who),
+      result = logout.terminate(this.heldKey(who),
                                 Array.isArray(o.selection) ? o.selection : [], {
         actor: o.actor || '', channel: o.channel || 'internal',
         by: o.by || 'an administrator disabling the account',
@@ -773,7 +788,7 @@ class AccountState {
     let results: Json[] = [];
     try {
       results = logout.terminateEach(list.map((one) => {
-        return { key: one.holder || this.keyOf(one.who),
+        return { key: one.holder || this.heldKey(one.who),
                  selection: Array.isArray(one.selection) ? one.selection
                    : [] };
       }), {
