@@ -671,8 +671,13 @@ class AgentQuestion {
         rows.length ? this.partiesOf(rows) : []).filter((one, i, all) =>
         one.indexOf('agent:') === 0 && all.indexOf(one) === i);
       const seen: HostsRead = new Map();
-      const places = parties.map((party) => this.placeOf(
-        this.credentialsOf(party), [], party, seen));
+      // The hosts each was issued on only add (#3586), as at `hosts()`.
+      const places = parties.map((party) => {
+        const held = this.credentialsOf(party);
+        const urn = 'urn:uuid:' + party.slice('agent:'.length);
+        return this.placeOf(held, this.standing(this.issuedOn(urn, held),
+          seen), party, seen);
+      });
       // The door's hosts only add, as at `gather()` (`hosts()`): beside the
       // first agent's place, never a place of their own, which would be
       // the realm's layer and undo a host the agents are on.
@@ -901,8 +906,11 @@ class AgentQuestion {
     facts.holds = this.heldAt(agentId, ids(facts.hostIds.concat(issued)),
       String(facts.principal || ''), seen, issued);
     // The classes are those of the hosts there are: one the agent was
-    // issued on that is gone holds, and classes nothing (#3589).
-    const out = this.placeOf(credentials, facts.hostIds, agentId, seen);
+    // issued on that is gone holds, and classes nothing (#3589). One still
+    // there that the agent's names have left only adds, as a hold there
+    // still stops it (#3586).
+    const out = this.placeOf(credentials, facts.hostIds.concat(
+      this.standing(issued, seen)), agentId, seen);
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
     return out;
   }
@@ -933,7 +941,8 @@ class AgentQuestion {
       const urn = 'urn:uuid:' + party.slice('agent:'.length);
       const credentials = this.credentialsOf(party);
       const issued = this.issuedOn(urn, credentials);
-      places.push(this.placeOf(credentials, [], party, seen));
+      places.push(this.placeOf(credentials, this.standing(issued, seen),
+        party, seen));
       facts.holdsAbove += this.heldAt(urn, AgentQuestion.unique(
         this.clientHosts(credentials).concat(issued)),
       String(facts.principal || ''), seen, issued);
@@ -1010,6 +1019,38 @@ class AgentQuestion {
         'could not be read');
     }
     log.debug("Leaving AgentQuestion.issuedOn(). " + out.length);
+    return out;
+  }
+
+  /**
+   * THE HOSTS AN AGENT WAS ISSUED ON THAT ARE STILL THERE (#3586), for their
+   * classes, which only add. An application's name that leaves it, or the
+   * application deleted (and made again), takes the agent off the host its
+   * credential found, and a hold there still stops it
+   * (`agent_bound_hosts.ts`); so a stricter class there still counts, and a
+   * laxer one relaxes nothing. A host since deleted classes nothing. A
+   * store that cannot be read throws, and the question refuses.
+   *
+   * @param ids - the hosts it was issued on
+   * @param seen - the hosts read for this question
+   * @returns those that exist
+   */
+  private standing(ids: string[], seen: HostsRead): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.standing().");
+    const hosts = this.deps.hosts();
+    const out = AgentQuestion.unique(ids).filter((id) => {
+      if (seen.has(id)) {
+        return true;
+      }
+      const got = hosts.get(id, false);
+      if (got && got.ok === true && got.host) {
+        seen.set(id, got);
+        return true;
+      }
+      return false;
+    });
+    log.debug("Leaving AgentQuestion.standing(). " + out.length);
     return out;
   }
 

@@ -107,6 +107,15 @@ A host that names none keeps the realm's.
   [two-person approval](admin-console.md#two-person-approval), a change of
   who supervises a host, and a new host with supervisors of its own, wait for
   a second administrator.
+- The host's agents are the agents whose credentials name its application,
+  so a change of the application's names (adding or removing a GNAP
+  instance identifier or an OAuth client id, or renaming its identifier) is
+  a Security Administrator's act too. So are deleting the application, and
+  creating or importing one the host names, since a host keeps naming an
+  application after it is deleted. Under two-person approval these are
+  refused rather than held (`STS-AGENT-1047`, and `STS-AGENT-1032` over
+  LDAP): change the host's supervisors or classes first, which a second
+  administrator approves, then the application.
 - Each name has to be a person or a group in the realm's directory. A host
   names at most 64.
 
@@ -241,7 +250,10 @@ only make an operation stricter, never laxer:
 - the host of a credential that is revoked or suspended;
 - the host of an outside platform's credential;
 - a host reached through a client id added to its application later, or a
-  client bound to another agent since.
+  client bound to another agent since;
+- a host the agent was issued on that its credential no longer finds,
+  because a name left the host's application or the application was deleted.
+  A hold there still stops the agent too.
 
 For example, if the realm says `wipe=consequential` and host A says
 `wipe=read`, an agent with no active credential on A still needs an approval
@@ -255,6 +267,14 @@ depth bounds. A host that cannot be read, or whose classes cannot be read
 an operation's class matters: the approval an operation needs, the scopes a
 token keeps, a token for one approved transaction, AuthZEN and external
 authorization, token exchange, and the operations the user portal offers.
+
+An agent of a GNAP client that registers no OAuth client id is on its host
+through the application's identifier, which its credential names, and takes
+the host's classes the same way. A host with classes of its own counts as a
+host with rules of its own for its application: changing the application's
+names, deleting the application or creating one the host names is a Security
+Administrator's act, and under two-person approval it is refused
+(`STS-AGENT-1047`) until the host's classes are changed first.
 
 Only a Security Administrator names or changes a host's classes, as with the
 realm's setting; an operator never does (`STS-AGENT-1012`). Pointing a host

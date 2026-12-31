@@ -27,6 +27,26 @@ those does not replace the record.
 * Finding a tool and calling it are two decisions, so a tool can be hidden
   from an agent that may not use it.
 
+## Which agent a decision is about
+
+When the token carries an actor, **the decision is about the current actor,
+the outermost `act`**, because RFC 8693 section 4.1 says the current actor
+and the top-level claims are what an access decision considers. Where the
+token also has a top-level `actor` claim, the decision is about that agent.
+
+* **The gateway is an agent.** The current actor is the gateway's agent, so
+  the decision is about the gateway's agent, on the delegation to it.
+* **The gateway is an application.** The current actor is the gateway's
+  client. The token's top-level `actor` names the agent the person delegated
+  to, so the decision is about that agent, on the person's delegation to it.
+  The gateway is still checked: it must be the token's client, and the
+  application of the agent's client must name it in `oauthAgentGateway`. A
+  token that arrives through any other client is refused
+  (`STS-AGENT-1054`).
+* **A nested `act` is never what a decision is about.** It records earlier
+  hops, which were decided when each exchange was made. A hold, a suspension
+  or a withdrawal on any party in the chain still refuses the call.
+
 ## What the decision combines
 
 An agent may do what all of these allow at once:

@@ -59,6 +59,19 @@ function childMain() {
                     detail: detail === undefined ? '' : String(detail) });
     return !!ok;
   }
+  // Every path ends here. A report that cannot be written goes to stderr,
+  // which run() shows, and the child still exits: the stack it loaded could
+  // hold it open until the spawn's timeout.
+  function finish() {
+    try {
+      require('fs').writeFileSync(OUT, JSON.stringify(findings));
+    } catch (e) {
+      console.error('the findings could not be written: ' +
+                    ((e && e.stack) || e));
+      process.exit(1);
+    }
+    process.exit(0);
+  }
   try {
     require(ROOT + '/common/protocol_stack');
     const risc = require(ROOT + '/ssf/risc');
@@ -259,23 +272,38 @@ function childMain() {
                     after: one.after.stsmailverified };
          })));
     // Delivered on a promise (the console's and portal's own receivers take
-    // RISC), and the register follows on the way back: so asked a moment
-    // later.
-    setTimeout(function () {
-      const row = risc.get('rir-b6');
-      note(!!row && (row.notes || []).join(' ')
-        .indexOf('Recovery information changed') >= 0,
-           'B6. and the register records recovery-information-changed for it',
-           JSON.stringify(row && row.notes));
-      require('fs').writeFileSync(OUT, JSON.stringify(findings));
-      process.exit(0);
-    }, 1500);
+    // RISC), and the register is written only once the SET is SIGNED, which
+    // has no fixed length on a busy machine: a single read after 1500 ms
+    // found nothing there now and then (#3616). So the entry itself is waited
+    // for. The bound is not a time the service is held to, only how long
+    // before "late" is called "never"; it stays well inside the spawn's
+    // 300000 ms, so an entry that never comes fails HERE, with the notes.
+    const deadline = Date.now() + 120000;
+    const look = function () {
+      // A catch of its own: the one below has returned by the time a timer
+      // calls this, and a throw here would lose every finding above.
+      try {
+        const row = risc.get('rir-b6');
+        const heard = !!row && (row.notes || []).join(' ')
+          .indexOf('Recovery information changed') >= 0;
+        if (!heard && Date.now() < deadline) {
+          setTimeout(look, 50);
+          return;
+        }
+        note(heard,
+             'B6. and the register records recovery-information-changed for ' +
+             'it', JSON.stringify(row && row.notes));
+      } catch (e) {
+        note(false, 'the test itself threw', e && e.stack);
+      }
+      finish();
+    };
+    look();
     return;
   } catch (e) {
     note(false, 'the test itself threw', e && e.stack);
   }
-  require('fs').writeFileSync(OUT, JSON.stringify(findings));
-  process.exit(0);
+  finish();
 }
 
 function run(t) {

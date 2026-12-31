@@ -75,10 +75,22 @@
 // **THE RECOVERY KEY IS PRINTED ONCE AND KEPT NOWHERE**, for the same reason:
 // with an auto seal it is what regenerates a root token, so a copy of it in
 // the volume would be the root token by another name. So is the OPERATOR
-// TOKEN this prints on every run (`STS_BAO_PRINT_CREDENTIALS`, on by default
-// and off on the test stacks): read on `secret/sts-admin` and nothing else,
-// for `STS_BAO_OPERATOR_TTL` — the way a person gets the management API secret
+// TOKEN: read on `secret/sts-admin` and nothing else, for
+// `STS_BAO_OPERATOR_TTL` — the way a person gets the management API secret
 // for the first token on a stack they own (`docs/v1.3.x/management-api.md`).
+//
+// **NEITHER IS PRINTED UNLESS `STS_BAO_PRINT_CREDENTIALS=true` (ASVS 5.0.0
+// 13.3.1)**: this output is a container's log, which is kept and collected.
+// The way to see them is a run whose container, and so its log, is removed:
+//
+//   docker compose run --rm -e STS_BAO_PRINT_CREDENTIALS=true openbao-seed
+//
+// The operator token can be had that way at any time. THE RECOVERY KEY EXISTS
+// ONLY ON THE RUN THAT INITIALISES THE STORE, so a run that initialises it
+// without printing says, while the store is still empty, how to start again.
+// `STS_BAO_RECOVERY_PGP_KEY` (a public key, base64 of its binary form) is the
+// other way: the store encrypts the recovery key to it, and what is then
+// printed, whatever the setting, only that key's holder can read.
 //
 // ---------------------------------------------------------------------------
 // THE START-UP SECRETS, AND WHY THE SERVICE'S OWN IDENTITY CANNOT READ THEM.
@@ -242,7 +254,13 @@ const STARTUP_TTL = process.env.STS_BAO_STARTUP_TTL || '10m';
 // that initialises the store, the recovery key) at all.
 const OPERATOR_TTL = process.env.STS_BAO_OPERATOR_TTL || '24h';
 const PRINT_CREDENTIALS =
-  String(process.env.STS_BAO_PRINT_CREDENTIALS || 'true') !== 'false';
+  String(process.env.STS_BAO_PRINT_CREDENTIALS || 'false') === 'true';
+// An OpenPGP public key the store encrypts the recovery key to.
+const RECOVERY_PGP_KEY =
+  String(process.env.STS_BAO_RECOVERY_PGP_KEY || '').replace(/\s+/g, '');
+// The run that prints them and keeps no log.
+const PRINTING_RUN = '`docker compose run --rm -e ' +
+  'STS_BAO_PRINT_CREDENTIALS=true openbao-seed`';
 // THE START-UP SECRETS THIS SEEDER WRITES, field by field, and the variable
 // each is taken from when a launcher pins it. The management API secret is
 // GENERATED when nobody pins one and none is stored; the Kerberos passwords
@@ -471,8 +489,23 @@ async function rootToken() {
   // store — and a quorum of five for a stack that unseals itself would be
   // ceremony with nothing on the other end of it.
   const made = await call('PUT', '/v1/sys/init',
-                          { recovery_shares: 1, recovery_threshold: 1 });
+                          Object.assign({ recovery_shares: 1,
+                                          recovery_threshold: 1 },
+                                        RECOVERY_PGP_KEY
+                                          ? { recovery_pgp_keys:
+                                              [RECOVERY_PGP_KEY] } : {}));
   if (made.status !== HttpStatus.OK || !made.body || !made.body.root_token) {
+    // A KEY THE STORE CANNOT ENCRYPT TO leaves it initialised with nothing
+    // recorded, so the state read below would blame another seeder.
+    const why = ((made.body && made.body.errors) || []).join('; ');
+    if (RECOVERY_PGP_KEY && /pgp|encrypt/i.test(why)) {
+      log.debug("Leaving rootToken(). The recovery PGP key was refused.");
+      throw new Error('the store could not encrypt its recovery key to ' +
+        'STS_BAO_RECOVERY_PGP_KEY: ' + why + '. Give it a public key that ' +
+        'can encrypt (base64 of `gpg --export`, without --armor), or unset ' +
+        'it, and start again with `docker compose down -v`: this store may ' +
+        'now be initialised, and nobody holds a token for it.');
+    }
     // **ANOTHER SEEDER MAY HAVE INITIALISED IT A MOMENT AGO** — two stacks
     // started together both read "not initialised". Initialisation is the
     // store's own check-and-set: exactly one of them gets a root token. The
@@ -488,8 +521,8 @@ async function rootToken() {
   }
   // THE RECOVERY KEY, ONCE (#254): printed here and written nowhere — a copy
   // in the volume would regenerate the root token this run is about to
-  // revoke. With STS_BAO_PRINT_CREDENTIALS=false it is not printed either,
-  // which is the test stacks' answer: their store lives for one run.
+  // revoke. Without STS_BAO_PRINT_CREDENTIALS=true it is not printed either,
+  // unless STS_BAO_RECOVERY_PGP_KEY had the store encrypt it.
   //
   // `recovery_keys_base64`, which is the field's name: it was read as
   // `recovery_keys_b64` until #254, so the file this seeder kept then held
@@ -502,13 +535,22 @@ async function rootToken() {
              'the root token is revoked nothing can make one again; a ' +
              'change to this store\'s declarations will need ' +
              '`docker compose down -v`.');
+  } else if (RECOVERY_PGP_KEY) {
+    say('initialised the store. Its RECOVERY KEY, encrypted to ' +
+        'STS_BAO_RECOVERY_PGP_KEY (base64), said this once and kept nowhere ' +
+        '— decrypted, it is what `bao operator generate-root` needs to make ' +
+        'a root token again: ' + recovery);
   } else if (PRINT_CREDENTIALS) {
     say('initialised the store. Its RECOVERY KEY (base64), printed this once ' +
         'and kept nowhere — it is what `bao operator generate-root` needs to ' +
         'make a root token again: ' + recovery);
   } else {
-    say('initialised the store; its recovery key was not printed ' +
-        '(STS_BAO_PRINT_CREDENTIALS=false) and is kept nowhere.');
+    log.warn('initialised the store. Its RECOVERY KEY WAS NOT PRINTED and is ' +
+             'kept nowhere, so nothing can make a root token for this store ' +
+             'again, which a later change to its declarations needs. To have ' +
+             'one, start again NOW, while the store is empty: `docker ' +
+             'compose down -v`, then ' + PRINTING_RUN + ', then `docker ' +
+             'compose up`; or set STS_BAO_RECOVERY_PGP_KEY.');
   }
   log.debug("Leaving rootToken().");
   return { token: made.body.root_token, kind: 'root', revoke: true };
@@ -1235,11 +1277,13 @@ async function issueStartupTokens(token) {
 }
 
 // THE OPERATOR TOKEN (#254): read on `secret/sts-admin` for OPERATOR_TTL,
-// printed for the person running the stack. Off with
-// STS_BAO_PRINT_CREDENTIALS=false, when it is not made at all.
+// printed for the person running the stack, and only with
+// STS_BAO_PRINT_CREDENTIALS=true; otherwise it is not made at all.
 async function issueOperatorToken(token) {
   log.debug("Entering issueOperatorToken().");
   if (!PRINT_CREDENTIALS) {
+    say('no operator token was made (STS_BAO_PRINT_CREDENTIALS). For one, ' +
+        'run ' + PRINTING_RUN + '.');
     log.debug("Leaving issueOperatorToken(). Not asked for.");
     return;
   }

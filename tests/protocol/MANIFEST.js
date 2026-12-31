@@ -2502,6 +2502,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #3619: every true-or-false attribute of an application, written over
+  // LDAP with a wrong value, in lower case, twice and cleared.
+  { file: 'sts_ldap_application_flags.js', browser: false, local: true },
   // #3279: with two-person approval on, LDAP and SCIM give nobody an
   // administrator role, in a development and a product realm.
   { file: 'sts_dual_control_directory.js', browser: false, local: true },

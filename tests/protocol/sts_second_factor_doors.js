@@ -611,7 +611,7 @@ async function test() {
   check("making one answers 200 with the password ONCE, in the view it " +
         "answers rather than on a URL, no-store", function () {
     assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
-    assert.ok(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){5}$/.test(shown),
+    assert.ok(/^[A-Z2-7]{5}(-[A-Z2-7]{5}){5}$/.test(shown),
               "no app password on the page: " + made.text.slice(0, 800));
     assert.ok(/no-store/.test(String(made.headers.get("cache-control"))));
   });
@@ -693,7 +693,7 @@ async function test() {
     { user: BOB, name: bobName, doors: ["scim"] }, "made BOB's");
   check("POST /admin-api/users/create-app-password answers it once, scoped",
         function () {
-    assert.ok(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){5}$/.test(byApi.appPassword),
+    assert.ok(/^[A-Z2-7]{5}(-[A-Z2-7]{5}){5}$/.test(byApi.appPassword),
               JSON.stringify(byApi));
     assert.deepStrictEqual(byApi.doors, ["scim"]);
   });
