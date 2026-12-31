@@ -464,7 +464,10 @@ depend on the status a later handler chose. A unit that wrote on top of
 another open one waits for it before its answer, and is refused 503 with
 `Retry-After` (LDAP `unavailable`, `KDC_ERR_SVC_UNAVAILABLE`) when that one
 fails, the wait runs out or the write closed a cycle. A response that
-closes unanswered commits, so no unit outlives its connection. Where rule 2
+closes unanswered commits, so no unit outlives its connection. An LDAP
+operation ends its unit however it finishes, in whichever process runs it: a
+refusal through `next(err)` by its result code, a throw and a rejected promise
+by rolling back (`tests/ldap_unit_ends.js`). Where rule 2
 holds the unit ends after its commit: a value the store dropped rolls it
 back, a transient failure keeps it (#351) until P4. `persistence/CLAUDE.md`,
 *ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, has the rest. **No member was
