@@ -388,10 +388,12 @@ class ConsentScreen {
                return 'authorization_details of type ' + one.type;
              })).join(', ') +
              ' on their behalf. Nothing is issued until they answer; ' +
-             returnTo +
+             returnTo.split('?')[0] +
              ' is where they come back to.');
+    // The path only, here and above: the query carries the request's
+    // one-time `consent_answer` (#3716).
     log.debug("Leaving ConsentScreen.beginConsent(). " + record.id +
-              " will return to " + returnTo + ".");
+              " will return to " + returnTo.split('?')[0] + ".");
     return CONSENT_PATH + '?consent=' + encodeURIComponent(record.id);
   }
 
@@ -802,7 +804,10 @@ class ConsentScreen {
                                                         '') });
     authn.answerJson(res, 200, { ok: true, next: 'redirect',
                                  location: authn.locationOf(res, target) });
-    log.debug("Leaving ConsentScreen.backToCaller(). Named " + target + ".");
+    // The path only: the query carries the request's one-time
+    // `consent_answer` (#3716) and a selection ticket.
+    log.debug("Leaving ConsentScreen.backToCaller(). Named " +
+              String(target).split('?')[0] + ".");
   }
 
   // A refusal of an answer, in the vocabulary every refusal at this door

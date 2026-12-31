@@ -15189,6 +15189,19 @@ class OAuth2Server {
     return /^[A-Za-z0-9_-]{16,64}$/.test(tag) ? tag : '';
   }
 
+  // WHAT A CONSENT ANSWER IS RECORDED AND CLAIMED UNDER is the tag's SHA-256,
+  // never the tag (#3716): the record is persisted and the claim is a row in
+  // the shared store, and a value that spends an answer is a value nothing
+  // here writes down. (A record made before this keyed by the tag itself, or
+  // by no tag, is one no request can spend; it ages out with
+  // `authn.pendingTtlS`.)
+  private consentAnswerKeyOf(tag: string): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.consentAnswerKeyOf().");
+    log.debug("Leaving OAuth2Server.consentAnswerKeyOf().");
+    return stsCrypto.digest('sha256', String(tag), 'base64url');
+  }
+
   // -------------------------------------------------------------------------
   // A REDIRECT URI NOBODY HERE VOUCHED FOR (#3716, OAuth 2.1 section 7.12.2,
   // the Model Context Protocol's authorization specification).
@@ -17409,7 +17422,8 @@ class OAuth2Server {
             (refusing.user || {}).username, q.client_id,
             OauthOidcProperties.CONSENT_REFUSED_PREFIX +
             richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
-              self.askedResourcesOf(q, req)) + '!' + refusedTag)) {
+              self.askedResourcesOf(q, req)) + '!' +
+            self.consentAnswerKeyOf(refusedTag))) {
         res.locals.stsRedirectTrust.answered = true;
       }
       log.debug("Leaving OAuth2Server.authorizeEndpoint().");
@@ -17680,7 +17694,8 @@ class OAuth2Server {
         await richAuthorization.consumeConsented((session.user || {}).username,
                                                  q.client_id,
                                                  scopeAnswerDigest + '!' +
-                                                 answerTag);
+                                                 self.consentAnswerKeyOf(
+                                                   answerTag));
       // The person answered this request's screen, so an error from here on
       // may go to the address it named (`untrustedErrorPage()`, #3716).
       if (scopesAnswered) {
@@ -17886,7 +17901,8 @@ class OAuth2Server {
           // next pass to spend; '' for every other client.
           scopeAnswerDigest: (decision.outstanding.length ||
                               askedWithNoScope) && nextAnswerTag
-            ? scopeAnswerDigest + '!' + nextAnswerTag : '',
+            ? scopeAnswerDigest + '!' +
+              self.consentAnswerKeyOf(nextAnswerTag) : '',
           // The details themselves, for their limits' controls (#432 phase 5).
           rawAuthorizationDetails: detailsOutstanding
             ? consentDetails.details : [],

@@ -1296,6 +1296,17 @@ function childMain() {
     r = await ask('s6');
     const allowedOnce = await screen.answerConsent({ port: port, jar: jar,
                                                     at: where(r) });
+    // What the Allow is recorded under is the tag's digest, never the tag.
+    const allowTag = new URL('http://x' + String(allowedOnce.location)
+      .replace(/^https?:\/\/[^/]+/, '')).searchParams.get('consent_answer') ||
+      '';
+    const consentedRows = JSON.stringify(require(ROOT + '/common/realms')
+      .handleFor('authorization_details.consented').dump('default'));
+    note(allowTag.length >= 16 && consentedRows.indexOf(allowTag) < 0 &&
+         consentedRows.indexOf(nodeCrypto.createHash('sha256')
+           .update(allowTag).digest('base64url')) >= 0,
+         'O14j0. an answer is recorded under its tag\'s digest, never the ' +
+         'tag', allowTag ? 'tag of ' + allowTag.length : 'no tag');
     r = await ask('s6b');
     note(/\/oauth2\/consent\?/.test(where(r)),
          'O14j. nor is an Allow: the other request is asked', where(r));
