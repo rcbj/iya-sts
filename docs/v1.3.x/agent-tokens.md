@@ -190,7 +190,7 @@ Use a JWT there.
 | Claim | Meaning |
 |---|---|
 | `sub` | The person, or the agent when it acts for its sponsor |
-| `act` | The agents acting, the current one outermost |
+| `act` | Who acted, the current one outermost, back to the application the person signed in to ([below](#the-act-chain-with-agents)) |
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `relationshipAncestors` | The delegations that one was made under, the nearest first. Absent when there is none |
@@ -205,6 +205,69 @@ and the session again. **It answers only the scopes the person still holds**:
 one that needed a role they have since lost is left out. A token with no scope
 left, or for an API the person may no longer use, is not active. `act`
 describes the chain. It grants nothing to whoever presents it.
+
+### The `act` chain with agents
+
+`act` records every party a request for a person passed through, whether
+those parties are applications, agents or both. The current actor is
+outermost. Beneath it is each earlier party in turn, back to and including
+the application the person signed in to. Every entry carries `iss`. This is
+the rule for [token exchange](delegation.md) between applications, and it
+holds when agents take part too.
+
+**An example.** Alice signs in to a web application, `webapp`, and delegates
+to her assistant, an agent with a client of its own. The assistant exchanges
+her token for one of its own. Its `act` names the assistant, with `webapp`
+beneath it:
+
+```json
+{
+  "sub": "urn:uuid:<alice>",
+  "client_id": "<the assistant's client>",
+  "act": {
+    "sub": "urn:uuid:<the assistant>",
+    "iss": "https://sts.example.com/realm/acme",
+    "act": {
+      "sub": "urn:sts:client:webapp",
+      "iss": "https://sts.example.com/realm/acme"
+    }
+  }
+}
+```
+
+When the assistant calls a tool through a gateway, the gateway exchanges that
+token. Registered as an application, it is named by its client:
+`{gateway, assistant, webapp}`. Registered as an agent, it is named by its
+agent identifier: `{gateway's agent, assistant, webapp}`. If the assistant
+hands the task on to a specialist agent, the specialist's token names
+`{specialist, assistant, webapp}`, and the gateway in front of the
+specialist adds itself outermost. A refreshed token keeps its chain. A SAML
+assertion over WS-Trust lists the same parties as delegates, least recent
+first.
+
+**A party is named once.** If Alice signs in to the assistant itself, its
+own client is not a party of its own. The chain is then `{assistant}`, and
+`{gateway, assistant}` once the gateway exchanges it.
+
+**Who is named, and in what form.** An agent appears as its `urn:uuid:`. An
+application appears as `urn:sts:client:<client_id>` in RFC 9700 mode, which
+product mode implies, and as the bare client_id otherwise.
+
+**Where the chain cannot be known.** The application the person signed in to
+is named only when this realm signed and verified the token it was read
+from. An agent whose first token came from another organization's assertion
+has nothing from this realm beneath it. An identity assertion carries a
+chain only with the
+[actor profile](cross-domain-agents.md#which-agent-acts) turned on. Then an
+assertion asked for with an access token issued to another application names
+that application beneath the agent. A chain that would pass 64 entries is
+kept as it was.
+
+**The chain decides nothing.** `may_act`, the delegation policy, holds,
+approvals and the delegation register read only the outermost actor. The
+entries beneath it are a record, for audit, for troubleshooting and for a
+resource server deciding on its own account. Introspection returns the chain
+exactly as the token carries it.
 
 ## Agents from an outside platform
 

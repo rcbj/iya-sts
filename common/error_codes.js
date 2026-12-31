@@ -14160,8 +14160,10 @@ const CODES = [
     summary: 'A Client ID Metadata Document was not fetched because its host ' +
       'was asked too often in a minute, because another request held the ' +
       'fetch for too long, or because the store\'s changes could not be ' +
-      'read. An administrator\'s act on the same client_id is refused with ' +
-      'it too (#3516).',
+      'read; or the client was not registered because its client_id could ' +
+      'not be claimed as an application\'s name (#3618). An ' +
+      'administrator\'s act on the same client_id is refused with it too ' +
+      '(#3516).',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1115',
     summary: 'A client whose document gives it no client authentication ' +
@@ -29233,6 +29235,25 @@ const CODES = [
       'away, or name another application on it), which a second ' +
       'administrator approves, then make the change (#3586).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-AGENT-1054',
+    summary: 'A question about an agent was refused because the token it ' +
+      'was asked for came through a client that is neither one of the ' +
+      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
+      'names in oauthAgentGateway (#3683).',
+    spec: 'AuthZEN decision false; ext_authz denied' },
+  { code: 'STS-AGENT-1060',
+    summary: 'An agent was to name an agent host this realm does not hold: ' +
+      'none of that id, or one of another realm (#3695).',
+    spec: 'refused; the agent is not changed' },
+  { code: 'STS-AGENT-1061',
+    summary: 'The agent whose own OAuth client authenticated may not act ' +
+      'now: it, or that credential, is not active (#3695).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1062',
+    summary: 'An agent host was not pointed at another application because ' +
+      'whether the agents that act as its application may be given the ' +
+      'new one could not be read (#3695).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -36221,6 +36242,14 @@ const CODES = [
       'not a list of entries that each name one issuer. Nothing ' +
       'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1161',
+    summary: 'An act two-person approval holds ran on one ' +
+      'administrator\'s word, though admin.dualControl is on: the ' +
+      'realm is in development mode, which asks no second ' +
+      'administrator (#3670). An LDAP or SCIM change of an ' +
+      'administrator role is made rather than refused, for the same ' +
+      'reason. Recorded, not refused.',
+    spec: 'none (an audit row; the act\'s own answer)' },
   { code: 'STS-ADMIN-1162',
     summary: 'A token was not restored: it ended when every session in the ' +
       'realm was ended (authn.sessionsEndedBefore), and stays refused.',
@@ -36231,6 +36260,14 @@ const CODES = [
       'the status list, which another cell and a resource server read. ' +
       'Revoke every token on the Tokens page as well.',
     spec: 'an error log line, and the act\'s message' },
+  { code: 'STS-ADMIN-1164',
+    summary: 'Two-person approval is on, and a trust realm was to be ' +
+      'created with an override two-person approval holds on a realm that ' +
+      'exists: outside product mode, with admin.dualControl off, or with ' +
+      'its lifetime changed (#3670). Nothing was created. Create it ' +
+      'without that override, then set it on the realm, which a second ' +
+      'administrator approves.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

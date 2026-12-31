@@ -48,6 +48,15 @@
 // table: a revoke that would leave fewer than two approvers is held itself.
 // `/admin/mode` draws whether the control is in force (`state()`).
 //
+// DEVELOPMENT MODE ASKS NOBODY ELSE (#3670, rcbj 2026-12-30): with the
+// setting on, a realm in development runs every held act on one
+// administrator's word, audited as approved by nobody (`STS-ADMIN-1161`);
+// `mode.asksSecondAdministrator()` is the question, asked of every realm
+// the act touches (`asksSecondAdministrator()`). Product keeps the hold, and
+// the single-administrator rule above is what lets a fresh configuration's
+// one administrator act there; a realm other than the default always has
+// the service's administrators beside its own to decide.
+//
 // ONE DECISION PER REQUEST, ON ANY NODE (#1590). Every row is a replicated
 // copy, so two nodes asked at once both found a request pending: an act was
 // run twice by two approvals, and run though its requester was told it was
@@ -133,6 +142,8 @@ const STATES = Object.freeze(['pending', 'approved', 'done', 'failed',
 // The settings.
 const SETTING = 'admin.dualControl';
 const LIFETIME_SETTING = 'admin.dualControlLifetimeHours';
+// The mode, whose development asks no second administrator (#3670).
+const MODE_SETTING = 'global.mode';
 const SUPERVISOR_SETTING = 'roles.agentSupervisorGroup';
 
 // Whether SCIM may change administrators. Switching it off is held (#3279;
@@ -285,7 +296,7 @@ function touchesControl(key: unknown): boolean {
   log.debug("Entering touchesControl().");
   const k = String(key || '').trim();
   log.debug("Leaving touchesControl().");
-  return k === SETTING || k === LIFETIME_SETTING;
+  return k === SETTING || k === LIFETIME_SETTING || k === MODE_SETTING;
 }
 
 // Whether a raw setting value reads as on.
@@ -318,15 +329,98 @@ function unitsOf(params: Json): Json {
     : {};
 }
 
+// Whether a value of one of the settings the control holds would be refused
+// by the write itself (`config.checkOverride()`): such a write is refused at
+// once, by its own handler, rather than after somebody approved it. Loaded
+// when used: the settings module is far up a chain this library must not
+// load early.
+function refusedValue(key: string, value: unknown): boolean {
+  log.debug("Entering refusedValue(). " + key);
+  const raw = value === undefined || value === null ? '' : String(value);
+  const out = !!require('../common/config').checkOverride(key, raw);
+  log.debug("Leaving refusedValue(). " + out);
+  return out;
+}
+
+// Whether a value of `global.mode` leaves product mode.
+function leavesProduct(value: unknown): boolean {
+  log.debug("Entering leavesProduct().");
+  log.debug("Leaving leavesProduct().");
+  return String(value === undefined || value === null ? '' : value)
+    .trim() !== 'product';
+}
+
 // A setting write that would leave the control off or change its lifetime.
+// So is one that would leave the realm out of product mode (#3670), since
+// development asks no second administrator: otherwise one administrator's
+// unheld switch of `global.mode` would be the way round every held act. A
+// value the write refuses anyway is not held (`refusedValue()`).
 function settingWrite(body: Json): boolean {
   log.debug("Entering settingWrite().");
   const b = body || {};
+  const key = String(b.key || '').trim();
+  const off = key === LIFETIME_SETTING ? true
+    : (key === MODE_SETTING ? leavesProduct(b.value) : !readsOn(b.value));
   // `reset` puts a setting back whatever the action says (#3175).
-  const held = touchesControl(b.reset) || (touchesControl(b.key) &&
-    (String(b.key).trim() === LIFETIME_SETTING || !readsOn(b.value)));
+  const held = touchesControl(b.reset) ||
+    (touchesControl(key) && off && !refusedValue(key, b.value));
   log.debug("Leaving settingWrite(). " + held);
   return held;
+}
+
+// The value a settings body gives `global.mode`, or undefined where it
+// gives none: `{ key, value }` or `{ "global.mode": value }`.
+function modeValueIn(body: Json): unknown {
+  log.debug("Entering modeValueIn().");
+  const b = body || {};
+  const out = String(b.key || '').trim() === MODE_SETTING ? b.value
+    : (Object.prototype.hasOwnProperty.call(b, MODE_SETTING)
+      ? b[MODE_SETTING] : undefined);
+  log.debug("Leaving modeValueIn().");
+  return out;
+}
+
+// WHAT THE APPROVER IS TOLD OF A WRITE THAT LEAVES PRODUCT MODE (#3670):
+// after it, two-person approval asks no second administrator there, so an
+// approver must know that is what they are agreeing to. '' for any other.
+function leavesProductText(body: Json): string {
+  log.debug("Entering leavesProductText().");
+  const b = body || {};
+  const given = modeValueIn(b);
+  // `reset` names it, or a reset's or an unset's `key` does.
+  const reset = String(b.reset || '').trim() === MODE_SETTING ||
+    (String(b.key || '').trim() === MODE_SETTING && given === undefined);
+  const out = given !== undefined && leavesProduct(given)
+    ? '; it takes the realm out of product mode (global.mode=' +
+      String(given).trim() + '), after which two-person approval there ' +
+      'asks no second administrator'
+    : (reset
+      ? '; it puts global.mode back to its default, which may take the ' +
+        'realm out of product mode, after which two-person approval there ' +
+        'asks no second administrator'
+      : '');
+  log.debug("Leaving leavesProductText(). " + out.length);
+  return out;
+}
+
+// WHETHER A NEW REALM WOULD BE BORN WITH A SETTING THE CONTROL HOLDS ON A
+// REALM THAT EXISTS (#3670, rcbj 2026-12-30): one of its `overrides` is a
+// write `settingWrite()` holds — `global.mode` other than `product`,
+// `admin.dualControl` off, its lifetime changed — asked of each override
+// as the write it would be, so the two cannot drift apart. Either way the
+// realm would run held acts unheld. A realm given none reads the
+// process's settings, which are the default realm's, and the control asks
+// anything only while that is product (`asksSecondAdministrator()`). A
+// value the create refuses anyway is left to it (`refusedValue()`).
+function createsUnheld(body: Json): boolean {
+  log.debug("Entering createsUnheld().");
+  const given = (body || {}).overrides;
+  const overrides = given && typeof given === 'object' ? given : {};
+  const out = Object.keys(overrides).some(function (key: string) {
+    return settingWrite({ key: key.trim(), value: overrides[key] });
+  });
+  log.debug("Leaving createsUnheld(). " + out);
+  return out;
 }
 
 // Whether a settings operation's body turns the control off or changes its
@@ -677,11 +771,11 @@ function hostSupervisorsChanged(body: Json): boolean {
 
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
-  'administrator role or supervises agents, or switch off the protection ' +
-  'of administrators from SCIM';
+  'administrator role or supervises agents, take the service out of ' +
+  'product mode, or switch off the protection of administrators from SCIM';
 const REALM_SETTING_WHAT = 'Turn a realm\'s two-person approval off, change ' +
-  'its lifetime, change its Agent Supervisors, or switch off the ' +
-  'protection of its administrators from SCIM';
+  'its lifetime, change its Agent Supervisors, take it out of product ' +
+  'mode, or switch off the protection of its administrators from SCIM';
 
 // ---------------------------------------------------------------------------
 // THE TABLE. One row per `/admin-api` operation; see the header.
@@ -860,6 +954,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   // carries one and `setRealmSetting` refuses them
   // (`tests/dual_control_doors.js`).
   { operationId: 'setSetting', settings: true, what: SETTINGS_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('setSetting', body) ||
         ctx.groupSettingsChanged(body).length > 0 ||
@@ -869,6 +967,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return ctx.groupSettingsBasis(body, false);
     } },
   { operationId: 'setSettings', settings: true, what: SETTINGS_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('setSettings', body) ||
         ctx.groupSettingsChanged(body).length > 0 ||
@@ -878,6 +980,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return ctx.groupSettingsBasis(body, false);
     } },
   { operationId: 'resetSetting', settings: true, what: SETTINGS_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('resetSetting', body) ||
         ctx.groupSettingsChanged(asReset(body)).length > 0 ||
@@ -893,6 +999,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     } },
   { operationId: 'setRealmSetting',
     what: REALM_SETTING_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return settingWrite(body) ||
         ctx.endsScimProtection(body, String((body || {}).id || '')) ||
@@ -906,6 +1016,10 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     } },
   { operationId: 'unsetRealmSetting',
     what: REALM_SETTING_WHAT,
+    // That it leaves product mode, for the approver (#3670).
+    describe: function (body: Json): string {
+      return leavesProductText(body);
+    },
     when: function (body: Json, ctx: RowContext): boolean {
       return touchesControl((body || {}).key) ||
         ctx.endsScimProtection({ reset: (body || {}).key },
@@ -945,6 +1059,24 @@ const REFUSED: ReadonlyArray<HeldRow> = Object.freeze([
     when: function (body: Json, ctx: RowContext): boolean {
       return membersIn(body).length > 0 &&
         ctx.isRoleGroup(newGroupIn(body));
+    } },
+  // A REALM BORN WITH THE CONTROL UNDONE (#3670, rcbj 2026-12-30): what
+  // changing an existing realm's mode or control is held for
+  // (`settingWrite()`), done at its creation. Refused rather than held, for
+  // the reason above: made without it and then set, the setting is held.
+  { operationId: 'createRealm',
+    what: 'Create a trust realm outside product mode, or with two-person ' +
+          'approval off or its lifetime changed',
+    refusal: 'Two-person approval is on, and this would bring a realm ' +
+      'into being where it holds nothing as it should: outside product ' +
+      'mode, with admin.dualControl off, or with ' +
+      'admin.dualControlLifetimeHours changed.',
+    code: 'STS-ADMIN-1164',
+    instead: 'Create the realm without that override, in product mode with ' +
+      'two-person approval as it is, then set it on the realm ' +
+      '(setRealmSetting), which a second administrator approves.',
+    when: function (body: Json): boolean {
+      return createsUnheld(body);
     } }
 ]);
 
@@ -1331,7 +1463,11 @@ class DualControl {
     const row = this.rowOf(act.operationId);
     // What is the realm's own: its control and its Agent Supervisors. A
     // change of the group that holds a console role is the service's (#3279).
+    // A realm that asks no second administrator (#3670) holds nothing, so
+    // there is nothing to carry past it; the service's own writes are the
+    // default realm's, whose mode is asked too.
     const refused = wide.length > 0 && !!row && this.on('') &&
+      this.asksSecondAdministrator({ also: this.deps.realms.DEFAULT_ID }) &&
       (controlWrite(act.operationId, act.body) ||
        this.rowContext().groupSettingsChanged(act.body).some(
          function (key: string): boolean {
@@ -1734,24 +1870,20 @@ class DualControl {
 
   /**
    * Whether an act a row of `REFUSED` names is refused, because a second
-   * administrator's approval would really be needed for it here. Asked
-   * after the single-administrator rule, so `approvers` is never empty
-   * today, and the answer is "wherever two-person approval would hold it".
+   * administrator's approval would really be needed for it here: not when
+   * the act runs on one administrator's word (`runsOnOneWord()`, #3670), in
+   * development mode or while nobody else could decide it. `hold()` asks it
+   * after both of those, so today it answers yes wherever it is asked; it is
+   * the one question a refusal that stands in for a hold puts.
    *
-   * TRANSITIONAL (#3670): that change adds a `common/mode.js` predicate for
-   * when a two-person act runs on one administrator's word (in development
-   * mode, and in the default realm while only one administrator could
-   * approve). This line becomes that predicate's negation, and nothing
-   * else here changes.
-   *
-   * @param _spec - the act, as `hold()` takes it
+   * @param spec - the act, as `hold()` takes it
    * @param approvers - who else could decide it
    * @returns true when it is refused
    */
-  private refusesForSecond(_spec: Json, approvers: string[]): boolean {
+  private refusesForSecond(spec: Json, approvers: string[]): boolean {
     const { log } = this.deps;
     log.debug("Entering DualControl.refusesForSecond().");
-    const out = approvers.length > 0;
+    const out = !this.runsOnOneWord(spec, approvers);
     log.debug("Leaving DualControl.refusesForSecond(). " + out);
     return out;
   }
@@ -1778,6 +1910,16 @@ class DualControl {
     log.debug("Entering DualControl.hold(). " + spec.operationId);
     const caller: Caller | null = spec.caller || null;
     const authority = String(spec.authority || 'ADMIN_WRITE');
+    // DEVELOPMENT MODE ASKS NOBODY ELSE (#3670, rcbj 2026-12-30): the act
+    // runs on its one administrator's word, before the REFUSED rows too,
+    // since what they refuse is replaced by an act that is not held now.
+    if (!self.asksSecondAdministrator(spec)) {
+      self.recordProceeded(spec, 'STS-ADMIN-1161',
+                           'the realm is in development mode, which asks ' +
+                           'no second administrator');
+      log.debug("Leaving DualControl.hold(). Development mode.");
+      return { held: false, code: 'STS-ADMIN-1161' };
+    }
     // THE OPEN GATE (development's `adminApi.authRequired` off) names nobody,
     // so there are no two administrators to tell apart: the act runs, and
     // the row says so.
@@ -1863,6 +2005,61 @@ class DualControl {
                             expiresAt: row.expiresAt } });
     log.debug("Leaving DualControl.hold(). " + row.id);
     return { held: true, request: self.viewOf(row) };
+  }
+
+  /**
+   * WHETHER AN ACT WAITS FOR A SECOND ADMINISTRATOR AT ALL (#3670):
+   * `mode.asksSecondAdministrator()`, in every realm the act touches — the
+   * ambient one that holds it, the one it runs in and the other one whose
+   * administrators may decide it — since the mode is a realm's own. Any one
+   * of them in product holds it, so a development realm cannot carry a
+   * product realm's act past its control.
+   *
+   * @param spec - `hold()`'s spec: `realm` and `also` as it takes them
+   * @returns true when the act waits
+   */
+  asksSecondAdministrator(spec: Json): boolean {
+    const { log, realms } = this.deps;
+    log.debug("Entering DualControl.asksSecondAdministrator().");
+    const mode = this.deps.loadMode();
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
+    const others = [String((spec && spec.realm) || ''),
+      String((spec && spec.also) || '')].filter(function (id: string) {
+      return !!id && id !== here;
+    });
+    let out = mode.asksSecondAdministrator() === true;
+    others.forEach(function (id: string) {
+      const realm = realms.get(id);
+      // A realm that is not there is read as product: the act waits.
+      out = out || !realm || realms.run(realm, function () {
+        return mode.asksSecondAdministrator() === true;
+      });
+    });
+    log.debug("Leaving DualControl.asksSecondAdministrator(). " + out);
+    return out;
+  }
+
+  /**
+   * WHETHER A TWO-PERSON ACT RUNS ON ONE ADMINISTRATOR'S WORD (#3670): in
+   * development mode (`asksSecondAdministrator()` says no for every realm
+   * the act touches), or while nobody but the requester could decide it, as
+   * in the default realm of a fresh configuration (`approvers` empty, the
+   * single-administrator rule). `hold()` asks the two halves apart, because
+   * each is recorded under its own code; a path that only needs the answer,
+   * such as a refusal that stands in for a hold, asks this.
+   *
+   * @param spec - the act, as `hold()` takes it
+   * @param approvers - who besides the requester could decide it
+   *   (`decidersOf()`)
+   * @returns true when nobody else's approval is asked for
+   */
+  runsOnOneWord(spec: Json, approvers: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.runsOnOneWord().");
+    const out = !this.asksSecondAdministrator(spec) ||
+      !approvers || approvers.length < 1;
+    log.debug("Leaving DualControl.runsOnOneWord(). " + out);
+    return out;
   }
 
   // What a held act's row tells the approver of it beside its `what`; ''
@@ -2004,16 +2201,23 @@ class DualControl {
     const self = this;
     log.debug("Entering DualControl.state().");
     const on = self.on('');
+    // Development mode asks no second administrator (#3670). The default
+    // realm's own may still be product: an act that reaches the service is
+    // held there, and the wording says so.
+    const asks = self.asksSecondAdministrator({});
+    const serviceAsks = !asks && self.on(self.deps.realms.DEFAULT_ID) &&
+      self.asksSecondAdministrator({ also: self.deps.realms.DEFAULT_ID });
     const authorities = Object.keys(AUTHORITY_ROSTER).map(function (a) {
       const holders = self.decidersOf(a, null, '');
       return { authority: a, holders: holders.length,
-               inForce: on && holders.length >= 2 };
+               inForce: on && asks && holders.length >= 2 };
     });
     const tokenRequired =
       self.deps.loadMode().valueInForce('adminApi.authRequired') === true;
-    const inForce = on && tokenRequired && authorities.every(function (one) {
-      return one.inForce;
-    });
+    const inForce = on && asks && tokenRequired &&
+      authorities.every(function (one) {
+        return one.inForce;
+      });
     const service = !on && self.on(self.deps.realms.DEFAULT_ID);
     const why = !on
       ? (service
@@ -2021,20 +2225,29 @@ class DualControl {
           'they ask. It is on for the service, so an act a service ' +
           'administrator asks for here waits in the default realm.'
         : 'Off: every act runs when its administrator asks.')
-      : (!tokenRequired
-        ? 'On, but not in force: adminApi.authRequired is off, so the ' +
-          'management API names no administrator and every act runs, ' +
-          'with an audit row saying nobody approved it.'
-        : (inForce
-          ? 'In force: a held act waits for a second administrator.'
-          : 'On, but fewer than two people hold ' +
-            authorities.filter(function (one) {
-              return !one.inForce;
-            }).map(function (one) {
-              return one.authority;
-            }).join(' and ') + ': an act needing that authority runs ' +
-            'without a second approver, with an audit row saying so, so ' +
-            'that the realm cannot be locked out.'));
+      : (!asks
+        ? 'On, but not in force: this realm is in development mode, ' +
+          'which asks no second administrator, so every act runs when ' +
+          'its administrator asks, with an audit row saying nobody else ' +
+          'approved it.' + (serviceAsks
+            ? ' The default realm is in product mode, so an act that ' +
+              'reaches past this realm to the service still waits there ' +
+              'for a second administrator.'
+            : '')
+        : (!tokenRequired
+          ? 'On, but not in force: adminApi.authRequired is off, so the ' +
+            'management API names no administrator and every act runs, ' +
+            'with an audit row saying nobody approved it.'
+          : (inForce
+            ? 'In force: a held act waits for a second administrator.'
+            : 'On, but fewer than two people hold ' +
+              authorities.filter(function (one) {
+                return !one.inForce;
+              }).map(function (one) {
+                return one.authority;
+              }).join(' and ') + ': an act needing that authority runs ' +
+              'without a second approver, with an audit row saying so, ' +
+              'so that the realm cannot be locked out.')));
     log.debug("Leaving DualControl.state(). " + inForce);
     return { on: on, lifetimeHours: Math.round(self.lifetimeS() / 3600),
              authorities: authorities, inForce: inForce, why: why,
@@ -3022,6 +3235,8 @@ export = {
   homeOf: slot.forward('homeOf'),
   holders: slot.forward('holders'),
   approversOf: slot.forward('approversOf'),
+  asksSecondAdministrator: slot.forward('asksSecondAdministrator'),
+  runsOnOneWord: slot.forward('runsOnOneWord'),
   hold: slot.forward('hold'),
   get: slot.forward('get'),
   list: slot.forward('list'),

@@ -9254,6 +9254,31 @@ class AdminActions {
   }
 
   /**
+   * Runs an act on applications while no process is registering a client_id
+   * it names from that client's own document (#3516). For a door that claims
+   * the act's names itself (#3618): the document's claim is taken first, and
+   * a claim refused inside it is that door's to answer.
+   *
+   * @param body - the act's body, with its `action`
+   * @param run - the act, told whether that claim is held; it then passes
+   *   `alone` in `applicationsAction()`'s context
+   * @returns what `run` answers, or a promise of it or of the refusal
+   */
+  aloneForClientDocuments(body: any, run: (alone: boolean) => any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.aloneForClientDocuments().");
+    const contended = this.documentClientIdsIn(String(body.action || ''),
+      String(body.application || '').trim(), body);
+    log.debug("Leaving AdminActions.aloneForClientDocuments(). " +
+              contended.length);
+    return contended.length
+      ? clientIdMetadata.alone(contended, function () {
+        return run(true);
+      })
+      : run(false);
+  }
+
+  /**
    * Performs a `/admin/applications` action: create, edit attributes, confirm
    * or discard an observed address, manage secrets, software statements and TLS
    * client certificates, import RFC 9728 metadata, or forget one.
@@ -15957,6 +15982,7 @@ export = {
   fieldsCoveredBy: slot.forward('fieldsCoveredBy'),
   APPLICATION_ACTIONS: APPLICATION_ACTIONS,
   applicationsAction: slot.forward('applicationsAction'),
+  aloneForClientDocuments: slot.forward('aloneForClientDocuments'),
   asAction: slot.forward('asAction'),
   SAML2_SP_KIND: SAML2_SP_KIND,
   saml2Action: slot.forward('saml2Action'),

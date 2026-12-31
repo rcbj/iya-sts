@@ -39,16 +39,32 @@
 //
 // ONE RULE SAYS WHICH AGENTS ARE ON A HOST, FOR EVERY PATH. An agent is on a
 // host here when it holds a binding to one of the client ids of the host's
-// application (`AgentHosts.clientIdsOf()`): a proof is taken only from an
-// agent with an ACTIVE such binding, the agents a host has are counted by
-// every such binding short of revoked, and `svidAgent()`'s hosts are those its
-// active bindings reach. An outside platform's registration names a host for
-// its holds (`agent_question.ts`), and its agents are issued through the
-// platform and not through the host's client, so it places no agent here:
-// otherwise an agent nobody bound to the client could act through it.
-// TRANSITIONAL: a later round of #3597 has an agent name its hosts itself,
-// and `bindingsTo()`, `hostsOfAgent()` and `agentsOnHost()` are the three
-// methods that change then.
+// application (`AgentHosts.clientIdsOf()`), or when it names the host
+// (#3695). A binding is one of three:
+//   * an OAuth client credential of its own, of one of those client ids (an
+//     agent stored before #3695, which names no host, is placed this way
+//     only, exactly as it was);
+//   * THE HOST'S APPLICATION STANDING IN: an agent that names the host and
+//     has no OAuth client and no outside platform's workload of its own, in
+//     any state, has the host's application as its own (`agents.ts`,
+//     `inherits()`). Its binding is never stored: it is as usable as the
+//     agent is, and nothing suspends it but the agent's lifecycle, taking the
+//     host off the agent, or the host's application;
+//   * AN APPLICATION OF ITS OWN: an agent that names the host and has an
+//     OAuth client of its own, of an application no host names, is on the
+//     host by name and is told apart by that client (`via: 'own-client'`),
+//     never by the host's. It is not counted among the host's client's
+//     agents, because its runtime does not hold that client.
+// A proof is taken only from an agent with an ACTIVE binding to the host's
+// client, the agents that client may stand for are counted by every such
+// binding short of revoked, and `svidAgent()`'s hosts are those its active
+// bindings reach and those it names. An outside platform's registration
+// names a host for its holds (`agent_question.ts`), and its agents are
+// issued through the platform and not through the host's client, so it
+// places no agent here: otherwise an agent nobody bound to the client could
+// act through it. `bindingsTo()`, `hostsOfAgent()` and `agentsOnHost()` are
+// the three methods that say it, and the agents on a host are read off the
+// index (`host:<id>`) beside the client's slots, never by a walk.
 //
 // THE VERIFICATION IS SPIFFE'S, NOT THIS FILE'S. The SVID is checked by
 // `spiffe/spiffe_ca.ts`'s `validateJwtSvid()`, the same call
@@ -90,6 +106,10 @@
 //     still makes the host one of several: otherwise a suspended agent's
 //     runtime, which holds the host's client too, could send no proof and
 //     be taken for the active one.
+//   * an agent that names a host is filed under `host:<id>` by the same
+//     index, so one named and its first client issued at once are read
+//     together: a host whose only agent is gaining a client of its own is
+//     still one of several to the count, and the proof decides.
 // Nothing here writes, so two requests at once cannot disturb each other.
 //
 // WHAT CANNOT BE READ REFUSES (STS-AGENT-1044), as everywhere in the agent
@@ -101,8 +121,9 @@
 // `spiffe/spiffe_ca.ts`, `oauth-oidc/jwt_access_token.ts`) are required when
 // first asked, and none
 // of them requires this module, so it closes no cycle and its place in the
-// require order is not a place. Nothing calls it yet but its test
-// (`tests/agent_proof.js`); the doors move onto it in later rounds.
+// require order is not a place. Nothing calls it yet but its tests
+// (`tests/agent_proof.js`, `tests/agent_names_host.js`); the doors move onto
+// it in later rounds.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
@@ -113,7 +134,8 @@ import InstanceSlot = require('./instance_slot');
 type Json = any;
 
 /** How the agent was told apart. */
-type Via = 'jwt-svid' | 'actor-token' | 'mtls' | 'dpop' | 'alone';
+type Via = 'jwt-svid' | 'actor-token' | 'mtls' | 'dpop' | 'alone' |
+  'own-client';
 
 /** The kinds of proof an agent may give, of which this round knows one. */
 type ProofKind = 'jwt-svid' | 'actor-token' | 'mtls' | 'dpop';
@@ -189,6 +211,8 @@ interface AgentsReader {
   one(id: string): Json | null;
   viewOf(held: Json): Json;
   holders(kind: string, ref: string): Json[];
+  /** The agents that name a host (#3695), from the index. */
+  namingHost(hostId: string): Json[];
   Agents: { bundle(raw: string): Json | null };
 }
 
@@ -196,6 +220,8 @@ interface AgentsReader {
 interface HostsReader {
   hostsOfClient(clientId: unknown): string[];
   hostForClient(clientId: unknown): string;
+  /** The hosts whose application registers the client (#3695). */
+  applicationHostsOf(clientId: unknown): string[];
   get(id: unknown, counted?: boolean): Json;
   clientIdsOf(host: { application?: string, clientId?: string }): string[];
 }
@@ -233,6 +259,8 @@ const NO_AGENT_HERE = 'No agent runs on a host whose application is this ' +
   'client.';
 const ALONE_UNUSABLE = 'The one agent on this client\'s host may not act ' +
   'now: it, or its credential, is not active.';
+const OWN_UNUSABLE = 'The agent whose own client this is may not act now: ' +
+  'it, or that credential, is not active.';
 const NOT_YET = 'That kind of agent proof is not supported yet: ';
 const MALFORMED = 'Name the client, and give the agent\'s proof as a kind ' +
   'and its credential.';
@@ -347,6 +375,13 @@ class AgentProof {
     }
     let out: ProofAnswer;
     try {
+      // A client no host's application registers may be an agent's own,
+      // and that agent's hosts are those it names (#3695).
+      if (!this.deps.hosts().applicationHostsOf(clientId).length) {
+        out = await this.ownClient(proof, clientId);
+        log.debug("Leaving AgentProof.ofClient(). Its own client.");
+        return out;
+      }
       const hostId = String(this.deps.hosts().hostForClient(clientId) || '');
       const host = hostId ? this.liveHost(hostId) : null;
       if (!proof) {
@@ -380,6 +415,80 @@ class AgentProof {
       out = this.refuse('STS-AGENT-1044', UNREADABLE);
     }
     log.debug("Leaving AgentProof.ofClient().");
+    return out;
+  }
+
+  /**
+   * The agent whose OWN OAuth client this is, on the hosts it names (#3695):
+   * an application of its own, which no host names. The client is the
+   * agent's alone, so with no proof it is that agent (`via: 'own-client'`)
+   * while that credential is usable; a proof has to name the same agent. An
+   * agent that names no host is on none here, as an agent was before.
+   *
+   * @param proof - `{ kind, ... }`, or null for none
+   * @param clientId - the client the request authenticated as
+   * @returns the agent and its hosts, or a refusal
+   * @throws where a register cannot say
+   */
+  private async ownClient(proof: AgentProofInput | null, clientId: string):
+      Promise<ProofAnswer> {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.ownClient().");
+    const agents = this.deps.agents();
+    const held = agents.holders('oauth-client', clientId).filter(
+      (one: Json): boolean => {
+        if (!agents.Agents.bundle(one.records)) {
+          throw new Error('the credentials of an agent could not be read');
+        }
+        return ENDED.indexOf(String(agents.viewOf(one).effectiveLifecycle)) <
+          0;
+      });
+    if (held.length > 1) {
+      log.debug("Leaving AgentProof.ownClient(). Several.");
+      return this.refuse('STS-AGENT-1039', SEVERAL);
+    }
+    const view = held.length ? agents.viewOf(held[0]) : null;
+    const hosts = view ? ((view.host || []) as string[]).filter((id) =>
+      !!this.liveHost(String(id))) : [];
+    if (!view || !hosts.length) {
+      log.debug("Leaving AgentProof.ownClient(). On no host.");
+      return this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
+    }
+    const usable = (view.credentials as Json[]).filter((one: Json) =>
+      one.kind === 'oauth-client' && one.ref === clientId &&
+      one.usable === true);
+    let out: ProofAnswer;
+    if (proof && proof.kind === 'jwt-svid') {
+      const proved = await this.bySvid(String(proof.svid || ''), false);
+      out = proved.ok !== true ? proved
+        : proved.agent !== 'urn:uuid:' + String(view.id) || !usable.length
+          ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
+          : this.answerOn(proved, hosts);
+    } else if (proof && ['actor-token', 'mtls', 'dpop']
+      .indexOf(proof.kind) >= 0) {
+      // TRANSITIONAL (#3597), as in `ofClient()`.
+      out = this.refuse('STS-AGENT-1042', NOT_YET + proof.kind + '.');
+    } else if (proof) {
+      out = this.refuse('STS-AGENT-1043', MALFORMED);
+    } else {
+      out = !usable.length ? this.refuse('STS-AGENT-1061', OWN_UNUSABLE)
+        : { ok: true, agent: 'urn:uuid:' + String(view.id),
+            host: hosts.length === 1 ? hosts[0] : '', hosts: hosts,
+            via: 'own-client', credential: String(usable[0].id) };
+    }
+    log.debug("Leaving AgentProof.ownClient().");
+    return out;
+  }
+
+  // A proved agent on the hosts it names: the answer without its entry.
+  private answerOn(proved: ProvedAgent & { view?: Json }, hosts: string[]):
+      ProvedAgent {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.answerOn().");
+    const out: ProvedAgent = Object.assign({}, proved,
+      { host: hosts.length === 1 ? hosts[0] : '', hosts: hosts.slice() });
+    delete (out as Json).view;
+    log.debug("Leaving AgentProof.answerOn().");
     return out;
   }
 
@@ -523,9 +632,12 @@ class AgentProof {
   }
 
   /**
-   * TRANSITIONAL (#3597): an agent's bindings to a host, the one rule (ONE
-   * RULE, above): its OAuth client credentials, short of revoked, whose
-   * client id the host's application registers.
+   * An agent's bindings to a host's client, the one rule (ONE RULE, above):
+   * its OAuth client credentials, short of revoked, whose client id the
+   * host's application registers; or, for an agent that names the host and
+   * has no client of its own (#3695), the host's application standing in,
+   * as one active binding (`host:` and the host's id) as usable as the
+   * agent is.
    *
    * @param view - the agent, as `Agents.viewOf()` gives it
    * @param host - the host's view
@@ -535,18 +647,29 @@ class AgentProof {
     const { log } = this.deps;
     log.debug("Entering AgentProof.bindingsTo().");
     const clientIds = this.deps.hosts().clientIdsOf(host);
-    const out = ((view && view.credentials) || [] as Json[]).filter(
+    const credentials: Json[] = (view && view.credentials) || [];
+    const out = credentials.filter(
       (one: Json) => one.kind === 'oauth-client' &&
         one.status !== 'revoked' && clientIds.indexOf(String(one.ref)) >= 0);
+    const named = !!view && Array.isArray(view.host) &&
+      view.host.indexOf(String(host.id)) >= 0;
+    const ownless = !credentials.some((one: Json) =>
+      one.kind === 'oauth-client' || one.kind === 'workload');
+    if (named && ownless && clientIds.length) {
+      out.push({ id: 'host:' + String(host.id), kind: 'oauth-client',
+        ref: clientIds[0], status: 'active', inherited: true,
+        usable: ['active', 'restricted']
+          .indexOf(String(view.effectiveLifecycle)) >= 0 });
+    }
     log.debug("Leaving AgentProof.bindingsTo(). " + out.length);
     return out;
   }
 
   /**
-   * TRANSITIONAL (#3597): the hosts an agent's ACTIVE bindings reach. A
-   * host the register no longer returns, or whose application registers no
-   * client id, is not one: a host deleted since the index was written runs
-   * nothing.
+   * The hosts an agent's ACTIVE bindings reach, and those it names (#3695).
+   * A host the register no longer returns, or whose application registers
+   * no client id, is not one: a host deleted since the index was written
+   * runs nothing.
    *
    * @param view - the agent, as `Agents.viewOf()` gives it
    * @returns the host ids, each once
@@ -559,16 +682,17 @@ class AgentProof {
     const at: string[] = [];
     (view.credentials as Json[]).forEach((one: Json): void => {
       if (one.kind === 'oauth-client' && one.status === 'active') {
-        at.push(...hosts.hostsOfClient(String(one.ref)));
+        at.push(...hosts.applicationHostsOf(String(one.ref)));
       }
     });
-    const out = at.filter((id, i) => {
-      if (!id || at.indexOf(id) !== i) {
+    const named = Array.isArray(view.host) ? view.host.map(String) : [];
+    const out = at.concat(named).filter((id, i, all) => {
+      if (!id || all.indexOf(id) !== i) {
         return false;
       }
       const host = this.liveHost(id);
-      return !!host && this.bindingsTo(view, host).some((one: Json) =>
-        one.status === 'active');
+      return !!host && (named.indexOf(id) >= 0 || this.bindingsTo(view, host)
+        .some((one: Json) => one.status === 'active'));
     });
     log.debug("Leaving AgentProof.hostsOfAgent(). " + out.length);
     return out;
@@ -588,9 +712,12 @@ class AgentProof {
   }
 
   /**
-   * TRANSITIONAL (#3597): every agent on a host by the one rule, whatever
-   * the state of the binding short of revoked and of the agent short of
-   * ended (see CONCURRENT ROTATION above), and for each its bindings.
+   * Every agent the host's client may stand for, by the one rule: bound to
+   * one of its client ids, or naming the host with no client of its own
+   * (#3695), read off the index; whatever the state of the binding short of
+   * revoked and of the agent short of ended (see CONCURRENT ROTATION above),
+   * and for each its bindings. An agent with an application of its own that
+   * names the host has no binding to its client, and is not one of them.
    *
    * @param host - the host's view
    * @returns each agent's view with the credentials that bind it to the host
@@ -602,8 +729,11 @@ class AgentProof {
     const agents = this.deps.agents();
     const out: Array<{ view: Json, bindings: Json[] }> = [];
     const seen: string[] = [];
-    this.deps.hosts().clientIdsOf(host).forEach((clientId: string): void => {
-      agents.holders('oauth-client', clientId).forEach((held: Json): void => {
+    const rows: Json[][] = this.deps.hosts().clientIdsOf(host).map(
+      (clientId: string): Json[] => agents.holders('oauth-client', clientId))
+      .concat([agents.namingHost(String(host.id || ''))]);
+    rows.forEach((found: Json[]): void => {
+      found.forEach((held: Json): void => {
         if (!agents.Agents.bundle(held.records)) {
           // It may be on this host, and nobody can say: not "one agent".
           throw new Error('the credentials of an agent could not be read');

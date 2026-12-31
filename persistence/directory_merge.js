@@ -135,7 +135,10 @@ const MULTI = ['member', 'uniquemember',
                // An agent's operators and capabilities (#3028): two people
                // naming one more each at once must both be kept, from an
                // empty list too.
-               'stsagentoperator', 'stsagentcapability'];
+               'stsagentoperator', 'stsagentcapability',
+               // And the hosts an agent names (#3695): one added at one node
+               // and another removed at another must both be kept.
+               'stsagenthost'];
 
 // A HOT PATH, AND EVERY FUNCTION IN THIS FILE IS ON IT: `same()`, `uuidOf()`,
 // `countOf()`, `listOf()`, `mergeValues()`, `mergeAttributes()`, the agent's

@@ -156,5 +156,7 @@
   "governance.approvers": "من يوافق",
   "governance.signed": "التوقيع",
   "governance.rowSigned": "كما وُقّع",
-  "governance.rowChanged": "غير موقّع بصيغته الحالية"
+  "governance.rowChanged": "غير موقّع بصيغته الحالية",
+  "hosts": "مضيفو الوكيل",
+  "hostsNote": "اضبط التطبيق على المضيف، ولا تمنح هذا الوكيل عميل OAuth خاصًا به إلا إذا احتاج إلى تطبيق خاص به."
 }

@@ -532,6 +532,7 @@ class ScimAgents {
       purpose: view.purpose || undefined,
       expiresAt: view.expiresAt || undefined,
       capabilities: (view.capabilities || []).slice(),
+      host: (view.host || []).slice(),
       lifecycleState: view.effectiveLifecycle || undefined
     };
     Object.keys(own).forEach(function (name: string): void {
@@ -727,6 +728,14 @@ class ScimAgents {
         out.operators = asked.map((one: string): string => {
           return this.dnOf(one, 'operators');
         });
+      }
+    }
+    // The hosts are ids, sent as the register takes them (#3695); naming
+    // one is judged there as binding its application.
+    if (said('host')) {
+      const asked = [].concat(own.host || []).map(String);
+      if (asked.join('\n') !== (held.host || []).join('\n')) {
+        out.host = asked;
       }
     }
     if (said('capabilities')) {

@@ -53,6 +53,7 @@ const INSTANT = 'an instant';
 const NEW_NAME = 'a new name; the ones that are there are shown as it is ' +
   'typed';
 const OUTSIDE = 'an outside platform\'s own, which this realm does not have';
+const HOST = 'an agent host\'s id, as the host\'s own page shows it (#3695)';
 
 // The boxes that have no search, and why.
 const FREE = {
@@ -64,10 +65,11 @@ const FREE = {
       'agent_pause_rules.ts',
     subject: OUTSIDE, tenant: OUTSIDE,
     ref: 'a certificate\'s thumbprint, on its rotation',
-    attestation: 'the evidence itself',
+    attestation: 'the evidence itself', host: HOST,
     schema: 'the JSON Schema text itself, which no register lists' },
   '/admin/agents/new': { displayName: NEW_NAME, purpose: WORDS,
-                         description: WORDS, expiresAt: INSTANT },
+                         description: WORDS, expiresAt: INSTANT,
+                         host: HOST },
   '/admin/agent-hosts': { q: 'the list\'s own search',
                           displayName: NEW_NAME },
   '/admin/agent-hosts/new': { displayName: NEW_NAME },
