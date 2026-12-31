@@ -480,6 +480,13 @@ attribute that a modify may not write. A person moved out of `ou=users` and back
 keeps their password and credentials. The value of a credential attribute in a
 DN or a search filter is left out of the log and the audit log.
 
+The activation link, the password reset link and the address verification link
+are credentials too: their attributes (`stsActivation*`, `stsPasswordReset*`,
+`stsMailVerify*`) and a service principal's Kerberos keys
+(`krb5ServiceKeys`, `krb5ServiceKeyInfo`) are refused over LDAP in both modes,
+in an add, a modify and a rename (53, `STS-LDAP-0111`), like an authenticator
+or recovery codes. The refusal names the page that writes each.
+
 Entries stored before this rule are left as they are. To find those that hold
 a password under another name, in their own name, or outside `ou=users`, ask
 the store. On PostgreSQL:

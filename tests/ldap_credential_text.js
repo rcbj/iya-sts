@@ -23,7 +23,12 @@
 //      an add, a modify, a delete and a rename whose names give a password
 //      holding each character RFC 4514 escapes. Neither end of the value is in
 //      the log at `info` or in an audit row.
-//   D. THE COST OF AN OPERATION, a bind above all, by the size of its name.
+//      Also an operation of a connection bound under such a name, a modify
+//      and a delete that are done on an entry stored under one, and a write
+//      of an attribute that has a door of its own.
+//   D. THE COST OF AN OPERATION, a bind above all, by the size of its name:
+//      handed to the handler, and a bind over the socket, the parser of the
+//      directory library with it.
 //
 // No password is in a finding: only which character it held.
 // ---------------------------------------------------------------------------
@@ -113,6 +118,9 @@ const TEXTS = [
   ['a long matching rule', function (n) {
     return '(' + filled(':', n) + '=b)';
   }],
+  ['filter items with a DN', function (n) {
+    return filled('(a=b=c,d=e)', n);
+  }],
   ['filter operators', function (n) { return '(' + filled('~', n) + '=b)'; }]
 ];
 
@@ -190,7 +198,15 @@ function theTexts(t) {
     ['(userPassword:dn:2.5.13.5:=V)',
      '(userPassword:dn:2.5.13.5:=(withheld))'],
     ['(!(' + OID + '=V\\29W))', '(!(' + OID + '=(withheld)))'],
-    ['(cn=userPassword=V)', '(cn=userPassword=V)'],
+    ['(cn=userPassword=V)', '(cn=userPassword=(withheld))'],
+    ['(member=userPassword=V,dc=b)', '(member=userPassword=(withheld))'],
+    ['(&(member=cn=a+' + OID + '=V)(cn=b))',
+     '(&(member=cn=a+' + OID + '=(withheld))(cn=b))'],
+    ['(member=cn=a,dc=b)', '(member=cn=a,dc=b)'],
+    // No attribute at all: the value is asked of every one.
+    ['(:caseExactMatch:=V)', '(:caseExactMatch:=(withheld))'],
+    ['(:dn:2.5.13.5:=V)', '(:dn:2.5.13.5:=(withheld))'],
+    ['(cn:caseExactMatch:=V)', '(cn:caseExactMatch:=V)'],
     ['(userPassword=V', '(userPassword=(withheld)'], ['', '']
   ].forEach(function (row) {
     t.equal(CredentialText.filter(row[0], asks), row[1],
@@ -438,6 +454,96 @@ async function inTheChild() {
            'password a filter asks for', 'result ' + sought + ' ' +
            said.join('; '));
     }
+    // An entry an earlier version stored under such a name.
+    const oldDn = 'cn=ct old+userPassword=' + HEAD + TAIL + ',' + usersDn;
+    ldap.adoptEntry(oldDn, { objectclass: ['device'], cn: ['ct old'] });
+    leaks();
+    const modified = await send(wire, new messages.ModifyRequest({
+      object: raw(oldDn), changes: [new ldapjs.Change({
+        operation: 'replace', modification: new ldapjs.Attribute({
+          type: 'description', values: ['x'] }) })] }));
+    const modifySaid = leaks();
+    const deleted = await send(wire, new messages.DeleteRequest({
+      entry: raw(oldDn) }));
+    const deleteSaid = leaks();
+    note(modified === 0 && deleted === 0 && !modifySaid.length &&
+         !deleteSaid.length, 'C. a modify and a delete that are done on an ' +
+         'entry stored under such a name', 'results ' + modified + ', ' +
+         deleted + ' ' + modifySaid.concat(deleteSaid).join('; '));
+
+    // Who is bound. Development binds any name; product none of these.
+    for (const name of ['userPassword=' + HEAD + '\\,' + TAIL,
+                        'cn=x+userPassword=' + HEAD + TAIL,
+                        OID + '=' + HEAD + TAIL]) {
+      const other = connect();
+      const answers = { bind: await send(other, new messages.BindRequest({
+        name: name + ',' + usersDn, credentials: 'x' })) };
+      answers.search = await send(other, new messages.SearchRequest({
+        baseObject: ldapjs.parseDN(usersDn), scope: 'base',
+        filter: ldapjs.parseFilter('(objectClass=*)') }));
+      answers.compare = await send(other, new messages.CompareRequest({
+        entry: ldapjs.parseDN(adminDn), attribute: 'cn', value: 'x' }));
+      answers.add = await send(other, new messages.AddRequest({
+        entry: raw('cn=ct bound,' + usersDn), attributes: attributes }));
+      answers.modify = await send(other, new messages.ModifyRequest({
+        object: raw('cn=ct bound,' + usersDn), changes: [change] }));
+      answers.refused = await send(other, new messages.ModifyRequest({
+        object: raw('cn=ct bound,' + usersDn), changes: [
+          new ldapjs.Change({ operation: 'replace',
+            modification: new ldapjs.Attribute({ type: 'entryUUID',
+                                                 values: ['x'] }) })] }));
+      answers.del = await send(other, new messages.DeleteRequest({
+        entry: raw('cn=ct bound,' + usersDn) }));
+      // As a worker is handed what this connection asks.
+      const crossed = JSON.parse(JSON.stringify(ldap.operationRequest(
+        'compare', { dn: ldapjs.parseDN(adminDn), attribute: 'cn',
+          value: 'x', connection: { encrypted: product,
+            ldap: { bindDN: name + ',' + usersDn } } })));
+      answers.worker = (await ldap.performOperation('compare', crossed))
+        .errorName || 'done';
+      other.unbind(function () {});
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 200);
+      });
+      const said = leaks();
+      note(!said.length && (product ? answers.bind !== 0
+        : answers.bind === 0 && answers.add === 0 && answers.del === 0),
+           'C. what a connection bound under such a name does: ' +
+           name.split('=')[0], said.join('; ') + ' ' +
+           JSON.stringify(answers));
+    }
+
+    // The attributes whose door this file does not own, over the socket.
+    const outsideDn = 'cn=ct outside,' + usersDn.replace(/^ou=users,/, '');
+    const outside = await send(wire, new messages.AddRequest({
+      entry: raw(outsideDn), attributes: attributes }));
+    note(outside === 0, 'C. an entry outside ou=users is added',
+         'result ' + outside);
+    for (const type of ['stsActivationToken', 'stsActivationExpires',
+      'stsPasswordResetToken', 'stsPasswordResetExpires',
+      'stsPasswordResetSource', 'stsMailVerifyToken', 'stsMailVerifyExpires',
+      'stsMailVerifyAddress', 'krb5ServiceKeys', 'krb5ServiceKeyInfo']) {
+      const answers = [];
+      for (const dn of [adminDn, outsideDn]) {
+        answers.push(await send(wire, new messages.ModifyRequest({
+          object: raw(dn), changes: [new ldapjs.Change({
+            operation: 'replace', modification: new ldapjs.Attribute({
+              type: type, values: ['x'] }) })] })));
+      }
+      answers.push(await send(wire, new messages.AddRequest({
+        entry: raw('cn=ct with,' + usersDn), attributes: attributes.concat([
+          new ldapjs.Attribute({ type: type + ';x-a', values: ['x'] })]) })));
+      const renaming = new messages.ModifyDnRequest({
+        entry: ldapjs.parseDN(outsideDn), deleteOldRdn: false });
+      renaming.newRdn = raw(type + '=x');
+      answers.push(await send(wire, renaming));
+      note(answers.every(function (one) {
+        return one === 53;
+      }), 'C. ' + type + ' is written by no modify, add or rename',
+           'results ' + answers.join(', '));
+    }
+    await send(wire, new messages.DeleteRequest({ entry: raw(outsideDn) }));
+    logged = [];
     const plainRows = audit.list().length;
     const plain = await send(wire, new messages.DeleteRequest({
       entry: raw('cn=ct plain,' + usersDn) }));
@@ -493,6 +599,46 @@ async function inTheChild() {
              'it took ' + ratio.toFixed(1) + ' times');
       }
     }
+    // Over the socket, on one connection: a bind is refused and may be asked
+    // again. Under the size of a message before a bind (128 KiB).
+    const binding = connect();
+    const socketBind = async function (make, n) {
+      const request = function () {
+        return new messages.BindRequest({ name: make(n) + ',' + usersDn,
+                                          credentials: 'x' });
+      };
+      let least = Infinity;
+      let answer = '';
+      for (let i = 0; i < 5; i++) {
+        const from = process.hrtime.bigint();
+        for (let j = 0; j < 3; j++) {
+          answer = await send(binding, request());
+        }
+        least = Math.min(least, Number(process.hrtime.bigint() - from) / 1e6);
+        logged = [];
+      }
+      return { took: least, answer: answer };
+    };
+    for (const row of [
+      ['many pairs in one RDN', function (n) {
+        return filled('cn=a+', n) + 'cn=b';
+      }],
+      ['many RDNs', function (n) { return filled('cn=a,', n) + 'cn=b'; }],
+      ['one long value', function (n) { return 'cn=' + filled('a', n); }]]) {
+      let ratio = Infinity;
+      let answers = [];
+      for (let tried = 0; tried < 4 && ratio > MOST; tried++) {
+        const small = await socketBind(row[1], 25000);
+        const large = await socketBind(row[1], 100000);
+        ratio = Math.min(ratio, large.took / small.took);
+        answers = [small.answer, large.answer];
+      }
+      note(ratio <= MOST && answers.indexOf('no answer') < 0,
+           'D. a bind over the socket with ' + row[0] + ': four times the ' +
+           'name, about four times the time', 'it took ' +
+           ratio.toFixed(1) + ' times, answers ' + answers.join(', '));
+    }
+    binding.unbind(function () {});
     for (const row of TEXTS) {
       const ratio = growth(row[1], function (text) {
         pip.directoryAttributeFor(text);

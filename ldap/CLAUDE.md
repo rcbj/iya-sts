@@ -4409,6 +4409,20 @@ signalled — and since #237 a DELETE of it is `password` `revoke` and a
 pre-hashed value development keeps is `create` or `update`, both of which the
 early return in `passwordWriteRefusal()` used to hide.
 
+**THE THREE LINKS AND A SERVICE PRINCIPAL'S KEYS HAVE A DOOR TOO** (2026-12-31):
+`stsActivation*`, `stsPasswordReset*` and `stsMailVerify*`, each a hash of a
+token that sets a credential or proves an address with what is written beside
+it, and `krb5ServiceKeys` with `krb5ServiceKeyInfo`. **The list is compared
+with the code by `tests/ldap_credential_doors.js`**: an attribute that reads as
+a credential by its name, that `SECRET_ATTRIBUTES` holds, or that a function
+behind the slots of the credential readers reads, has a door or a reason in
+that file.
+
+**`shownBoundDn(req)` is who is bound, for a text; `boundDnOf(req)` is who it
+is, for a decision.** The shown form is made once, at the bind, kept on the
+connection and carried to a request worker. The same test holds every log
+statement above `debug` that has a request to it.
+
 **`pwdReset` stays writable by an administrator**, which is how a directory
 tool forces a change; setting it (not already TRUE) now sends RISC
 `account-credential-change-required`, as the console's reset does

@@ -19057,8 +19057,9 @@ const CODES = [
       'write reached it.',
     spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-LDAP-0111',
-    summary: 'An LDAP add or modify named a credential attribute (a ' +
-      'security key, an authenticator app, recovery codes, an app ' +
+    summary: 'An LDAP add, modify or rename named a credential attribute (a ' +
+      'security key, an authenticator app, recovery codes, an activation, ' +
+      'password reset or address verification link, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
       'credential, a device secret or an OpenPGP key). Credentials are ' +
