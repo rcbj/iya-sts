@@ -835,6 +835,14 @@ class Logout {
         return 'urn:uuid:' + uuid;
       }) };
     }
+    // The directory could not be read. Only the name that was given, which
+    // is a subject itself when it already is one. Asking whose name it is
+    // would reach somebody else's sessions.
+    if (holder && holder.unread) {
+      const own = /^urn:uuid:/i.test(key) ? key : '';
+      log.debug("Leaving Logout.filedAs(). Unread.");
+      return { names: [key], subjects: own ? [own] : [] };
+    }
     // A key that is an unresolved `urn:uuid:` (`personKeyOf()`'s answer for
     // a session with no username) is its own subject (#820).
     const subject = /^urn:uuid:/i.test(key) ? key

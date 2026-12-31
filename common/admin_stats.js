@@ -6675,12 +6675,17 @@ function recordsHeldBy(name) {
   const names = Array.from(new Set([wanted, key]
     .concat(holder ? holder.names : []).filter(Boolean)));
   let subject = '';
-  try {
-    subject = holder && holder.uuids.length ? ''
-      : String(subjectForName(key) || '');
-  } catch (e) {
-    log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
-    subject = '';
+  // Unread: the name only, unless that name is already a subject. Asking
+  // whose it is would file the sign-out under somebody else.
+  if (holder && holder.unread) {
+    subject = /^urn:uuid:/i.test(key) ? key : '';
+  } else if (!(holder && holder.uuids.length)) {
+    try {
+      subject = String(subjectForName(key) || '');
+    } catch (e) {
+      log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
+      subject = '';
+    }
   }
   const keys = new Set();
   names.forEach(function (one) {
