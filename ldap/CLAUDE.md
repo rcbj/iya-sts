@@ -3801,11 +3801,18 @@ OID. So a password is asked about under all of them, by
   attributes under an option or an OID. Its credentials under their own names
   go with it: no client writes those on any entry, and a person moved out of
   `ou=users` and back has to have theirs.
-* **NO LOG LINE AND NO AUDIT ROW HOLDS A CREDENTIAL'S VALUE OUT OF A DN**:
-  `ldapRefusal()` and `auditLdap()` pass every text through
+* **NO LOG LINE AT `info` AND NO AUDIT ROW HOLDS A CREDENTIAL'S VALUE OUT OF A
+  DN**: `ldapRefusal()` and `auditLdap()` pass every text through
   `withoutCredentialValues()`, and so does a log line that names a DN a client
-  sent; a filter goes through `filterWithoutCredentialValues()`, and the text
-  of a message the parser could not read is not logged (`listenerErrorText()`).
+  sent. It is given the request, whose names are read once
+  (`shownNamesOf()`), from the parsed DN and never from its text; the front
+  process sends a worker what it made of them (`shape.shown`). A text with no
+  request ends at the first credential it names. The scans are
+  `ldap/credential_text.ts`. **EACH IS LINEAR IN A TEXT A CLIENT CHOOSES BEFORE
+  IT HAS BOUND**, and written out rather than an expression; a new one owes a
+  row in `tests/ldap_credential_text.js`, which bounds the time at four times
+  the length. A filter goes through `CredentialText.filter()`, and the text of
+  a message the parser could not read is not logged (`ofListenerError()`).
 * What `passwordWriteRefusal()` checked is what is stored: it reads every
   spelling and writes the hash, the history and the time under one. It is asked
   of every entry beneath `ou=users`, by an add as by a modify.
