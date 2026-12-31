@@ -19,14 +19,17 @@
 //      it binds. Two of them under any mix of spellings, repeats, options and
 //      OIDs, an acceptable one first and last: constraintViolation (19),
 //      STS-LDAP-0010, and no entry. One under an option or the OID: the same.
-//   B. pwdHistory and pwdChangedTime under those names: STS-LDAP-0009 in
-//      product mode.
+//   B. pwdHistory and pwdChangedTime under those names and their own:
+//      STS-LDAP-0009 in product mode.
 //   C. A person further beneath ou=users is held to the policy as one
 //      directly under it is.
 //   D. MODIFY. Whatever the changes are, the entry holds one value, a hash.
 //      A delete is never refused for its name.
-//   E. THE ENTRY'S NAME: an add or a rename that puts a password in the RDN
-//      is refused.
+//   E. THE ENTRY'S NAME: an add or a rename that puts a password in any RDN
+//      of the DN is refused, and so is a new RDN that is two, a parent that is
+//      not there, and a name made of an attribute a modify may not write. A
+//      person moved out of ou=users and back keeps what they had. The log at
+//      `info` and the audit rows hold none of the passwords.
 //   F. PRODUCT: a clear password on an entry that is not a person, and an
 //      entry holding one moved under ou=users: STS-LDAP-0314. DEVELOPMENT
 //      keeps the first, as a directory with no password check does.
@@ -81,8 +84,20 @@ async function inTheChild() {
     log.debug('Leaving note().');
   }
   try {
+    // THE LOG AT `info`, KEPT RATHER THAN PRINTED: every logger here writes
+    // to the process's standard output.
+    const logged = [];
+    process.stdout.write = function (chunk) {
+      logged.push(String(chunk));
+      const done = arguments[arguments.length - 1];
+      if (typeof done === 'function') {
+        done();
+      }
+      return true;
+    };
     require('../common/protocol_stack');
     const ldapjs = require('ldapjs');
+    const messages = require('@ldapjs/messages');
     const audit = require('../common/audit');
     const config = require('../common/config');
     const credentials = require('../common/credentials');
@@ -122,12 +137,22 @@ async function inTheChild() {
       log.debug('Leaving kinds().');
       return entry ? found.join(',') || 'none' : 'no entry';
     }
-    function lastCode() {
-      log.debug('Entering lastCode().');
+    // THE CODE OF THE ROW ONE OPERATION WROTE: the refusal of the entry it was
+    // about, and each row once. Rows of other work, a key kept for a person or
+    // a sweep, are written meanwhile.
+    const seenRows = new Set();
+    function codeFor(target) {
+      log.debug('Entering codeFor().');
+      const wanted = ldap.normalizeDn(target);
       const row = audit.list().filter(function (event) {
-        return event.errorCode;
+        return event.errorCode && event.action === 'protocol.failure' &&
+          /^LDAPS?$/.test(event.protocol) && !seenRows.has(event.seq) &&
+          ldap.normalizeDn(event.target || '') === wanted;
       })[0];
-      log.debug('Leaving lastCode().');
+      audit.list().forEach(function (event) {
+        seenRows.add(event.seq);
+      });
+      log.debug('Leaving codeFor().');
       return row ? row.errorCode : '';
     }
     function attribute(type, values) {
@@ -197,7 +222,7 @@ async function inTheChild() {
       const name = named('op');
       const dn = 'uid=' + name + ',' + usersDn;
       const result = await ask(wire, 'add', dn, person(name, rows));
-      const recorded = lastCode();
+      const recorded = codeFor(dn);
       note(result === 19 && recorded === code && !held(dn),
            'A. ' + label + ': refused (19), ' + code + ', nothing stored',
            'result ' + result + ', ' + recorded + ', ' + kinds(dn));
@@ -252,7 +277,7 @@ async function inTheChild() {
         }).concat(rows) });
       log.debug('Leaving handed().');
       return { dn: dn, ok: outcome.ok, error: outcome.errorName,
-               code: outcome.ok ? '' : lastCode() };
+               code: outcome.ok ? '' : codeFor(dn) };
     }
     for (const names of [['userPassword', 'USERPASSWORD'],
                          ['USERPASSWORD', 'userPassword']]) {
@@ -287,7 +312,7 @@ async function inTheChild() {
         const result = await ask(wire, 'modify', ordinary,
           new ldapjs.Change({ operation: 'replace',
             modification: attribute(name, '20200101000000Z') }));
-        const recorded = lastCode();
+        const recorded = codeFor(ordinary);
         note(result === 19 && recorded === 'STS-LDAP-0009' &&
              JSON.stringify(held(ordinary).attributes) === before,
              'B. a modify of ' + name + ': refused (19), STS-LDAP-0009',
@@ -361,7 +386,7 @@ async function inTheChild() {
          'edited', 'result ' + titled);
     const resent = await ask(wire, 'modify', again,
                              change('replace', 'userPassword', GOOD2));
-    const resentCode = lastCode();
+    const resentCode = codeFor(again);
     note(product ? resent === 19 && resentCode === 'STS-AUTHN-0057'
                  : resent === 0 && kinds(again) === 'hash',
          'D. and that value given again is ' + (product
@@ -377,20 +402,182 @@ async function inTheChild() {
     // --- E. the entry's name ------------------------------------------------
     const rdnAdd = await ask(wire, 'add', 'userPassword=' + GOOD + ',' +
       usersDn, person(named('op'), []));
-    const rdnAddCode = lastCode();
+    const rdnAddCode = codeFor('userPassword=(withheld),' + usersDn);
     note(rdnAdd === 19 && rdnAddCode === 'STS-LDAP-0010' &&
          !held('userPassword=' + GOOD + ',' + usersDn),
          'E. an add named by a password: refused (19), STS-LDAP-0010',
          'result ' + rdnAdd + ', ' + rdnAddCode);
     const rdnMove = await ask(wire, 'modifyDN', ordinary,
                               'userPassword=' + GOOD + ',' + usersDn);
-    const rdnMoveCode = lastCode();
+    const rdnMoveCode = codeFor(ordinary);
     note(rdnMove === 19 && rdnMoveCode === 'STS-LDAP-0010' &&
          kinds(ordinary) === 'hash',
          'E. a rename to one: refused (19), STS-LDAP-0010, not renamed',
          'result ' + rdnMove + ', ' + rdnMoveCode + ', ' + kinds(ordinary));
-    note(JSON.stringify(audit.list()).indexOf(GOOD) < 0,
-         'E. no audit row holds a password');
+    // A rename as the wire carries it: the new RDN and the new parent are two
+    // texts, and either may hold more than the client library would send.
+    function rename(from, newRdn, newSuperior, keepOld) {
+      log.debug('Entering rename().');
+      const request = new messages.ModifyDnRequest({
+        entry: ldapjs.parseDN(from), deleteOldRdn: !keepOld });
+      const raw = function (text) {
+        const dn = ldapjs.parseDN('cn=x');
+        dn.toString = function () { return text; };
+        return dn;
+      };
+      request.newRdn = raw(newRdn);
+      if (newSuperior !== undefined) {
+        request.newSuperior = raw(newSuperior);
+      }
+      log.debug('Leaving rename().');
+      return new Promise(function (resolve) {
+        wire._send(request, [0], null, function (e) {
+          resolve(e ? e.code || String(e.name) : 0);
+        });
+      });
+    }
+    const ownRdn = ordinary.split(',')[0];
+    for (const row of [
+      ['a new parent named by a password', ownRdn,
+       'userPassword=' + GOOD + ',' + usersDn, 19, 'STS-LDAP-0010'],
+      ['a new parent named by one under the OID', ownRdn,
+       OID + '=' + GOOD + ',' + usersDn, 19, 'STS-LDAP-0010'],
+      ['one RDN with a password beside the name', ownRdn + '+userPassword=' +
+       GOOD, undefined, 19, 'STS-LDAP-0010'],
+      ['two RDNs, the second a password, after a backslash',
+       'cn=a\\\\,userPassword=' + GOOD, undefined, 19, 'STS-LDAP-0010'],
+      ['two RDNs, neither a password', 'cn=a,ou=b', undefined, 34,
+       'STS-LDAP-0315'],
+      ['a new parent that is not there', ownRdn,
+       'ou=absent-' + process.pid + ',' + base, 32, 'STS-LDAP-0006'],
+      ['the entry as its own parent', 'uid=child', ordinary, 32,
+       'STS-LDAP-0006']]) {
+      const result = await rename(ordinary, row[1], row[2]);
+      const recorded = codeFor(ordinary);
+      note(result === row[3] && recorded === row[4] && !!held(ordinary),
+           'E. a rename to ' + row[0] + ': refused (' + row[3] + '), ' +
+           row[4] + ', not renamed', 'result ' + result + ', ' + recorded);
+    }
+    const deepAdd = await ask(wire, 'add', 'uid=x,userPassword=' + GOOD + ',' +
+      usersDn, person(named('op'), []));
+    const deepCode = codeFor('uid=x,userPassword=(withheld),' + usersDn);
+    note(deepAdd === 19 && deepCode === 'STS-LDAP-0010',
+         'E. an add beneath a name with a password: refused (19), ' +
+         'STS-LDAP-0010', 'result ' + deepAdd + ', ' + deepCode);
+    // WHAT A RENAME WRITES IS WHAT A MODIFY MAY WRITE.
+    const kept = named('op');
+    const keptDn = 'cn=' + kept + ',' + base;
+    const keptMade = await ask(wire, 'add', keptDn, person(kept, []));
+    for (const row of [
+      ['stsTotpCredential', 53, 'STS-LDAP-0111'],
+      ['stsBackupCodes', 53, 'STS-LDAP-0111'],
+      ['stsAppPassword', 53, 'STS-LDAP-0111'],
+      ['stsWebauthnCredential', 53, 'STS-LDAP-0111'],
+      ['stsAssertionPrivateKey', 53, 'STS-LDAP-0111'],
+      ['stsPseudonym', 19, 'STS-LDAP-0198'],
+      ['pwdHistory', 19, 'STS-LDAP-0009', true],
+      ['pwdChangedTime', 19, 'STS-LDAP-0009', true]]) {
+      if (row[3] && !product) {
+        continue;
+      }
+      for (const from of [ordinary, keptDn]) {
+        const before = JSON.stringify((held(from) || {}).attributes);
+        // A password only where the attribute is a credential.
+        const result = await rename(from, row[0] + '=' +
+          (row[2] === 'STS-LDAP-0111' ? GOOD2 : '20200101000000Z'),
+          undefined, true);
+        const recorded = codeFor(from);
+        note(keptMade === 0 && result === row[1] && recorded === row[2] &&
+             JSON.stringify((held(from) || {}).attributes) === before,
+             'E. a rename of ' + (from === ordinary ? 'a person'
+               : 'another entry') + ' to a name of ' + row[0] +
+             ': refused (' + row[1] + '), ' + row[2] + ', nothing written',
+             'result ' + result + ', ' + recorded);
+      }
+      if (row[3]) {
+        const set = await ask(wire, 'modify', keptDn,
+          new ldapjs.Change({ operation: 'replace',
+            modification: attribute(row[0], '20200101000000Z') }));
+        const setCode = codeFor(keptDn);
+        note(set === 19 && setCode === row[2], 'E. nor is ' + row[0] +
+             ' written to an entry that is not a person',
+             'result ' + set + ', ' + setCode);
+      }
+    }
+    // What an older version left under another name does not come along.
+    for (const name of ['userpassword;x-old', 'ststotpcredential;x-old',
+                        '2.5.4.35']) {
+      held(keptDn).attributes[name] = ['old'];
+      const result = await rename(keptDn, 'uid=' + kept, usersDn);
+      note(result !== 0 && !!held(keptDn), 'E. an entry holding ' + name +
+           ' is not moved under ou=users', 'result ' + result);
+      delete held(keptDn).attributes[name];
+    }
+    // A person moved out and back has what they had.
+    const place0 = 'ou=' + named('rest') + ',' + base;
+    const rested = await ask(wire, 'add', place0, [
+      attribute('objectClass', ['top', 'organizationalUnit'])]);
+    held(ordinary).attributes.ststotpcredential = ['kept'];
+    const went = await rename(ordinary, ownRdn, place0);
+    const cameBack = await rename(ownRdn + ',' + place0, ownRdn, usersDn);
+    const back = (held(ordinary) || { attributes: {} }).attributes;
+    note(rested === 0 && went === 0 && cameBack === 0 &&
+         String(back.ststotpcredential) === 'kept' &&
+         kinds(ordinary) === 'hash' && !!back.pwdchangedtime,
+         'E. a person moved out and back keeps their credentials',
+         'results ' + rested + ' ' + went + ' ' + cameBack + ', ' +
+         kinds(ordinary));
+    delete back.ststotpcredential;
+    const sought = await new Promise(function (resolve) {
+      wire.search('userPassword=' + GOOD + ',' + usersDn,
+                  { filter: '(userPassword=' + GOOD + ')' },
+                  function (e, res) {
+        if (e) {
+          resolve(String(e.name));
+          return;
+        }
+        res.on('searchEntry', function () {});
+        res.on('error', function (error) { resolve(String(error.name)); });
+        res.on('end', function () { resolve('ended'); });
+      });
+    });
+    const text = JSON.stringify(audit.list()) + logged.join('');
+    note([GOOD, GOOD2, THIRD].every(function (one) {
+      return text.indexOf(one) < 0;
+    }) && logged.length > 0,
+         'E. no audit row and no line of the log holds a password',
+         sought + ', ' + logged.length + ' lines, ' + logged.filter(
+           function (line) {
+             return [GOOD, GOOD2, THIRD].some(function (one) {
+               return line.indexOf(one) >= 0;
+             });
+           }).concat(audit.list().filter(function (event) {
+             return JSON.stringify(event).indexOf(GOOD) >= 0;
+           }).map(JSON.stringify)).slice(0, 3).join(' ').split(GOOD).join('…')
+           .split(GOOD2).join('…').split(THIRD).join('…'));
+    // A name the DN parser cannot read ends the connection, and what is
+    // logged of it is not the parser's text.
+    const lines = logged.length;
+    await new Promise(function (resolve) {
+      const lost = connect();
+      const timer = setTimeout(resolve, 10000);
+      lost.on('close', function () {
+        clearTimeout(timer);
+        resolve();
+      });
+      lost.bind(adminDn, GOOD, function () {
+        const request = new messages.ModifyDnRequest({
+          entry: ldapjs.parseDN(ordinary), deleteOldRdn: true });
+        const dn = ldapjs.parseDN('cn=x');
+        dn.toString = function () { return 'userPassword;x=' + GOOD; };
+        request.newRdn = dn;
+        lost._send(request, [0], null, function () { lost.destroy(); });
+      });
+    });
+    const since = logged.slice(lines).join('');
+    note(/STS-LDAP-002[56]/.test(since) && since.indexOf(GOOD) < 0,
+         'E. a message that could not be read is logged without its text',
+         String((/STS-LDAP-002[56]/.exec(since) || [])[0]));
 
     // --- F. entries that are not people -------------------------------------
     const place = 'ou=' + named('place') + ',' + base;
@@ -400,7 +587,7 @@ async function inTheChild() {
     const outside = 'uid=' + outName + ',' + place;
     const out = await ask(wire, 'add', outside,
       person(outName, [attribute('userPassword', GOOD)]));
-    const outCode = lastCode();
+    const outCode = codeFor(outside);
     note(placed === 0 && (product
       ? out === 19 && outCode === 'STS-LDAP-0314' && !held(outside)
       : out === 0 && kinds(outside) === 'clear'),
@@ -412,7 +599,7 @@ async function inTheChild() {
       const plain = await ask(wire, 'add', outside, person(outName, []));
       const set = await ask(wire, 'modify', outside,
                             change('replace', 'userPassword', GOOD));
-      const setCode = lastCode();
+      const setCode = codeFor(outside);
       note(plain === 0 && set === 19 && setCode === 'STS-LDAP-0314' &&
            kinds(outside) === 'none',
            'F. set there by a modify: refused (19), STS-LDAP-0314',
@@ -421,7 +608,7 @@ async function inTheChild() {
       held(outside).attributes.userpassword = [GOOD];
       const inside = outside.split(',')[0] + ',' + usersDn;
       const moved = await ask(wire, 'modifyDN', outside, inside);
-      const movedCode = lastCode();
+      const movedCode = codeFor(outside);
       note(moved === 19 && movedCode === 'STS-LDAP-0314' && !held(inside),
            'F. an entry holding one, moved under ou=users: refused (19), ' +
            'STS-LDAP-0314', 'result ' + moved + ', ' + movedCode + ', ' +
@@ -481,7 +668,7 @@ function aChild(t, mode) {
   });
   const ran = childProcess.spawnSync(process.execPath, ['-e',
     'require(' + JSON.stringify(__filename) + ').inTheChild()'], {
-    env: Object.assign(env, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+    env: Object.assign(env, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'info',
       STS_MODE: mode, STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true',
       STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true',
       STS_HOST: '127.0.0.1', LDAP_PORT: '0', LDAPS_PORT: '0',

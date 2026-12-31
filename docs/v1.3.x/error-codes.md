@@ -4020,6 +4020,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0311` | A person or an application was not written because an administrator role already names it, and two-person approval (admin.dualControl) is on in the realm: it would have held the role with nobody's approval. Any door that makes one can meet it: the console, a first sign-in, a registration. Take the name off the role's group or entry first (#3279). | the door's own refusal (HTTP 400, or 403 for a federated sign-in) |
 | `STS-LDAP-0312` | A new username was refused because, as a Kerberos principal of this realm, it would be written like an existing person's: "alice" beside "alice@example.com" in the realm EXAMPLE.COM, or the reverse (#3349). Asked only where the realm has a KDC. Choose another username. | LDAP entryAlreadyExists (68); a console or API refusal, or SCIM 409 uniqueness, elsewhere |
 | `STS-LDAP-0314` | An entry was not written because its userPassword is not hashed, where passwords are verified (product mode). Over LDAP, a password was given to an entry that is not a person under ou=users, or an entry holding one unhashed was moved there. At any other door it is a fault in this service, which hashes every password first. | LDAP constraintViolation (19); the door's own refusal elsewhere |
+| `STS-LDAP-0315` | An LDAP modifyDN gave a new RDN that is not exactly one RDN (RFC 4511 section 4.9). Nothing was renamed. | LDAP invalidDNSyntax (34) |
 
 ## STS-ATTR
 
