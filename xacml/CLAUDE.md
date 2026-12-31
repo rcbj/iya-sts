@@ -4693,8 +4693,8 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   those doors too), and a door asks a scope and its audiences as separate
   questions. A lookup that throws refuses (`bounded()`, `names()`).
   `agent_renewal.use()` drops a scope either of whose two spellings a never
-  list barred. `tests/agent_never_by_operation.js` holds every spelling at
-  every door.
+  list barred. `tests/agent_never_by_operation*.js` (five files, #3690)
+  hold every spelling at every door.
 * **WHICH CLASS RUNS ALONE IS THE REALM'S POLICY'S** (`agent_class_rule.ts`,
   the parameter `runsAlone`). The classes of an operation are a fact: the
   realm's, the agent's and each delegation's, and one the realm gave none is
