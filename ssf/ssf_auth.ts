@@ -176,7 +176,8 @@ interface SsfAuthDeps {
     verify(user: string, password: string, opts: object): any;
   };
   dpop: {
-    presentedAccessToken(req: any, res: any, what: string): any;
+    presentedAccessToken(req: any, res: any, what: string,
+                         options?: any): any;
   };
   errorCodes: { codeOf(value: any): string };
   scopePolicy: {
@@ -541,7 +542,8 @@ class SsfAuth {
     }
     const shim = capturingResponse();
     const presented = dpop.presentedAccessToken(req, shim.res,
-                                                'the SSF endpoints');
+                                                'the SSF endpoints',
+                                                { actsForSubject: true });
     if (!presented) {
       log.debug("Leaving SsfAuth.attemptOAuth(). The shared check refused " +
                 'it.');

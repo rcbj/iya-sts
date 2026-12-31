@@ -85,7 +85,9 @@ import errorCodes = require('../common/error_codes');
 import mode = require('../common/mode');
 import realms = require('../common/realms');
 import cacheRegistry = require('../common/cache_registry');
+import TokenStanding = require('../common/token_standing');
 import stsCrypto = require('../common/crypto');
+import AssertionSubject = require('../saml/assertion_subject');
 
 const { log } = helpers;
 
@@ -1774,6 +1776,13 @@ class PepProxy {
       log.debug("Leaving PepProxy.introspect(). Inactive.");
       return { status: 200, reason: 'inactive', body: { active: false } };
     }
+    // ABOUT SOMEBODY ITS ISSUER DID NOT VERIFY: in product no route takes
+    // one, so a PEP of any release is told that it is no token.
+    if (TokenStanding.unverified(read) && mode.refusesUnverifiedSubjects()) {
+      log.debug("Leaving PepProxy.introspect(). An unverified subject.");
+      return { status: 200, code: 'STS-XACML-0366',
+               reason: 'unverified', body: { active: false } };
+    }
     // THE CLOSED SET D4 NAMES, copied member by member so nothing the
     // authorization server's answer grows later reaches the PEP by accident.
     const answer: Record<string, unknown> = { active: true };
@@ -1959,6 +1968,12 @@ class PepProxy {
                                     SAML2_ASSERTION)[0];
     const sessionIndex = statement
       ? String(statement.getAttribute('SessionIndex') || '') : '';
+    if (AssertionSubject.unverified(root) &&
+        mode.refusesUnverifiedSubjects()) {
+      log.debug("Leaving PepProxy.saml(). An unverified subject.");
+      return this.samlRefusal('STS-XACML-0366', 'the assertion says that ' +
+        'its issuer did not verify its subject (sts_unverified_subject)');
+    }
     const username = this.usernameOf(root) || nameId;
     log.debug("Leaving PepProxy.saml(). Valid.");
     return { status: 200, actor: username, reason: 'valid',
@@ -2196,6 +2211,7 @@ class PepProxy {
                  ? 'session' : 'oauth2',
                amr: how.active ? how.amr : [],
                acr: String(read.acr || ''),
+               unverified: TokenStanding.unverified(read),
                authTime: Number(read.auth_time) || Number(read.iat) || 0 };
     }
     // A SAML assertion, held to `saml()`'s rules with the application's own
@@ -2232,6 +2248,9 @@ class PepProxy {
     log.debug("Leaving PepProxy.subjectOf(). Assertion.");
     return { username: String(checked.body.username || ''), sub: theirs,
              mechanism: 'saml2', amr: [], acr: '',
+             unverified: AssertionSubject.unverified(this.deps.parseXml(
+               Buffer.from(String(evidence.value).replace(/\s+/g, ''),
+                           'base64').toString('utf8')).documentElement),
              authTime: Math.floor(now() / 1000) };
   }
 
@@ -2284,6 +2303,8 @@ class PepProxy {
       user: user, authenticated: true,
       authTime: subject.authTime || Math.floor(this.deps.now() / 1000),
       amr: subject.amr || [], acr: subject.acr || '',
+      // What the evidence said of its subject, for the assertion to say too.
+      unverifiedSubject: subject.unverified === true,
       via: subject.mechanism
     };
   }
@@ -2355,6 +2376,15 @@ class PepProxy {
     if (subject && subject.status) {
       log.debug("Leaving PepProxy.identity(). Evidence refused.");
       return subject as DoorAnswer;
+    }
+    // EVIDENCE ABOUT SOMEBODY ITS ISSUER DID NOT VERIFY: what is issued on it
+    // says the same, and in product the application is told nobody.
+    if (subject.unverified && mode.refusesUnverifiedSubjects()) {
+      log.debug("Leaving PepProxy.identity(). An unverified subject.");
+      return this.identityRefusal(403, 'STS-XACML-0366',
+                                  'access_denied',
+        'The evidence was issued about somebody its issuer did not verify ' +
+        '(sts_unverified_subject).', subject.username);
     }
     const how = route.identity.mode;
     const headerClaims = route.identity.headers.map(function (h) {
@@ -2465,7 +2495,8 @@ class PepProxy {
           user: user, client_id: clientId, grant: 'xacml-pep',
           audience: audiences.length === 1 ? audiences[0] : audiences,
           auth_time: subject.authTime || undefined,
-          amr: subject.amr && subject.amr.length ? subject.amr : undefined
+          amr: subject.amr && subject.amr.length ? subject.amr : undefined,
+          unverified_subject: subject.unverified === true
         }) || '');
     } catch (e) {
       log.debug("Caught in PepProxy.issueToken(): " +

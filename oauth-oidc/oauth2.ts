@@ -145,6 +145,7 @@ import clientAuth = require('./client_auth');
 // and never the reverse.
 import assertionGrant = require('./assertion_grant');
 import TokenOrigins = require('./token_origins');
+import TokenStanding = require('../common/token_standing');
 // RFC 7591 SECTION 2.3 (2026-09-13). A LIBRARY (rule 3) that registers no
 // route: it decides whether a software statement is trusted and what it fixes,
 // and the registration endpoint below answers.
@@ -14746,6 +14747,11 @@ class OAuth2Server {
     body.sub = self.subjectFor(claims.client_id, claims.sub || user.sub,
                                claims.sid ||
                                  stats.sessionIdOfJti(claims.jti));
+    // What the token says of its subject, this answer says too: nobody
+    // verified it.
+    if (TokenStanding.unverified(claims)) {
+      body.sts_unverified_subject = true;
+    }
     logArtifact('UserInfo response', 'as returned', body);
 
     // Section 5.3.2: the response is JSON unless the client registered a
@@ -21658,6 +21664,9 @@ class OAuth2Server {
       // token has no authentication behind it, for RFC 9068 section 2.2.1's
       // reason.
       acr: claims.acr, auth_time: claims.auth_time,
+      // That nobody verified its subject, for a resource server that cannot
+      // read an opaque token. Absent on every other.
+      sts_unverified_subject: claims.sts_unverified_subject,
       // #164 phase 6: the registered device the token was issued from, as
       // the token itself states it — so a resource server that introspects
       // learns what one reading the JWT does.

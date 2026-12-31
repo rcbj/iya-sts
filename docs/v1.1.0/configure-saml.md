@@ -479,7 +479,9 @@ Unset, its rows are added to the realm's and win by name.
 
 **Attribute query.** `POST /saml2/aa` takes a signed `samlp:AttributeQuery`
 in a SOAP envelope. It answers only for a subject that has a live session
-with the asking SP.
+with the asking SP. Where `saml2.requireSignedAuthnRequests` lets a query that
+is not signed through, as development mode does, the answer to one carries the
+attribute `sts_unverified_subject`.
 
 ## Single Logout
 
@@ -679,7 +681,9 @@ The same responder answers `samlp:AttributeQuery` and
 </samlp:AttributeQuery>
 ```
 
-Development mode answers anybody. Product mode answers only when all three of
+Development mode answers anybody, and says so in the assertion: its attribute
+`sts_unverified_subject` keeps it from signing anybody in at a realm of
+Iya-STS. Product mode answers only when all three of
 these hold:
 * the query names a registered relying party, through `Resource` or the path;
 * the caller authenticates as that relying party, by signing or with its TLS certificate;
