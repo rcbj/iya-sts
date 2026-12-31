@@ -81,5 +81,8 @@ class SpiffeProperties {
   static readonly ATTEST_LOCK_MS = 120000;
   static readonly ATTEST_LOCK_SAFETY_MS = 10000;
   static readonly ATTEST_WAIT_MS = 5000;
+  // spiffe/spiffe_tpm.ts: the shortest RSA key product relies on (ASVS
+  // 5.0.0 11.4.3)
+  static readonly RSA_MIN_BITS = 2048;
 }
 export = SpiffeProperties;

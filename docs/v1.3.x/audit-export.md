@@ -285,9 +285,13 @@ docker exec sts mkdir -p /usr/src/sts/data/audit-export
 docker exec sts chown 10001:10001 /usr/src/sts/data/audit-export
 ```
 
-Set `auditExport.fileRoots` to that directory. With the setting empty,
-any absolute path an administrator names is accepted. A relative path,
-a path containing `..`, and a path outside the roots are refused.
+`auditExport.fileRoots` names the directories a file destination may write
+under. In product mode it defaults to that directory and `/var/log`; in
+development it is empty, and any absolute path an administrator names is
+accepted. A relative path, a path containing `..`, and a path outside the
+roots are refused. A destination saved before the default existed, with a path
+outside it, keeps working, and the log says so once; roots you set yourself
+hold for every destination.
 
 | Console field | API member | What to put |
 |---|---|---|

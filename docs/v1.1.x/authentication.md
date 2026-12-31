@@ -1273,8 +1273,8 @@ which then asks for it. See [Authentication pathways](authentication-pathways.md
 
 ### The password-only doors, and app passwords
 
-An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals and EST Basic take
-a password and nothing else, so they cannot ask for a second factor. **In
+An LDAP bind, a WS-Trust UsernameToken, SCIM, Shared Signals, EST Basic and a
+remote PEP's reverse proxy take a password and nothing else, so they cannot ask for a second factor. **In
 product mode they refuse the own password of a person who holds a second factor
 or of whom one is required** (by the realm or on their entry) — answered
 exactly as a wrong password, and counted against the rate limit as one; the
@@ -1288,8 +1288,8 @@ What such a person uses there is an **app password**:
   /admin-api/users/create-app-password`;
 * generated here — twenty-four characters, printed in six groups of four —
   shown **once**, and stored as a scrypt hash on the entry;
-* named, and scoped to one or more of `ldap`, `wstrust`, `scim`, `ssf` and
-  `est`. It is accepted at those doors only, and **never at `/authn/login`** or
+* named, and scoped to one or more of `ldap`, `wstrust`, `scim`, `ssf`, `est`
+  and `xacml-pep`. It is accepted at those doors only, and **never at `/authn/login`** or
   any browser sign-in (`STS-AUTHN-0214` where it is presented elsewhere);
 * one factor: the door records that an app password was used;
 * revocable one at a time on the same pages or with `POST
@@ -1364,7 +1364,7 @@ asked at all. See [What is not checked](what-is-not-checked.md) and
 | `authn.unauthenticatedSessions` | `STS_AUTHN_UNAUTHENTICATED_SESSIONS` | `false` | yes | Show *Continue without signing in*, which starts an unauthenticated session. |
 | `authn.allowOptionalSecondFactor` | `STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR` | `false` | yes | Product mode only. On, the authentication policy decides who needs a second factor; off, everybody does. On, ASVS 5.0.0 requirement 6.3.3 is not met unless the policy requires one. |
 | `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by **End every session in this realm** on `/admin/sessions`. A sign-on session started before this instant, in milliseconds since 1970, has ended. |
-| `account.recentAuthMinutes` | `STS_ACCOUNT_RECENT_AUTH_MINUTES` | `15` in product mode, `0` in development mode | yes | How recent a sign-in must be to change a factor on the portal, end another session, or have an administrator change a person's credentials; `0` means it is not asked. |
+| `account.recentAuthMinutes` | `STS_ACCOUNT_RECENT_AUTH_MINUTES` | `15` in product mode, `0` in development mode | yes | How recent a sign-in must be to change a factor on the portal, end another session, or have an administrator change a person's credentials or a role, a trust realm, the PKI, an application, a policy or a setting; `0` means it is not asked. |
 | `security.passwordContextWords` | `STS_SECURITY_PASSWORD_CONTEXT_WORDS` | *(empty)* | yes | Extra words a new password may not contain ([Words a password may not contain](password-words.md)). |
 | `security.rateLimitWindowS` | `STS_SECURITY_RATE_WINDOW_S` | `60` | yes | The length of a fixed rate-limit window. |
 | `security.rateLimitPerIdentity` | `STS_SECURITY_RATE_PER_IDENTITY` | `5` | yes | Credential attempts one identity may make in a window, from any address. |

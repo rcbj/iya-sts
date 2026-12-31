@@ -149,8 +149,9 @@ async function agent(base, owner, client, purpose, displayName) {
 // also registers as its OAuth client id: a host is found by a client id
 // its application registers (`hostForClient`), and a host names one
 // application, never another host's. Made where the realm has none of
-// that name; a GNAP party's, which registers no client id of its own, is
-// given its identifier as one. Nothing else about it changes.
+// that name; one that is there is left as it is. A GNAP party needs none
+// of this: its host names it (`applicationHost()`), and its agent is found
+// through its identifier (#3586).
 async function hostApplication(base, identifier) {
   log.debug('Entering hostApplication(). ' + identifier);
   const entry = await registry.entryOf(base, identifier);
@@ -158,10 +159,6 @@ async function hostApplication(base, identifier) {
     await admin(base, '/applications/create', { identifier: identifier,
       name: identifier, protocols: ['oauth2'],
       fields: { oauthClientId: [identifier] } });
-  } else if ([].concat((entry.fields || {}).oauthClientId || [])
-    .map(String).indexOf(identifier) < 0) {
-    await admin(base, '/applications/add', { application: identifier,
-      attribute: 'oauthClientId', value: identifier });
   }
   log.debug('Leaving hostApplication().');
   return identifier;
@@ -175,6 +172,18 @@ async function host(base, ownerDn, client) {
   const made = await admin(base, '/agent-hosts/create', {
     displayName: 'host of ' + client, owners: [ownerDn], clientId: client });
   log.debug('Leaving host().');
+  return made.host;
+}
+
+// The host of an application the realm already has, named by its
+// identifier (#3521): a GNAP party, which registers no OAuth client id,
+// and whose agent is found on the host through that identifier (#3586).
+async function applicationHost(base, ownerDn, identifier) {
+  log.debug('Entering applicationHost(). ' + identifier);
+  const made = await admin(base, '/agent-hosts/create', {
+    displayName: 'host of ' + identifier, owners: [ownerDn],
+    application: identifier });
+  log.debug('Leaving applicationHost().');
   return made.host;
 }
 
@@ -493,6 +502,7 @@ async function classified(base, run) {
 }
 
 module.exports = {
+  applicationHost: applicationHost,
   claimConsole: claimConsole,
   CLASSES: CLASSES,
   classify: classify,

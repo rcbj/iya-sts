@@ -312,6 +312,17 @@ nothing is cached. Three things follow.
 `oauthRedirectUri` on a client's entry and the next authorization request is
 matched against it — no restart, no reload.
 
+**A true-or-false attribute is checked over LDAP as it is on the console.** An
+add or a modify that gives one a value that is neither is refused with
+`constraintViolation` (19), and nothing is stored. `TRUE` and `FALSE` are taken
+in any case and kept as written; an attribute that overrides a setting also
+takes the words the setting does (`yes`, `no`, `on`, `off`, `1`, `0`). The
+attribute holds one value, so change it with a `replace`: an `add` beside a value
+already there is refused. An entry that already holds a wrong value can still be
+changed, and the value can be replaced or deleted. No other attribute's value is
+checked this way over LDAP, except that a private key is refused where others
+could read it.
+
 **RFC 7591 registrations live here too.** `POST /oauth2/register` writes an
 entry, and RFC 7592's read, update and delete operate on it. The whole
 registration document is kept verbatim in `appRegistrationJson`, because RFC

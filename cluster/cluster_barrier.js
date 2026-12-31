@@ -1312,6 +1312,14 @@ function holdUntilCommitted(res, arrival, req) {
 // call log's success row, which is not held either (see above), for the
 // same cost argument — a transaction on every read. A bind is held for all
 // it wrote: a sign-in's rows are the ones somebody goes looking for.
+//
+// **EVERY WAY AN OPERATION FINISHES ENDS ITS UNIT, ONCE** (2026-12-30): a
+// result, a refusal through `next(err)`, a throw and a rejected promise. A
+// refusal is decided by its result code as a result is (`LDAP_FAILURES`
+// rolls back, any other keeps what it wrote, rcbj's Q1 on #1590), wherever
+// the handler runs; a throw or a rejection rolls back. A client that goes
+// away or abandons changes nothing here: the handler still finishes, and
+// that ends it. `tests/ldap_unit_ends.js` holds each.
 // ---------------------------------------------------------------------------
 const LDAP_WRITES = ['add', 'del', 'delete', 'modify', 'modifyDN'];
 const LDAP_READS = ['search', 'compare'];
@@ -1356,9 +1364,15 @@ function answerAfterCommit(operation, handler, refusal) {
     let ended = false;
     let parked = false;
     let nextArgs = null;
+    // What the handler refused with through `next(err)`, or null.
+    let refusedWith = null;
     // Sends the result; once the result was parked, then the `next()` the
-    // handler called after it, or one call where it never did.
+    // handler called after it, or one call where it never did. A refusal is
+    // sent by its own `next(err)`, which makes the result of it.
     const send = function (args) {
+      if (refusedWith) {
+        return next.apply(null, refusedWith);
+      }
       if (!parked) {
         return end.apply(res, args);
       }
@@ -1448,12 +1462,11 @@ function answerAfterCommit(operation, handler, refusal) {
       log.debug("Leaving answer(). Held for the commit.");
       return undefined;
     };
-    res.end = function () {
-      log.debug("Entering the held end(). " + operation);
-      const args = arguments;
+    // Decides the unit by the result code, once, and answers.
+    const finish = function (status, args) {
+      log.debug("Entering finish(). " + operation + " " + status);
       res.end = end;
       ended = true;
-      const status = Number(res.status) || 0;
       if (unit && LDAP_FAILURES.indexOf(status) >= 0) {
         endUnit(unit, 'abort', 'LDAP result ' + status);
       } else if (unit && (writeScope.waiting(unit) ||
@@ -1475,29 +1488,67 @@ function answerAfterCommit(operation, handler, refusal) {
           }
           answer(args);
         }).then(null, function (e) {
-          log.debug("Caught in the held end(): " + ((e && e.message) || e));
+          log.debug("Caught in finish(): " + ((e && e.message) || e));
         });
-        log.debug("Leaving the held end(). Waiting for its units.");
+        log.debug("Leaving finish(). Waiting for its units.");
         return undefined;
       }
-      log.debug("Leaving the held end().");
+      log.debug("Leaving finish().");
       return answer(args);
     };
-    log.debug("Leaving answeredAfterCommit().");
-    return writeScope.run(writes, function () {
+    res.end = function () {
+      log.debug("Entering the held end(). " + operation);
+      log.debug("Leaving the held end().");
+      return finish(Number(res.status) || 0, arguments);
+    };
+    // A handler that threw, or whose promise was rejected, before it
+    // answered: what it wrote is rolled back, and the error goes on.
+    const failed = function (e) {
+      log.debug("Entering failed(). " + operation);
+      if (!ended) {
+        res.end = end;
+        ended = true;
+        endUnit(unit, 'abort', 'its handler failed: ' +
+                ((e && e.message) || e));
+      }
+      log.debug("Leaving failed().");
+      return e;
+    };
+    const work = function () {
       return handler(req, res, function () {
         if (parked) {
           nextArgs = Array.prototype.slice.call(arguments);
           return undefined;
         }
-        if (!ended && unit && !arguments[0]) {
+        if (!ended && arguments[0]) {
+          // A REFUSAL IS A RESULT, and is decided here by its own code. The
+          // socket makes one of it with `res.end()`; a request worker reads
+          // the error and calls no `end()`, so this is the one place both
+          // pass.
+          refusedWith = Array.prototype.slice.call(arguments);
+          return finish(Number(arguments[0].code) || 1, []);
+        }
+        if (!ended && unit) {
           // A handler that went on without a result of its own: what it
           // wrote stands, as it did.
           endUnit(unit, 'commit');
         }
         return next.apply(null, arguments);
       });
-    });
+    };
+    let out;
+    try {
+      out = writeScope.run(writes, work);
+    } catch (e) {
+      log.debug("Leaving answeredAfterCommit(). It threw.");
+      throw failed(e);
+    }
+    log.debug("Leaving answeredAfterCommit().");
+    return out && typeof out.then === 'function'
+      ? out.then(null, function (e) {
+        throw failed(e);
+      })
+      : out;
   };
 }
 
