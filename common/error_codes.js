@@ -14273,8 +14273,8 @@ const CODES = [
       'is told to try again.',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1138',
-    summary: 'An RP-Initiated Logout request named a post_logout_redirect_uri ' +
-      'for a client accepted only because ' +
+    summary: 'An RP-Initiated Logout request named a ' +
+      'post_logout_redirect_uri for a client accepted only because ' +
       'oauth2.clientIdMetadataAnyPublisher is on, and the browser was not ' +
       'sent there: such a client\'s addresses come from its own document. ' +
       'The sign-out ends on this service\'s page (#3716). To have its ' +
