@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5897** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5900** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 233
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 68
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
@@ -97,7 +97,7 @@ is an ordinary outcome.
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 24
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 15
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
-* [Registries (`STS-REG`)](#sts-reg) — 199
+* [Registries (`STS-REG`)](#sts-reg) — 201
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 60
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 16
@@ -3662,6 +3662,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), it used the indefinite length LDAP does not allow, or it was not an LDAP message. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 | `STS-LDAP-0306` | The memberOf drop (the ldap.memberof-drop scheduler job, #1622) failed in a realm: the memberOf values an entry wrote for itself are still stored there, and grant nothing. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
 | `STS-LDAP-0307` | The memberOf drop (#1622) took out memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
+| `STS-LDAP-0313` | An LDAP add, modify or rename was refused because it gives an attribute a name this directory does not take: "constructor" or "__proto__", in any case and with or without an option, which name a member of every object. Nothing was stored. Use another name; one an entry already holds can be deleted. | RFC 4511 resultCode undefinedAttributeType (17) |
 
 ## STS-ATTR
 
@@ -6552,6 +6553,8 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0391` | A write of an application entry was refused: it gives up a name the entry answered to (its identifier, a client_id, its SAML entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the end of what was issued under that name could not be recorded. Nothing was changed. | the door's own refusal; LDAP unavailable (52) |
 | `STS-REG-0392` | A write of an application entry was refused: it gives up a name no record of ended tokens holds yet, and the realm already holds applications.tokenEndsMax of them. A deletion is still taken. Nothing was changed. | the door's own refusal; LDAP adminLimitExceeded (11) |
 | `STS-REG-0393` | An administrator's write of an application entry gave up a name while the realm held applications.tokenEndsMax records of ended tokens. It was taken, and the record written over the bound, which bounds only the writes a remote party drives. Raise the setting if this recurs. | none — audited; the write is taken |
+| `STS-REG-0395` | An LDAP add or modify of an application's oauthSubjectType, oauthStepUpAcrValues or oauthStepUpMaxAge was refused: the value is not one the console takes, or it would have been a second one. The refusal says what the attribute takes. Replace the value held, or clear the attribute. | LDAP constraintViolation (19) |
+| `STS-REG-0396` | An application holds an oauthSubjectType that is not public, pairwise or ephemeral, or several that mean different types; the line names them. The client is served as public, or as the first of several. Said once per application and value in each process, and again where a corrected value comes back. Correct it before moving to 1.3, which issues nothing about a person to such a client. Correcting the value to pairwise or ephemeral changes the sub the client is told. | none — a log line |
 
 ## STS-DBG
 

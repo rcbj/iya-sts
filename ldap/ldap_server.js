@@ -1824,7 +1824,9 @@ function windowedFind(name, args, predicate, info) {
 // other search walks as before. The resident entries under the base are
 // added from memory, and the window adds what this process changed and has
 // not written (`findWindowed()`).
-const EQUALITY_INDEXED = { uid: 'name', mail: 'mail' };
+// No prototype: a client names the attribute that is looked up here.
+const EQUALITY_INDEXED = Object.assign(Object.create(null),
+                                       { uid: 'name', mail: 'mail' });
 const NARROWED_SEARCH_CAP = 1000;
 
 // The index lookups whose union holds every match of `filter`, or null when
@@ -3534,8 +3536,9 @@ const OWN_NAMES = ModelTables.names().own;
 
 // The table itself, built from the two lists. `learnName()` is the ONE way in,
 // so the disagreement check below cannot be bypassed by a later merge — and
-// there are three of those.
-const CANONICAL_NAMES = {};
+// there are three of those. No prototype, since a client names what is looked
+// up.
+const CANONICAL_NAMES = Object.create(null);
 
 // A name is learnt once. A SECOND spelling of the same name is a real defect
 // and is reported rather than silently resolved: the two lists here, the
@@ -3783,6 +3786,20 @@ function depthUnder(dn, base) {
   const rest = a.slice(0, a.length - b.length - 1);
   log.debug("Leaving depthUnder().");
   return rest.split(',').length;
+}
+
+// WHETHER AN ATTRIBUTE TYPE IS SPELT LIKE A MEMBER OF EVERY OBJECT: a name
+// that, lower-cased and without its options, `Object.prototype` answers to.
+// No such name is taken for an attribute (`objectNameRefusal()`), here or as
+// a custom one, because an entry is an object with a member per attribute.
+// Asked of the language and not of a list, so a member it gains is covered;
+// `toString` and the others with a capital never match, since a type is held
+// lower-cased.
+function namesObjectMember(type) {
+  log.debug("Entering namesObjectMember().");
+  log.debug("Leaving namesObjectMember().");
+  return String(type || '').split(';')[0].trim().toLowerCase() in
+    Object.prototype;
 }
 
 function canonicalName(lower) {
@@ -4709,6 +4726,20 @@ function pastedKeyRefusal(dn, attributes, held) {
   return problem;
 }
 
+// AN APPLICATION'S SUBJECT TYPE AND STEP-UP REQUIREMENT WRITTEN OVER THE
+// SOCKET: the console's own question
+// (`applications.checkedValueWriteProblem()`). Asked by the add and modify
+// handlers and NOT by putEntry(), so a seed, a registration, a restore and a
+// replicated row are never refused by it.
+function checkedValueRefusal(dn, attributes, held) {
+  log.debug('Entering checkedValueRefusal().');
+  const problem = isUnder(dn, applicationsDn())
+    ? applications.checkedValueWriteProblem(attributes, held) : '';
+  log.debug('Leaving checkedValueRefusal(). ' +
+            (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
 // putEntry() answers `{ ok: false }` when it writes nothing, and that
 // object is truthy. A writer that then stamps timestamps and audits a
 // create has recorded a write that did not happen (#1416, the same trap
@@ -4860,7 +4891,7 @@ function putEntry(dn, attributes, options) {
 // invented.
 function matchable(stored) {
   log.debug("Entering matchable().");
-  const out = {};
+  const out = Object.create(null);
   Object.keys(stored.attributes).forEach(function (name) {
     out[name] = stored.attributes[name].slice(0);
     // A filter naming the TYPE matches a value stored under its `;binary`
@@ -4939,7 +4970,7 @@ function toSearchEntry(stored, requested, messageId, rule) {
     return String(a).toLowerCase();
   });
   const all = wanted.length === 0 || wanted.indexOf('*') !== -1;
-  const attributes = {};
+  const attributes = Object.create(null);
   Object.keys(stored.attributes).forEach(function (name) {
     const isOperational = OPERATIONAL.indexOf(name) !== -1;
     const type = withoutBinaryOption(name);
@@ -11206,7 +11237,8 @@ if (typeof attributePolicy.setDirectory === 'function') {
       log.debug('Entering knownName().');
       const lower = String(name || '').toLowerCase();
       log.debug('Leaving knownName().');
-      return CANONICAL_NAMES[lower] || '';
+      return CANONICAL_NAMES[lower] ||
+        (namesObjectMember(lower) ? lower : '');
     },
     holders: peopleHolding,
     missing: peopleMissing,
@@ -21247,10 +21279,10 @@ function refuseHeldName(req, operation, dn, holder) {
 }
 
 // The values an add or a modify writes, by lower-cased attribute type, for
-// `securityNeedOf()` (#645).
+// `securityNeedOf()` (#645). No prototype: a client names the types.
 function ldapValuesByType(rows) {
   log.debug('Entering ldapValuesByType().');
-  const out = {};
+  const out = Object.create(null);
   (rows || []).forEach(function (row) {
     const type = String((row && row.type) || '').toLowerCase();
     if (!type) {
@@ -21259,6 +21291,70 @@ function ldapValuesByType(rows) {
     out[type] = (out[type] || []).concat((row.values || []).map(String));
   });
   log.debug('Leaving ldapValuesByType().');
+  return out;
+}
+
+// What a modify gives values to, as the entry would hold them: the checks of a
+// single value are asked of these, so taking a value away is never refused.
+function valuesGiven(changes, working) {
+  log.debug('Entering valuesGiven().');
+  const out = Object.create(null);
+  changes.forEach(function (change) {
+    const type = String(change.modification.type || '').toLowerCase();
+    if (String(change.operation || '').toLowerCase() !== 'delete' &&
+        change.modification.values.length && working[type]) {
+      out[type] = working[type];
+    }
+  });
+  log.debug('Leaving valuesGiven().');
+  return out;
+}
+
+// Refuses a write that gives a name `namesObjectMember()` knows, before
+// anything is stored: undefinedAttributeType (17), RFC 4511 appendix A.2's
+// answer for a description the server does not recognise.
+function objectNameRefusal(req, operation, dn, types) {
+  log.debug('Entering objectNameRefusal(). ' + operation + ' ' + dn);
+  const named = (types || []).filter(namesObjectMember).map(function (type) {
+    return String(type).split(';')[0].trim();
+  }).filter(function (type, index, all) {
+    return all.indexOf(type) === index;
+  });
+  if (!named.length) {
+    log.debug('Leaving objectNameRefusal(). None named.');
+    return null;
+  }
+  const why = named.join(', ') + ' is not a name this directory takes for ' +
+    'an attribute';
+  log.debug('Leaving objectNameRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-LDAP-0313', 'a ' + operation + ' of ' + dn +
+    ' was refused: ' + why, new ldap.UndefinedAttributeTypeError(why), dn);
+}
+
+// The attribute types of a DN's first RDN, an escaped `,` or `+` read as part
+// of a value.
+function rdnTypesOf(dn) {
+  log.debug('Entering rdnTypesOf().');
+  const rdn = (/^(?:\\[^]|[^\\,])*/.exec(String(dn || '')) || [''])[0];
+  const out = (rdn.match(/(?:\\[^]|[^\\+])+/g) || []).map(function (part) {
+    return part.split('=')[0].trim().toLowerCase();
+  });
+  log.debug('Leaving rdnTypesOf(). ' + out.length);
+  return out;
+}
+
+// The attribute types a modify gives: not one it only takes away, by a delete
+// or by a replace with no values.
+function typesGiven(changes) {
+  log.debug('Entering typesGiven().');
+  const out = changes.filter(function (change) {
+    const operation = String(change.operation || '').toLowerCase();
+    return operation !== 'delete' && !(operation === 'replace' &&
+      !change.modification.values.length);
+  }).map(function (change) {
+    return String(change.modification.type || '').toLowerCase();
+  });
+  log.debug('Leaving typesGiven(). ' + out.length);
   return out;
 }
 
@@ -21285,6 +21381,14 @@ function ldapAddNow(req, res, next) {
   if (addOperationalRefusal) {
     log.debug('Leaving the LDAP add handler. An operational attribute.');
     return next(addOperationalRefusal);
+  }
+  const addNameRefusal = objectNameRefusal(req, 'add', dn,
+    rdnTypesOf(dn).concat((req.attributes || []).map(function (attr) {
+      return String(attr.type || '').toLowerCase();
+    })));
+  if (addNameRefusal) {
+    log.debug('Leaving the LDAP add handler. Not a name for an attribute.');
+    return next(addNameRefusal);
   }
   const addCredentialRefusal = credentialWriteRefusal(req, 'add', dn,
     (req.attributes || []).map(function (attr) {
@@ -21408,7 +21512,11 @@ function ldapAddNow(req, res, next) {
   let nulRefusal = null;
   req.attributes.forEach(function (attr) {
     nulRefusal = nulRefusal || refuseNulValues(attr.type, attr.values);
-    attributes[attr.type] = attr.values.slice(0);
+    // An attribute with no values does not exist (RFC 4511 section 4.1.7),
+    // so it takes nothing from one of the same name that has values.
+    if (attr.values.length) {
+      attributes[attr.type] = attr.values.slice(0);
+    }
   });
   if (nulRefusal) {
     // BEFORE putEntry(), so a refused add writes nothing at all — a partial
@@ -21504,6 +21612,15 @@ function ldapAddNow(req, res, next) {
     return next(ldapRefusal(req, 'STS-REG-0382', 'an add of ' + dn +
       ' was refused: ' + addedKey, new ldap.ConstraintViolationError(addedKey),
       dn));
+  }
+  // Every value sent, by lower-cased name: a type named twice is two values.
+  const addedValue = checkedValueRefusal(dn, ldapValuesByType(req.attributes),
+                                         null);
+  if (addedValue) {
+    log.debug('Leaving the LDAP add handler. Not a value the console takes.');
+    return next(ldapRefusal(req, 'STS-REG-0395', 'an add of ' + dn +
+      ' was refused: ' + addedValue,
+      new ldap.ConstraintViolationError(addedValue), dn));
   }
   stampLdapRegistration(req, dn, attributes);
   // The names an application entry is added with are registered again
@@ -22088,6 +22205,13 @@ function ldapModifyNow(req, res, next) {
     log.debug('Leaving the LDAP modify handler. An operational attribute.');
     return next(modifyOperationalRefusal);
   }
+  const modifyNameRefusal = objectNameRefusal(req, 'modify', dn,
+                                              typesGiven(req.changes));
+  if (modifyNameRefusal) {
+    log.debug('Leaving the LDAP modify handler. Not a name for an ' +
+              'attribute.');
+    return next(modifyNameRefusal);
+  }
   const modifyCredentialRefusal = credentialWriteRefusal(req, 'modify', dn,
     req.changes.map(function (change) {
       return String(change.modification.type || '').toLowerCase();
@@ -22121,7 +22245,8 @@ function ldapModifyNow(req, res, next) {
   // COPY, which replaces the stored attributes only once every change has been
   // accepted. Applying them in place and rolling back on failure is the same
   // thing written so that a bug leaves half a change behind.
-  const working = {};
+  // No prototype, since a client names the types it changes.
+  const working = Object.create(null);
   Object.keys(stored.attributes).forEach(function (name) {
     working[name] = stored.attributes[name].slice(0);
   });
@@ -22215,6 +22340,15 @@ function ldapModifyNow(req, res, next) {
     return next(ldapRefusal(req, 'STS-REG-0382', 'a modify of ' + dn +
       ' was refused: ' + modifiedKey,
       new ldap.ConstraintViolationError(modifiedKey), dn));
+  }
+  const modifiedValue = checkedValueRefusal(stored.dn,
+    valuesGiven(req.changes, working), stored.attributes);
+  if (modifiedValue) {
+    log.debug('Leaving the LDAP modify handler. Not a value the console ' +
+              'takes.');
+    return next(ldapRefusal(req, 'STS-REG-0395', 'a modify of ' + dn +
+      ' was refused: ' + modifiedValue,
+      new ldap.ConstraintViolationError(modifiedValue), dn));
   }
   // AND A PASSWORD THIS MODIFY SETS meets the password policy against the
   // entry as it was BEFORE the modify — its current password and its history —
@@ -22438,6 +22572,13 @@ server.modifyDN('', function (req, res, next) {
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
+  }
+  const renameNameRefusal = objectNameRefusal(req, 'rename', dn,
+                                              rdnTypesOf(newRdn));
+  if (renameNameRefusal) {
+    log.debug('Leaving the LDAP modifyDN handler. Not a name for an ' +
+              'attribute.');
+    return next(renameNameRefusal);
   }
   // The NEW DN the store cannot hold (#677), as the add refuses one.
   const renameKeyRefusal = persistence.dnKeyRefusal(realms.currentId(),
@@ -22685,13 +22826,16 @@ server.compare('', function (req, res, next) {
               'reader.');
     return next(unreadableRefusal);
   }
-  if (!stored.attributes[type]) {
+  // The entry's own: a client names the type.
+  const comparedValues = Object.prototype.hasOwnProperty.call(
+    stored.attributes, type) ? stored.attributes[type] : null;
+  if (!comparedValues) {
     log.debug('Leaving the LDAP compare handler. The attribute is not there.');
     return next(ldapRefusal(req, 'STS-LDAP-0019', 'a compare on ' + dn +
       ' named the attribute ' + type + ', which the entry does not hold',
       new ldap.NoSuchAttributeError(type), dn));
   }
-  const matched = stored.attributes[type].some(function (v) {
+  const matched = comparedValues.some(function (v) {
     // Case-insensitive, which is what the caseIgnoreMatch rule most string
     // attributes use does. A schema-aware server would pick the rule per
     // attribute; this one has no schema and says so.
@@ -28220,7 +28364,7 @@ function tellAccountObservers(event) {
 // silently off rather than one that fails.
 function attributeSnapshot(stored) {
   log.debug('Entering attributeSnapshot().');
-  const out = {};
+  const out = Object.create(null);
   if (stored && stored.attributes) {
     Object.keys(stored.attributes).forEach(function (name) {
       out[name] = (stored.attributes[name] || []).slice(0);

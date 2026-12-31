@@ -263,6 +263,40 @@ nothing is cached. Three things follow.
 `oauthRedirectUri` on a client's entry and the next authorization request is
 matched against it — no restart, no reload.
 
+**A subject type and a step-up requirement are checked over LDAP as they are on
+the console.** An add or a modify that gives `oauthSubjectType`,
+`oauthStepUpAcrValues` or `oauthStepUpMaxAge` a value the console does not take
+is refused with `constraintViolation` (19), and nothing is stored. The subject
+type is `public`, `pairwise` or `ephemeral`, in lower case; the `acr` values are
+printable ASCII with no double quote or backslash, separated by spaces; the
+maximum age is a whole number of seconds. Each attribute holds one value, under
+its own name with no option such as `;binary`, so change it with a `replace`: an
+`add` beside a value already there is refused. An entry that already holds
+another value can still be changed, and the value can be replaced or deleted. An
+entry that holds several values keeps them in their order: a `replace` may leave
+some out, and may not reorder them. One rule of the console's is not asked here,
+because it is about several attributes and an LDIF may write them in any order:
+a pairwise client whose redirect URIs are on several hosts needs an
+`oauthSectorIdentifierUri`, and is refused its tokens until it has one.
+
+**A stored `oauthSubjectType` that is not a subject type is served as `public`,
+and the log says so.** An empty value is `public`, and `public` is read in any
+case. For any other value than `public`, `pairwise` or `ephemeral`, the client
+is told the public `sub`, and one line under `STS-REG-0396` names the
+application and the value, once in each process and again if a corrected value
+comes back. A value stored under an attribute option, such as
+`oauthSubjectType;binary`, is named by that line too and changes nothing the
+client is told; the application's page does not show it, and the next change made
+there removes it. The attribute takes one value:
+of several on an entry that mean different types, `pairwise` beside an empty one
+included, the first is served, and the same line names them all. Several that
+all mean `public`, such as `public` beside `Public`, are `public` and are not
+named. **Look for `STS-REG-0396` in the log before moving to 1.3**, which issues
+such a client nothing about a person until its value is corrected. Correct or
+clear the attribute on the application's page, over `/admin-api` or over LDAP.
+**Choose the correction with care:** `public` keeps the `sub` a client served as
+public already holds, and `pairwise` or `ephemeral` gives its users another one.
+
 **RFC 7591 registrations live here too.** `POST /oauth2/register` writes an
 entry, and RFC 7592's read, update and delete operate on it. The whole
 registration document is kept verbatim in `appRegistrationJson`, because RFC
