@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5900** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5902** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 233
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 68
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 182
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 184
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
@@ -3490,7 +3490,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0007` | The directory holds its maximum number of entries (ldap.maxEntries), so an entry was not created. | LDAP adminLimitExceeded (11) on an add; a console/SCIM refusal, or nothing, elsewhere |
 | `STS-LDAP-0008` | An LDAP add or modify carried an attribute value containing a NUL byte. | LDAP invalidAttributeSyntax (21) |
 | `STS-LDAP-0009` | An LDAP write tried to set pwdHistory or pwdChangedTime, which the password policy maintains (product mode). | LDAP constraintViolation (19) |
-| `STS-LDAP-0010` | An LDAP write would have left an entry holding more than one userPassword value. | LDAP constraintViolation (19) |
+| `STS-LDAP-0010` | An LDAP write would have left an entry holding more than one userPassword value, or named the attribute with an option, by its OID or in the entry's own name. | LDAP constraintViolation (19) |
 | `STS-LDAP-0011` | An LDAP write supplied a pre-hashed userPassword in product mode, which cannot be checked against the password policy. | LDAP constraintViolation (19) |
 | `STS-LDAP-0012` | A userPassword written over LDAP was refused by the password policy. The policy's own STS-AUTHN code is recorded instead where it gave one. | LDAP constraintViolation (19) |
 | `STS-LDAP-0013` | An operation named an entry that does not exist (LDAP delete, modify, rename, compare or search base; or a SCIM/console delete). | LDAP noSuchObject (32); a SCIM 404 elsewhere |
@@ -3565,7 +3565,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0108` | A person's attribute edit (#228) removed a value the attribute does not hold. | HTTP 400 (API) or a 303 with error= |
 | `STS-LDAP-0109` | A person's attribute edit (#228) would have left cn or sn, which RFC 4519 3.12 requires of every person, with no value. | HTTP 400 (API) or a 303 with error= |
 | `STS-LDAP-0110` | A person's attribute edit (#228) was refused by the directory: the entry was gone or not a person's when the write reached it. | HTTP 400 (API) or a 303 with error= |
-| `STS-LDAP-0111` | An LDAP add or modify named a credential attribute (a security key, an authenticator app, recovery codes, an app password, a signing key pair, a HOBA key, a self-issued subject, the emailed factor, Kerberos keys, a CIBA user code, an enrolment credential or a device secret). Credentials are written only through the doors that check them and send CAEP credential-change (#237), in every mode and for every bind, administrator included; the refusal names the door. | RFC 4511 section 4.1.9 unwillingToPerform (53) |
+| `STS-LDAP-0111` | An LDAP add, modify or rename named a credential attribute (a security key, an authenticator app, recovery codes, an activation, password reset or address verification link, an app password, a signing key pair, a HOBA key, a self-issued subject, the emailed factor, Kerberos keys, a CIBA user code, an enrolment credential or a device secret). Credentials are written only through the doors that check them and send CAEP credential-change (#237), in every mode and for every bind, administrator included; the refusal names the door. | RFC 4511 section 4.1.9 unwillingToPerform (53) |
 | `STS-LDAP-0112` | The node-ldapjs in use does not support the encodeErrorMessage server option, so every LDAP result is sent with an empty diagnosticMessage and a client never sees the text of a refusal (#261). | none — logged at startup |
 | `STS-LDAP-0120` | A person was deleted from the directory (#241) and handing the delete to account_state.ts failed, so what they held may not have been ended at once. authn.sessionOf() still ends a session whose person has no entry the next time it is presented. | none — logged; the delete stands |
 | `STS-LDAP-0130` | A request or surface worker holding the directory as a window (ldap.workerDirectory=postgres-lru, #349) asked the store for an entry it did not hold and no answer came within ldap.workerDirectoryTimeoutMs — the database is down, unreachable or too slow. The request is refused rather than answered out of a window that cannot say what it is missing. | HTTP 503 with Retry-After; an LDAP operation answers unavailable (52) |
@@ -3663,6 +3663,8 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0306` | The memberOf drop (the ldap.memberof-drop scheduler job, #1622) failed in a realm: the memberOf values an entry wrote for itself are still stored there, and grant nothing. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
 | `STS-LDAP-0307` | The memberOf drop (#1622) took out memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 | `STS-LDAP-0313` | An LDAP add, modify or rename was refused because it gives an attribute a name this directory does not take: "constructor" or "__proto__", in any case and with or without an option, which name a member of every object. Nothing was stored. Use another name; one an entry already holds can be deleted. | RFC 4511 resultCode undefinedAttributeType (17) |
+| `STS-LDAP-0314` | An entry was not written because its userPassword is not hashed, where passwords are verified (product mode). Over LDAP, a password was given to an entry that is not a person under ou=users, or an entry holding one unhashed was moved there. At any other door it is a fault in this service, which hashes every password first. | LDAP constraintViolation (19); the door's own refusal elsewhere |
+| `STS-LDAP-0315` | An LDAP modifyDN gave a new RDN that is not exactly one RDN (RFC 4511 section 4.9). Nothing was renamed. | LDAP invalidDNSyntax (34) |
 
 ## STS-ATTR
 

@@ -173,6 +173,7 @@ import audit = require('../common/audit');
 import LogInterval = require('../common/log_interval');
 import errorCodes = require('../common/error_codes');
 import mode = require('../common/mode');
+import DirectorySecrets = require('../ldap/directory_secrets');
 import kcrypto = require('./krb5_crypto');
 import prim = require('./krb5_primitives');
 import principals = require('./krb5_principals');
@@ -3834,7 +3835,7 @@ class Krb5PersonKeys {
   withheldValues(attribute: unknown, values: unknown[]): unknown[] {
     const { log } = this.deps;
     log.debug("Entering Krb5PersonKeys.withheldValues().");
-    const lower = String(attribute || '').toLowerCase();
+    const lower = DirectorySecrets.typeOf(attribute);
     if (!WITHHELD_ATTRIBUTES.some(function (one) {
       return one.toLowerCase() === lower;
     })) {

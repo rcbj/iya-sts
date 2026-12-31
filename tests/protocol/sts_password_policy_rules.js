@@ -649,6 +649,39 @@ async function developmentAndLdap() {
         "would leave the old password working", function () {
     assert.strictEqual(twoValues, 19, "result " + twoValues);
   });
+  // One person added with two values, under two spellings of the attribute.
+  const twice = names.usernameFor("pwp-twice");
+  const twiceRow = function (type, value) {
+    log.debug("Entering twiceRow().");
+    log.debug("Leaving twiceRow().");
+    return new ldapjs.Attribute({ type: type, values: [value] });
+  };
+  const twoSpellings = await new Promise(function (resolve) {
+    const client = ldapClient();
+    client.bind(personDn(PROD, operator.who), operator.password,
+                function (e) {
+      if (e) {
+        close(client);
+        resolve(e.code);
+        return;
+      }
+      client.add(personDn(PROD, twice), [
+        twiceRow("objectClass", "inetOrgPerson"), twiceRow("uid", twice),
+        twiceRow("cn", "PWP twice"), twiceRow("sn", "twice"),
+        twiceRow("givenName", "PWP"),
+        twiceRow("mail", "twice-" + STAMP + "@" + PROD.domain),
+        twiceRow("USERPASSWORD", "short"),
+        twiceRow("userPassword", "Another-" + STAMP + "-Passw0rd")
+      ], function (m) {
+        close(client);
+        resolve(m ? m.code : 0);
+      });
+    });
+  });
+  check("E. an add giving userPassword twice, in two spellings, is refused " +
+        "(19)", function () {
+    assert.strictEqual(twoSpellings, 19, "result " + twoSpellings);
+  });
   const made = await ok(PROD.api + "/users/create", {
     username: names.usernameFor("pwp-gen"), invent: false,
     credential: "generate",

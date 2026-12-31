@@ -135,6 +135,8 @@ attribute the entry holds, such as a title, a department or a group, and
 nothing has to be configured first. An attribute that is missing gives an
 **empty bag**, never an error and never an invented value. `employeeType` is
 answered under its bare name and under `urn:sts:xacml:attribute:employeeType`.
+A credential attribute, such as `userPassword` or `stsTotpCredential`, gives an
+empty bag whoever asks, a remote PEP included.
 
 **It also answers the subject's roles** (#303). A designator for
 `urn:sts:xacml:role` returns the configured roles the subject holds in the

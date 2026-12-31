@@ -393,8 +393,11 @@ async function ldapWrites() {
   const person = await makePerson(facts, "ovalice");
   await ldapReplace(person, { stsIdaVerification: JSON.stringify(
     [{ verification: {}, claims: {}, rogue: 1, id: 5 }]) });
-  await ldapReplace(person, { stsPasswordResetToken: "x",
-                              stsPasswordResetExpires: "abc" });
+  const reset = await ldapReplace(person, { stsPasswordResetToken: "x",
+                                            stsPasswordResetExpires: "abc" });
+  check("a password reset link is not written over LDAP", function () {
+    assert.strictEqual(reset, false);
+  });
   stands("that person's page", await hop("GET",
                                          facts.api + "/users?user=ovalice"));
   const rotation = await makeRealm("lrot");

@@ -59,6 +59,7 @@ import config = require('./config');
 import realms = require('./realms');
 import cells = require('./cells');
 import errorCodes = require('./error_codes');
+import DirectorySecrets = require('../ldap/directory_secrets');
 import DomainMap = require('./domain_map');
 
 const log = bunyan.createLogger({ name: 'sts-cell-sessions' });
@@ -132,7 +133,7 @@ class CellSessions {
     log.debug("Entering CellSessions.credentialFree().");
     const out: Record<string, any> = {};
     Object.keys(attrs || {}).forEach(function (name) {
-      const lower = name.toLowerCase();
+      const lower = DirectorySecrets.typeOf(name);
       if (CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
           CREDENTIAL_PATTERN.test(lower)) {
         return;
@@ -876,7 +877,7 @@ class CellSessions {
       throw new Error('a malformed projection write');
     }
     const refused = Object.keys(set).filter(function (name) {
-      const lower = name.toLowerCase();
+      const lower = DirectorySecrets.typeOf(name);
       return CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
         CREDENTIAL_PATTERN.test(lower) || lower === 'entryuuid' ||
         lower === 'uid' || lower === 'memberof' || lower === 'objectclass';
