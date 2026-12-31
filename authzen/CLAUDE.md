@@ -1486,6 +1486,49 @@ agent may do what BOTH allow.
   policy edit to get its revision, so a decision names it. It waits only for a
   question about an agent and only while a revision is pending.
 
+**A QUESTION ABOUT AN AGENT'S WORK IS NEVER THE REALM'S POLICY ALONE**
+(2026-12-30, rcbj's decision). A gateway in front of an agent is an
+application, and a token it exchanged as the agent's stand-in names the
+gateway's client as its actor, so a PEP may ask about the gateway.
+`onBehalf()` takes a question as an agent's when its subject is a gateway (a
+client, or its application, that an application lists in `oauthAgentGateway`,
+found by the kept listing's `byAgentGateway` index, `namingAgentGateway()`),
+or when `context.sts_agent` names a delegation, a session, a transaction or a
+client. Any id of a type that is no person's is looked up, whatever its shape
+(a client id may be a uuid or a urn), as is the client of a
+`urn:sts:client:`, the application of a `urn:sts:application:` and a SPIFFE
+ID whatever the type. A listing counts only while an agent that has not
+expired, been revoked or been terminated (a suspended one included, whose
+credentials are suspended with it, because it may resume) holds one of the
+listing application's clients under a credential that is not revoked, found
+under any name of the client's application entry as every door finds it
+(`agentsOf()`, `Agents.clientStanding()`), so a value left behind refuses
+nobody. Such a question is decided as the delegate of the delegation it
+names, and a gateway has to be one that agent's application names; otherwise
+it is refused, STS-AGENT-1075, and never answered "not an agent". A register
+that cannot be read is 0442, undecided. **The token-exchange binding's
+requesting party (#1181) is decided as itself**: a party tuple (`party-gate`,
+`party-scope`) carries no `context.sts_agent`, and this service's own token
+exchange decides the delegation, so `evaluateBinding()` passes `binding` for
+those two and `onBehalf()` reads only `context.sts_agent` there. A subject
+tuple (`subject-gate`, `subject-scope`, `subject-detail`) is decided as at
+any evaluation. An agent's own `urn:sts:application:`, the SAN URI of its
+client's certificate, is read by `credentialOf()` as its `urn:sts:client:`
+is. `names()` reads `context.sts_agent` as well, so such a question is
+claimed and numbered as an agent's. A plain id of a person's type with no
+`context.sts_agent` is decided as a person, as `forEdge()` tells the edge;
+the edge forwards every question whose `context.sts_agent` names an agent's
+work (`xacml-pep`, `names_agent_work()`). A realm with no agent reads none of
+this. **A gateway just added to `oauthAgentGateway` is seen by another node
+once its listing has caught up**, the same lag the token exchange's
+`registeredForClientId()` has: for that short window, until the node's
+listing catches up, that node decides the gateway as any application, as the
+exchange there would not yet let it stand in. **External authorization with
+a gateway's stand-in token** asks about `{ type: 'agent', id: <the gateway's
+client> }`, which is refused STS-AGENT-0446 here; #3693's
+`decisionSubject()` decides it by the token's top-level actor.
+`tests/agent_authzen_work_subject.js`.
+
 **The remote PEP's edge PDP never decides an agent; it asks here** (#3028).
 `forEdge()` is what it is told, in the catalogue it pulls: whether the realm
 has an agent (a register that cannot be read is "yes"), and `PEOPLE`, the types

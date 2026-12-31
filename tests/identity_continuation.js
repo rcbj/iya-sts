@@ -378,20 +378,20 @@ function childMain() {
     note(got.act.sub === gateway && got.act.act === undefined,
       '7. a server is shown no more of the line than its record says');
     config.setOverride('oauth2.actorChainDepth', 1);
-    refused('7. more actors than allowed', 'STS-AGENT-0958', 'invalid_grant',
+    refused('7. more actors than allowed', 'STS-AGENT-0958', 'invalid_request',
       await onward(child));
     config.clearOverride('oauth2.actorChainDepth');
     config.setOverride('oauth2.continuationFanOut', 1);
     const branch = (await root({}, { sid: 's-2' }))
       .identity_continuation_handle;
     note((await go(word(branch))).ok === true, '7. one branch of one');
-    refused('7. a second branch', 'STS-AGENT-0958', 'invalid_grant',
+    refused('7. a second branch', 'STS-AGENT-0958', 'invalid_request',
       await go(word(branch)));
     config.clearOverride('oauth2.continuationFanOut');
     config.setOverride('oauth2.continuationHops', 3);
     const spent = word(branch);
     note((await go(word(branch))).ok === true, '7. the third step of three');
-    refused('7. a fourth', 'STS-AGENT-0958', 'invalid_grant',
+    refused('7. a fourth', 'STS-AGENT-0958', 'invalid_request',
       await go(spent));
     note((await root({}, { sid: 's-2' })).identity_continuation_handle ===
       undefined, '7. and beginning again is no way around it');

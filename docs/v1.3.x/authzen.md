@@ -49,7 +49,9 @@ application that enforces fine-grained authorization, whose policy the edge
 PDP is never sent, it forwards to this service (see
 [Applications with their own policy](#applications-with-their-own-policy)). It
 also forwards every question
-[about an agent](remote-pep.md#questions-about-an-agent-forwarded).
+[about an agent](remote-pep.md#questions-about-an-agent-forwarded), and every
+question whose `context.sts_agent` names an agent's work, whatever its
+subject.
 **It admits the callers
 this realm admits**, pulled from the service: who holds `AUTHZEN_PEPS` as the
 access-control policy decides it, by their certificates, with their

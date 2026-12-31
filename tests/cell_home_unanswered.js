@@ -439,7 +439,7 @@ function child() {
       note(!r.issued && r.status === LATER, label + 'and does not act ' +
            'while their home does not answer', r.text);
       r = await exchanged('disabled', held.name);
-      note(!r.issued && r.error === 'invalid_grant', label + 'nor where it ' +
+      note(!r.issued && r.error === 'invalid_request', label + 'nor where it ' +
            'refuses', r.text);
       const nobody = 'chu-xwho-' + kind[0];
       r = await exchanged('active', nobody);
