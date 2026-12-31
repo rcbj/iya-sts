@@ -36241,9 +36241,10 @@ const CODES = [
     spec: 'an error log line, and the act\'s message' },
   { code: 'STS-ADMIN-1164',
     summary: 'Two-person approval is on, and a trust realm was to be ' +
-      'created outside product mode, where two-person approval asks no ' +
-      'second administrator (#3670). Nothing was created. Create it in ' +
-      'product mode, then set its global.mode, which a second ' +
+      'created with an override two-person approval holds on a realm that ' +
+      'exists: outside product mode, with admin.dualControl off, or with ' +
+      'its lifetime changed (#3670). Nothing was created. Create it ' +
+      'without that override, then set it on the realm, which a second ' +
       'administrator approves.',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',

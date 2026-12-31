@@ -403,22 +403,23 @@ function leavesProductText(body: Json): string {
   return out;
 }
 
-// WHETHER A NEW REALM WOULD BE BORN OUTSIDE PRODUCT MODE (#3670, rcbj
-// 2026-12-30): its `overrides` give `global.mode` a value that is not
-// `product`. A realm given none reads the process's, which is the default
-// realm's, and the control asks anything only while that is product
-// (`asksSecondAdministrator()`). A value the create refuses anyway is left
-// to it (`refusedValue()`).
-function createsOutsideProduct(body: Json): boolean {
-  log.debug("Entering createsOutsideProduct().");
+// WHETHER A NEW REALM WOULD BE BORN WITH A SETTING THE CONTROL HOLDS ON A
+// REALM THAT EXISTS (#3670, rcbj 2026-12-30): one of its `overrides` is a
+// write `settingWrite()` holds — `global.mode` other than `product`,
+// `admin.dualControl` off, its lifetime changed — asked of each override
+// as the write it would be, so the two cannot drift apart. Either way the
+// realm would run held acts unheld. A realm given none reads the
+// process's settings, which are the default realm's, and the control asks
+// anything only while that is product (`asksSecondAdministrator()`). A
+// value the create refuses anyway is left to it (`refusedValue()`).
+function createsUnheld(body: Json): boolean {
+  log.debug("Entering createsUnheld().");
   const given = (body || {}).overrides;
   const overrides = given && typeof given === 'object' ? given : {};
-  const key = Object.keys(overrides).filter(function (one: string) {
-    return one.trim() === MODE_SETTING;
-  })[0];
-  const out = key !== undefined && leavesProduct(overrides[key]) &&
-    !refusedValue(MODE_SETTING, overrides[key]);
-  log.debug("Leaving createsOutsideProduct(). " + out);
+  const out = Object.keys(overrides).some(function (key: string) {
+    return settingWrite({ key: key.trim(), value: overrides[key] });
+  });
+  log.debug("Leaving createsUnheld(). " + out);
   return out;
 }
 
@@ -1059,21 +1060,23 @@ const REFUSED: ReadonlyArray<HeldRow> = Object.freeze([
       return membersIn(body).length > 0 &&
         ctx.isRoleGroup(newGroupIn(body));
     } },
-  // A REALM BORN OUTSIDE PRODUCT MODE (#3670, rcbj 2026-12-30): what taking
-  // an existing realm out of product is held for (`settingWrite()`), done
-  // at its creation. Refused rather than held, for the reason above: made
-  // in product and then switched, the switch is held.
+  // A REALM BORN WITH THE CONTROL UNDONE (#3670, rcbj 2026-12-30): what
+  // changing an existing realm's mode or control is held for
+  // (`settingWrite()`), done at its creation. Refused rather than held, for
+  // the reason above: made without it and then set, the setting is held.
   { operationId: 'createRealm',
-    what: 'Create a trust realm outside product mode',
+    what: 'Create a trust realm outside product mode, or with two-person ' +
+          'approval off or its lifetime changed',
     refusal: 'Two-person approval is on, and this would bring a realm ' +
-      'into being outside product mode, where two-person approval asks no ' +
-      'second administrator.',
+      'into being where it holds nothing as it should: outside product ' +
+      'mode, with admin.dualControl off, or with ' +
+      'admin.dualControlLifetimeHours changed.',
     code: 'STS-ADMIN-1164',
-    instead: 'Create the realm in product mode, then take it out of product ' +
-      'mode by setting its global.mode (setRealmSetting), which a second ' +
-      'administrator approves.',
+    instead: 'Create the realm without that override, in product mode with ' +
+      'two-person approval as it is, then set it on the realm ' +
+      '(setRealmSetting), which a second administrator approves.',
     when: function (body: Json): boolean {
-      return createsOutsideProduct(body);
+      return createsUnheld(body);
     } }
 ]);
 

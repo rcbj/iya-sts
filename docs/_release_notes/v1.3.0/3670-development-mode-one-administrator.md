@@ -12,8 +12,9 @@ before, except when nobody else could decide it, as in a fresh configuration
 whose default realm has one administrator (`STS-ADMIN-0976`). While the
 control is on, taking a realm out of product mode is itself held for a second
 administrator, and the held act tells its approver so; creating a realm
-outside product mode is refused while the default realm is in product mode
-(`STS-ADMIN-1164`): create it in product mode and take it out afterwards. A
+outside product mode, with two-person approval off or with its lifetime
+changed, is refused while the default realm is in product mode
+(`STS-ADMIN-1164`): create it without that and set it afterwards. A
 value a setting does not take is refused at once rather than held. **Mode**
 (`/admin/mode`) shows the control as on but not in force in a development
 realm. See [Two-person approval](admin-console.md#two-person-approval).

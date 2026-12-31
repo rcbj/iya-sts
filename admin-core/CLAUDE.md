@@ -898,8 +898,9 @@ file's header argues each point. What a maintainer needs quickly:
   **Leaving product mode is held**: a write of `global.mode` to anything
   but `product`, or a reset of it (`settingWrite()`), its approver told so
   (`leavesProductText()`), since otherwise one administrator's switch
-  would be the way round every held act. **A realm created outside product
-  mode is REFUSED** (`STS-ADMIN-1164`, rcbj 2026-12-30, a `REFUSED` row):
+  would be the way round every held act. **A realm created with any
+  override `settingWrite()` would hold on an existing realm is REFUSED**
+  (`createsUnheld()`, `STS-ADMIN-1164`, rcbj 2026-12-30, a `REFUSED` row):
   holding it as `createRealm` would add a value to
   `DualControlRequest.operationId`, which oasdiff reports as breaking, and
   made in product and then switched, the switch is held. A value the write
