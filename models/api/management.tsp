@@ -53576,6 +53576,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `agent`?: AgentView | null;
   @js(#{`description`:"With `agent`: the delegations a review of it answers for, or null when they could not be read."})
   `liveDelegations`?: AgentLiveDelegation[] | null;
+  @js(#{`description`:"With `agent`: its A2A Agent Card."})
+  `card`?: AgentCardView;
   @js(#{`description`:"With `agent`: the versions of its JSON Schemas, which its transactions and this service's answers to them are held to."})
   `schemas`?: AgentSchemasView;
   @js(#{`description`:"With `agent`: its newest 50 execution sessions, ended ones included."})
@@ -53785,6 +53787,50 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `id`: string;
   @js(#{`description`:"LOW, MEDIUM, HIGH or refuse. Empty or `default` is the realm's `agents.unassessedRisk`.",`maxLength`:16})
   `risk`: string
+}
+
+@hoisted model AgentCardBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"The Agent Card of A2A 1.0, as JSON text. Empty takes the card away.",`maxLength`:131072})
+  `card`?: string;
+  @js(#{`description`:"Who is shown it: `nobody`, the default; `registry`, a caller with an access token of this realm the access-control policy lets read it; or `everybody`."})
+  `visibility`?: "nobody" | "registry" | "everybody"
+}
+
+@hoisted model AgentCardSkillsBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string
+}
+
+@hoisted model AgentCardVerifyBody {
+  @js(#{`description`:"The signed Agent Card, as JSON text.",`maxLength`:131072})
+  `card`: string;
+  @js(#{`description`:"The id of an active agent platform of this realm, whose keys are used. Empty for a card this realm signed.",`maxLength`:128})
+  `platform`?: string
+}
+
+@hoisted model AgentCardVerified {
+  `ok`: boolean;
+  @js(#{`description`:"Whether a signature of the card verifies with one of those keys."})
+  `verified`: boolean;
+  @js(#{`description`:"The algorithm of that signature."})
+  `alg`: string | null;
+  @js(#{`description`:"The id of that key."})
+  `kid`: string | null;
+  @js(#{`description`:"Whether the card is one this service could publish: every member is A2A 1.0's and every required one is there."})
+  `conforms`: boolean;
+  @js(#{`description`:"What is wrong with it where it is not."})
+  `errors`: string[]
+}
+
+@hoisted model AgentCardView {
+  @js(#{`description`:"The Agent Card as it was written, as JSON text, or null for an agent without one."})
+  `document`: string | null;
+  @js(#{`description`:"Who is shown it."})
+  `visibility`: "nobody" | "registry" | "everybody";
+  @js(#{`description`:"Where it is published, or null."})
+  `url`: string | null
 }
 
 @hoisted model AgentRegisterSchemaBody {
@@ -54037,6 +54083,81 @@ op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: Agen
   })
 op `setAgentUnassessedRisk`(`requestBody/content/application~1json/schema`: AgentUnassessedRiskBody,
   `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/setCard",
+  "post",
+  #{
+    `operationId`:"setAgentCard",
+    `summary`:"Keep an agent's A2A Agent Card, and say who is shown it (#3721)",
+    `description`:"Stores the Agent Card of A2A 1.0 and publishes it, signed, at `/a2a/agents/{id}/agent-card.json` of the realm. A card that names no security scheme is published with this realm's authorization server. A signature in the card is dropped: this realm signs what it publishes. A member that is absent is left as it is, and an empty `card` takes the card away.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent, or the keys of a platform, could not be read or stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `setAgentCard`(`requestBody/content/application~1json/schema`: AgentCardBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/importCardSkills",
+  "post",
+  #{
+    `operationId`:"importAgentCardSkills",
+    `summary`:"Make each skill of an agent's card a permission of its application (#3721)",
+    `description`:"Adds one permission to the application of the agent's OAuth client for each skill of its card, named after the skill's id, so that a token can be limited to one skill. The published card then asks for that scope at that skill. A permission that is there is left as it is, and nobody is granted one.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The permissions are there.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent, or the keys of a platform, could not be read or stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `importAgentCardSkills`(`requestBody/content/application~1json/schema`: AgentCardSkillsBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/verifyCard",
+  "post",
+  #{
+    `operationId`:"verifyAgentCard",
+    `summary`:"Check the signature of an A2A Agent Card (#3721)",
+    `description`:"Checks a card against the keys of an agent platform this realm has registered, or against this realm's own when `platform` is empty. A key the card itself points at with `jku` is never fetched: it proves nothing about who made the card. Nothing is stored.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"What was found.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent, or the keys of a platform, could not be read or stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `verifyAgentCard`(`requestBody/content/application~1json/schema`: AgentCardVerifyBody,
+  `responses/200/content/application~1json/schema`: AgentCardVerified,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,

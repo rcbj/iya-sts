@@ -19707,6 +19707,32 @@ const SETTINGS = [
                  'expensive mistake. What IS waiting on it is the console ' +
                  'form of whoever just saved a policy.' },
 
+  // --- A2A Agent Cards (#3721) ----------------------------------------------
+  { key: 'a2a.enabled', group: 'A2A', label: 'Publish Agent Cards',
+    env: 'STS_A2A_ENABLED', type: 'bool', dflt: true, runtime: true,
+    description: 'When on, the realm publishes the A2A Agent Cards of its ' +
+                 'agents under /a2a, each one only to whom an administrator ' +
+                 'showed it. A new card is shown to nobody. Off, the routes ' +
+                 'stay registered and answer 404, and the cards are kept.' },
+  { key: 'a2a.signingAlgorithms', group: 'A2A',
+    label: 'Agent Card signing algorithms',
+    env: 'STS_A2A_SIGNING_ALGORITHMS', type: 'csv', dflt: 'ES256',
+    csvValues: ['ES256', 'ML-DSA-65'], runtime: true,
+    description: 'Which algorithms a published Agent Card is signed with, ' +
+                 'one signature for each. ES256 is what A2A 1.0 clients ' +
+                 'read. Adding ML-DSA-65 puts a post-quantum signature ' +
+                 'beside it, about 4 KB more in each card. The keys are the ' +
+                 'realm\'s own for cards and sign nothing else; they are ' +
+                 'published at /a2a/jwks.' },
+  { key: 'a2a.cardMaxAgeS', group: 'A2A',
+    label: 'How long an Agent Card is cached (s)',
+    env: 'STS_A2A_CARD_MAX_AGE_S', type: 'int', dflt: 300, min: 0,
+    max: 86400, runtime: true,
+    description: 'The Cache-Control max-age of a published Agent Card. A ' +
+                 'client may go on using a card for this long after it was ' +
+                 'changed or taken away. A card of the registry is never ' +
+                 'kept by a shared cache.' },
+
   // --- AuthZEN (#563) -------------------------------------------------------
   //
   // AuthZEN Authorization API 1.0 over the XACML engine (`authzen/`). Per

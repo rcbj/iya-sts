@@ -117,6 +117,7 @@ const DEFAULTS = {
     'pauseRules, pauseConditions',
   credential: 'self, owner',
   registrant: 'publisher',
+  cardReader: 'agent, application, person',
   supervisedAgent: 'read, suspend, resume, quarantine, releaseQuarantine, ' +
     'review',
   supervisedDelegation: 'read, suspend, resume',
@@ -173,6 +174,15 @@ const PARAMETERS = [
           'and can do nothing until it is activated. `none` allows ' +
           'nobody. Nothing is registered while ' +
           'agents.registrationSponsor is empty.' },
+  { name: 'agentCardReaders',
+    label: 'Who reads the registry of Agent Cards',
+    dflt: DEFAULTS.cardReader, type: 'list',
+    help: 'Comma- or newline-separated: `agent`, an agent, for itself or ' +
+          'for somebody; `application`, a client with a token of its own; ' +
+          '`person`, a client with a person\'s token. Each presents an ' +
+          'access token of this realm, and is shown the cards an ' +
+          'administrator put in the registry. `none` leaves the cards ' +
+          'that everybody is shown.' },
   { name: 'supervisorAgentActions',
     label: 'What an Agent Supervisor does to an agent',
     dflt: DEFAULTS.supervisedAgent, type: 'list',
@@ -309,6 +319,16 @@ class AgentAdminRules {
     const itself = and(credential, caller('agent'), or(never,
       ...receives('self', relation('self'))));
 
+    // THE REGISTRY OF AGENT CARDS (#3721): reading one an administrator put
+    // there, with an access token of this realm.
+    const readers = listed('agentCardReaders', DEFAULTS.cardReader);
+    const readsCard = and(kind('agent-card'), act('read'),
+      state('shown-to-registry', 'shown-to-everybody'), or(never,
+        ...([['agent', 'agent'], ['agent', 'delegated'],
+          ['application', 'application'], ['person', 'person']])
+          .filter(([word]) => readers.indexOf(word) >= 0)
+          .map(([, one]) => caller(one))));
+
     // AN AGENT WRITES PEOPLE, GROUPS AND APPLICATIONS with a right it was
     // given at a door, and none that answer for it or are its own client
     // (`common/agent_stewards.ts`). It is not a parameter: an agent that
@@ -386,6 +406,7 @@ class AgentAdminRules {
       itself,
       registered,
       writesEntry,
+      readsCard,
       and(credential, caller('person'), owners('owner-read'), or(never,
         ...receives('owner', owner),
         ...receives('operator', relation('operator')))),
@@ -444,7 +465,8 @@ class AgentAdminRules {
             empty(S, ATTRIBUTE.IDENTITY)))],
       ['agent', 'An agent, or a token somebody acts with for another ' +
         'person, administers nothing and approves nothing.',
-        and(caller('agent', 'delegated'), not(itself), not(writesEntry))],
+        and(caller('agent', 'delegated'), not(itself), not(writesEntry),
+          not(readsCard))],
       ['answers-for-caller', 'An agent does not change the people, ' +
         'groups and applications that are its owner, deputy, sponsor or ' +
         'operator, that approve what it asks for, or that answer for the ' +

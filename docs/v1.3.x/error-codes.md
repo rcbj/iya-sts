@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **63** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **64** subsystems.
 
 ## Where a code appears
 
@@ -95,6 +95,7 @@ is an ordinary outcome.
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct)
 * [XACML and access policy (`STS-XACML`)](#sts-xacml)
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep)
+* [A2A Agent Cards (`STS-A2A`)](#sts-a2a)
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen)
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga)
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma)
@@ -6822,6 +6823,25 @@ Raised from: xacml-pep/.
 | `STS-XPEP-0147` | A remote PEP refused a signed nudge with 401 because its `jti` had been accepted before — a replay, or a second copy arriving with the first — or because the bounded set of seen identifiers (4096, each kept until its exp) was full (#2397). Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
 | `STS-XPEP-0148` | The service refused the action of an AI agent that the remote PEP's /protected or reverse proxy asked it about (POST /access/v1/evaluation), so the request was refused although the pulled policy permits it. The service's own audit row says why (#3028). | HTTP 403 |
 | `STS-XPEP-0149` | Whether an AI agent acts could not be told by the remote PEP's /protected or reverse proxy: the credential says that one does and the service knows none by that name, or the request names more parties than are asked about, or one with no name. Refused (#3028). | HTTP 403 |
+
+## STS-A2A
+
+**A2A Agent Cards.** The A2A 1.0 Agent Cards a realm keeps for its agents: what a card may hold, who is shown it, its signature, and the check of a card from another issuer.
+
+Raised from: a2a/.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-A2A-0001` | An Agent Card was refused: it is not JSON, it is not an Agent Card of A2A 1.0, or it is larger than this service keeps. | HTTP 400, a sentence for each thing that is wrong |
+| `STS-A2A-0002` | An Agent Card was to be shown to something other than nobody, registry or everybody. | HTTP 400, an error message |
+| `STS-A2A-0003` | The Agent Card on an agent's entry is not one of A2A 1.0, so it is not published. It was written over LDAP, or by another build. | none; the card is answered as one that does not exist |
+| `STS-A2A-0004` | The skills of an Agent Card could not become permissions: the agent has no card, or no application with a permission base URI, or a skill's id is no OAuth scope. | HTTP 400, an error message |
+| `STS-A2A-0005` | An Agent Card or the card key set could not be signed or read. | HTTP 503, an error message |
+| `STS-A2A-0006` | An Agent Card was asked for that does not exist, that the caller is not shown, or whose agent the policies do not let work now. | HTTP 404, an error message |
+| `STS-A2A-0007` | An Agent Card was to be checked with the keys of a platform this realm does not have, or has suspended. | HTTP 400, an error message |
+| `STS-A2A-0008` | The keys of the platform an Agent Card was to be checked with could not be fetched. | HTTP 503, an error message |
+| `STS-A2A-0009` | A search of the Agent Card registry was refused: a filter or the page is not usable. | HTTP 400, an error message |
+| `STS-A2A-0010` | The Agent Card registry was asked by a caller whose access token names nobody of this realm, or was revoked. | HTTP 401, WWW-Authenticate with invalid_token |
 
 ## STS-AUTHZEN
 

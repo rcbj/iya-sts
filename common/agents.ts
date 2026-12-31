@@ -124,6 +124,10 @@ interface Held {
   unassessedRisk: string;
   // 'TRUE' while it is marked as compromised, or ''.
   compromised: string;
+  // Its A2A Agent Card as canonical JSON, or '', and who is shown it:
+  // `registry`, `everybody`, or '' for nobody (#3721, `a2a/agent_cards.ts`).
+  card: string;
+  cardVisibility: string;
   // `agent_schemas.ts`'s versions (#3267), one JSON value each.
   requestSchemas: string[];
   responseSchemas: string[];
@@ -272,7 +276,8 @@ const BINDING_SCOPE = 'agent-credential';
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
-  'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema']
+  'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema',
+  'setCard', 'importCardSkills']
   .concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
@@ -785,6 +790,12 @@ class Agents {
     }
     if (held.compromised) {
       attributes.stsAgentCompromised = [held.compromised];
+    }
+    if (held.card) {
+      attributes.stsAgentCard = [held.card];
+    }
+    if (held.cardVisibility) {
+      attributes.stsAgentCardVisibility = [held.cardVisibility];
     }
     if (held.requestSchemas.length > 0) {
       attributes.stsAgentRequestSchema = held.requestSchemas.slice();
@@ -1652,7 +1663,9 @@ class Agents {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     })).concat(filed.map(function (one): string {
       return Agents.slotOf(one[0], one[1]);
-    })).concat(...waits.map((one) => runs.map((ref) =>
+    })).concat(require('../a2a/agent_cards').AgentCards.filedUnder(held)
+      .map((one: [string, string]): string => Agents.slotOf(one[0], one[1])) as
+      string[]).concat(...waits.map((one) => runs.map((ref) =>
       Agents.waitingRunsSlot(one[1], ref))));
     log.debug("Leaving Agents.recordedSlots(). " + slots.length);
     return { slots: slots, until: until };
@@ -2003,6 +2016,35 @@ class Agents {
   }
 
   /**
+   * A page of the agents whose Agent Card is filed under a word (#3721),
+   * from the directory's index: only the page's entries are read.
+   *
+   * @param kind - `card`, `card-skill`, `card-tag` or `card-word`
+   * @param word - the word, in lower case; '' for `card`
+   * @param offset - the first one
+   * @param limit - the most to read, at least 1
+   * @returns the agents, and how many there are
+   */
+  withCards(kind: string, word: string, offset: number, limit: number):
+      { rows: Held[], total: number } {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.withCards(). " + kind);
+    const answer = credentials.agentStore('agentEntriesBySlot', [
+      Agents.slotOf(kind, word), '\u0000',
+      (row: Json): Json => this.recordedSlots(row), limit, offset]);
+    if (!answer) {
+      const problem = new Error(REGISTER_UNREADABLE);
+      this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+      log.debug("Leaving Agents.withCards(). Not known.");
+      throw problem;
+    }
+    const rows = answer.rows.map((row: Json) => this.heldOf(row))
+      .filter((held: Held | null) => !!held) as Held[];
+    log.debug("Leaving Agents.withCards(). " + answer.total);
+    return { rows: rows, total: Number(answer.total) || 0 };
+  }
+
+  /**
    * The index's key for what waits under a word and runs through a client
    * or a platform (#3523).
    *
@@ -2265,6 +2307,11 @@ class Agents {
       approvalPolicy: String(concept.approvalPolicy || ''),
       unassessedRisk: String(concept.unassessedRisk || ''),
       compromised: String(concept.compromised || ''),
+      card: String(concept.card || ''),
+      // Any other value shows it to nobody.
+      cardVisibility: ['registry', 'everybody'].indexOf(
+        String(concept.cardVisibility || '')) >= 0
+        ? String(concept.cardVisibility) : '',
       requestSchemas: Array.isArray(concept.requestSchemas) ?
         concept.requestSchemas.slice() : [],
       responseSchemas: Array.isArray(concept.responseSchemas) ?
@@ -2880,6 +2927,12 @@ class Agents {
       log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
       return said;
     }
+    if (asked === 'setCard' || asked === 'importCardSkills') {
+      const kept = asked === 'setCard' ? this.setCard(held, form, actor)
+        : this.importCardSkills(held, actor);
+      log.debug("Leaving Agents.perform(). An Agent Card.");
+      return kept;
+    }
     if (asked === 'registerSchema') {
       // A promise: it is claimed across the cluster.
       const added = this.registerSchema(held, form, actor);
@@ -2971,6 +3024,117 @@ class Agents {
         (name || 'default') + '.',
       agent: this.viewOf(this.one(held.identifier) || held)
     };
+  }
+
+  /**
+   * Keeps this agent's A2A Agent Card, changes who is shown it, or takes it
+   * away (#3721).
+   *
+   * @param held - the agent
+   * @param form - the body: `card` and `visibility`, either of them absent
+   *   to leave it as it is; a null `card` takes the card away
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private setCard(held: Held, form: Json, actor: Caller): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.setCard().");
+    let refused: Json = null;
+    const judged = require('../a2a/agent_cards').judged(form, held);
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (!judged.ok) {
+      // error-code: none — the card's own, from `judged()`
+      refused = this.refuse(judged.code, judged.errors.join(' '));
+    } else if (!this.write(Object.assign({}, held, { card: judged.card,
+      cardVisibility: judged.visibility }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.setCard(). Refused.");
+      return refused;
+    }
+    const changed = [judged.card !== held.card ? 'card' : '',
+      judged.visibility !== held.cardVisibility ? 'cardVisibility' : '']
+      .filter(Boolean);
+    if (changed.length) {
+      // Its digests, so that the trail says which card was replaced.
+      const digest = (card: string): string => card
+        ? require('./crypto').sha256Hex(Buffer.from(card, 'utf8')) : 'none';
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed ' + changed.join(' and '), { changed: changed,
+          previous: digest(held.card) + ' ' +
+            (held.cardVisibility || 'nobody'),
+          next: digest(judged.card) + ' ' +
+            (judged.visibility || 'nobody') });
+    }
+    log.debug("Leaving Agents.setCard().");
+    return { ok: true,
+      message: judged.card ? 'The Agent Card of ' + held.identifier +
+        ' is shown to ' + (judged.visibility || 'nobody') + '.'
+        : 'The agent ' + held.identifier + ' has no Agent Card.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
+  }
+
+  /**
+   * Makes each skill of this agent's card a permission of its own
+   * application, named after the skill, so that a token can be limited to
+   * one skill (#3721). A permission that is there is left as it is.
+   *
+   * @param held - the agent
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private importCardSkills(held: Held, actor: Caller): Json {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering Agents.importCardSkills().");
+    const applications = require('./applications');
+    const card = require('../a2a/agent_cards').cardOf(held);
+    const client = this.clientOf(held.identifier);
+    const entry = client ? applications.get(client) : null;
+    const base = entry ? applications.permissionBaseOf(
+      (entry.fields || {}).oauthPermissionBaseUri) : '';
+    const bad = card ? card.skills.map((one: Json) => String(one.id))
+      .filter((id: string) => !!applications.permissionNameProblem(id)) : [];
+    if (!card || !base || bad.length) {
+      const refused = this.refuse('STS-A2A-0004', !card
+        ? 'The agent has no Agent Card.'
+        : (!base ? 'The agent has no application whose permissions have a ' +
+          'base URI. Bind an OAuth client to the agent, and give that ' +
+          'application a permission base URI.'
+          : 'These skills have an id that is no OAuth scope: ' +
+            bad.slice(0, 5).join(', ') + '.'));
+      log.debug("Leaving Agents.importCardSkills(). Refused.");
+      return refused;
+    }
+    const there = applications.permissionsOf(entry)
+      .map((one: Json) => one.name);
+    const made: string[] = [];
+    for (const skill of card.skills) {
+      if (there.indexOf(skill.id) >= 0) {
+        continue;
+      }
+      const done = require('./app_permissions').definePermission(client,
+        skill.id, String(skill.name).replace(/\s+/g, ' ').slice(0, 200),
+        actor.name);
+      if (!done || done.ok !== true) {
+        const code = codes.codeOf(done) || 'STS-A2A-0004';
+        const stopped = this.refuse(code, ((done && done.errors) ||
+          ['The permission could not be stored.']).join(' '));
+        log.debug("Leaving Agents.importCardSkills(). Stopped.");
+        return stopped;
+      }
+      made.push(skill.id);
+    }
+    log.debug("Leaving Agents.importCardSkills(). " + made.length);
+    return { ok: true, message: made.length ? 'These permissions were ' +
+      'added to ' + client + ': ' + made.join(', ') + '. Nobody holds them ' +
+      'until they are granted.' : 'Every skill was a permission of ' +
+      client + ' already.',
+      agent: this.viewOf(held) };
   }
 
   /**
@@ -3199,6 +3363,8 @@ class Agents {
       approvalPolicy: '',
       unassessedRisk: '',
       compromised: '',
+      card: '',
+      cardVisibility: '',
       requestSchemas: schemas.request,
       responseSchemas: schemas.response,
       governance: governed.value
@@ -3398,6 +3564,8 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      card: held.card,
+      cardVisibility: held.cardVisibility,
       requestSchemas: held.requestSchemas.slice(),
       responseSchemas: held.responseSchemas.slice(),
       governance: governed.value
@@ -3581,6 +3749,8 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      card: held.card,
+      cardVisibility: held.cardVisibility,
       requestSchemas: held.requestSchemas.slice(),
       responseSchemas: held.responseSchemas.slice(),
       governance: held.governance
@@ -6652,6 +6822,7 @@ export = {
   clientTokensAtStake: slot.forward('clientTokensAtStake'),
   agentsOf: slot.forward('agentsOf'),
   waiting: slot.forward('waiting'),
+  withCards: slot.forward('withCards'),
   waitingOn: slot.forward('waitingOn'),
   running: slot.forward('running'),
   clientRef: Agents.clientRef,

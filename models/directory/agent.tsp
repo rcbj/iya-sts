@@ -146,6 +146,20 @@ model Agent {
   })
   stsAgentCompromised?: string;
 
+  @protectedField(#{why: "It says where the agent answers, so callers send it their tokens."})
+  @attr(#{
+    kind: "single",
+    what: "The agent's A2A Agent Card, as canonical JSON without its signatures. The realm signs it when it is published (a2a/CLAUDE.md)."
+  })
+  stsAgentCard?: string;
+
+  @protectedField(#{why: "It decides who is shown the agent's card."})
+  @attr(#{
+    kind: "single",
+    what: "Who is shown the Agent Card: registry, a caller with an access token whom the access-control policy admits, or everybody. Absent, or anything else, is nobody."
+  })
+  stsAgentCardVisibility?: string;
+
   @protectedField(#{why: "What the agent's requests are checked with. Nobody changes or removes a value, and only the register adds one."})
   @attr(#{
     kind: "multi",

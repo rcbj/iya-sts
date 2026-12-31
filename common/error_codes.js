@@ -460,6 +460,13 @@ const SUBSYSTEMS = [
           'heartbeats, asks the PIP over HTTP and decides in its own ' +
           'process. It has no audit log, so these codes appear at the front ' +
           'of its log lines rather than on an audit row.' },
+  // A2A (#3721): the Agent Cards of a realm's agents. What an agent may do
+  // keeps its AGENT codes.
+  { id: 'A2A', label: 'A2A Agent Cards',
+    where: 'a2a/',
+    what: 'The A2A 1.0 Agent Cards a realm keeps for its agents: what a ' +
+          'card may hold, who is shown it, its signature, and the check of ' +
+          'a card from another issuer.' },
   // AUTHZEN (#563): its own subsystem rather than XACML's, because a code
   // here is about the AuthZEN request a remote PEP sent — the shape of its
   // JSON, the catalogue that maps it, the caller's authentication and
@@ -32986,6 +32993,47 @@ const CODES = [
       'more parties than are asked about, or one with no name. Refused ' +
       '(#3028).',
     spec: 'HTTP 403' },
+  // --- A2A Agent Cards (#3721)
+  { code: 'STS-A2A-0001',
+    summary: 'An Agent Card was refused: it is not JSON, it is not an Agent ' +
+      'Card of A2A 1.0, or it is larger than this service keeps.',
+    spec: 'HTTP 400, a sentence for each thing that is wrong' },
+  { code: 'STS-A2A-0002',
+    summary: 'An Agent Card was to be shown to something other than nobody, ' +
+      'registry or everybody.',
+    spec: 'HTTP 400, an error message' },
+  { code: 'STS-A2A-0003',
+    summary: 'The Agent Card on an agent\'s entry is not one of A2A 1.0, so ' +
+      'it is not published. It was written over LDAP, or by another build.',
+    spec: 'none; the card is answered as one that does not exist' },
+  { code: 'STS-A2A-0004',
+    summary: 'The skills of an Agent Card could not become permissions: the ' +
+      'agent has no card, or no application with a permission base URI, or ' +
+      'a skill\'s id is no OAuth scope.',
+    spec: 'HTTP 400, an error message' },
+  { code: 'STS-A2A-0005',
+    summary: 'An Agent Card or the card key set could not be signed or read.',
+    spec: 'HTTP 503, an error message' },
+  { code: 'STS-A2A-0006',
+    summary: 'An Agent Card was asked for that does not exist, that the ' +
+      'caller is not shown, or whose agent the policies do not let work now.',
+    spec: 'HTTP 404, an error message' },
+  { code: 'STS-A2A-0007',
+    summary: 'An Agent Card was to be checked with the keys of a platform ' +
+      'this realm does not have, or has suspended.',
+    spec: 'HTTP 400, an error message' },
+  { code: 'STS-A2A-0008',
+    summary: 'The keys of the platform an Agent Card was to be checked with ' +
+      'could not be fetched.',
+    spec: 'HTTP 503, an error message' },
+  { code: 'STS-A2A-0009',
+    summary: 'A search of the Agent Card registry was refused: a filter or ' +
+      'the page is not usable.',
+    spec: 'HTTP 400, an error message' },
+  { code: 'STS-A2A-0010',
+    summary: 'The Agent Card registry was asked by a caller whose access ' +
+      'token names nobody of this realm, or was revoked.',
+    spec: 'HTTP 401, WWW-Authenticate with invalid_token' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },
