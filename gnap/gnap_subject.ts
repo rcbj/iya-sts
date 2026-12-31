@@ -453,7 +453,10 @@ class GnapSubject {
           auth_time: context.authTime, amr: context.amr, acr: context.acr,
           session_id: context.sessionId, grant: 'gnap', set_id: context.setId
         });
-        out.push({ format: 'id_token', value: value });
+        // '' where the subject is no person (`aboutPerson()`, #3705).
+        if (value) {
+          out.push({ format: 'id_token', value: value });
+        }
       } else if (format === 'saml2') {
         const saml2 = loadSaml2();
         const lifetime = Math.max(1,

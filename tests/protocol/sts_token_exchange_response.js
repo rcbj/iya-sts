@@ -74,6 +74,8 @@ const CLIENT = "tx-client";
 const REDIRECT = "https://" + CLIENT + ".example/callback";
 // R: another resource server, registered so product's policy knows it.
 const API = "tx-api";
+// A client that acts as itself.
+const SERVICE = "tx-service";
 const API_URL = "https://" + API + ".example";
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS = "urn:ietf:params:oauth:token-type:access_token";
@@ -225,6 +227,46 @@ async function exchanges() {
   log.debug("Leaving exchanges().");
 }
 
+// A token about a client and no person comes with no ID Token (#3705).
+async function clientsOwn() {
+  log.debug("Entering clientsOwn().");
+  log.info("=== C. a client acting as itself is given no ID Token ===");
+  const asService = { client_id: SERVICE, client_secret: SECRET };
+  let own = "";
+  for (const scope of ["openid", "openid profile"]) {
+    const r = await token(Object.assign({ grant_type: "client_credentials",
+                                          scope: scope }, asService));
+    check("C1. client_credentials for `" + scope + "`: the access token " +
+          "with that scope, and no id_token", function () {
+      assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+      const claims = claimsOf(r.json.access_token);
+      assert.ok([SERVICE, "urn:sts:client:" + SERVICE]
+        .indexOf(claims.sub) >= 0, JSON.stringify(claims));
+      assert.strictEqual(r.json.scope, claims.scope, r.text.slice(0, 400));
+      assert.ok(/\bopenid\b/.test(claims.scope), JSON.stringify(claims));
+      assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+    });
+    own = own || r.json.access_token;
+  }
+  const r = await token(Object.assign({ grant_type: EXCHANGE,
+    subject_token: own, subject_token_type: ACCESS, scope: "openid",
+    requested_token_type: "urn:ietf:params:oauth:token-type:id_token" },
+  asService));
+  check("C2. that token exchanged with an ID Token asked for: an access " +
+        "token, and no id_token", function () {
+    assertIssued(r, "C2");
+    assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+  });
+  const told = await call("GET", realmBase + "/oauth2/userinfo", undefined,
+                          { Authorization: "Bearer " + own });
+  check("C3. UserInfo answers the client's token with its subject",
+        function () {
+          assert.strictEqual(told.status, 200, told.text.slice(0, 400));
+          assert.strictEqual(told.json.sub, claimsOf(own).sub);
+        });
+  log.debug("Leaving clientsOwn().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving token exchange responses at " + realmBase);
@@ -256,12 +298,20 @@ async function test() {
               oauthGrantType: ["authorization_code", EXCHANGE],
               oauthAudience: ["https://" + CLIENT + ".example"],
               appAllowedToDelegateTo: [API] } }, "the client " + CLIENT);
+  await ok(realmApi + "/applications/create", { identifier: SERVICE,
+    protocols: ["oauth2", "oidc"],
+    fields: { oauthClientId: [SERVICE], oauthClientSecret: SECRET,
+              oauthTokenEndpointAuthMethod: "client_secret_post",
+              oauthAllowedScope: ["openid", "profile"],
+              oauthGrantType: ["client_credentials", EXCHANGE] } },
+           "the client " + SERVICE);
   for (const one of ["openid", "profile"]) {
     await ok(realmApi + "/consent/grant-global-consent",
              { client: CLIENT, scope: one }, "consented " + one);
   }
   await exchanges();
-  assert.ok(checks >= 3, "only " + checks + " of 3 checks ran; a section " +
+  await clientsOwn();
+  assert.ok(checks >= 7, "only " + checks + " of 7 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
