@@ -70,6 +70,13 @@
 //    so no entry the registry would read as an application escapes the
 //    checks above; an add of a direct child, and of a nameless entry below
 //    one, is not refused.
+// 18. With the claims active, a refused write leaves none behind: an add and
+//    a modify naming an attribute `constructor` or `__proto__`, and a rename
+//    to the first, are undefinedAttributeType (17), and a modify or an
+//    add whose value the console does not take is refused (19), before any
+//    name is claimed; the names of either refused inside its claim can be
+//    claimed at once. An add naming a type twice, once with nothing, claims
+//    the value it stores.
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
@@ -91,6 +98,7 @@ const LDAP_SUCCESS = 0;
 const LDAP_INSUFFICIENT_ACCESS = 50;
 const LDAP_UNAVAILABLE = 52;
 const LDAP_UNWILLING = 53;
+const LDAP_UNDEFINED_TYPE = 17;
 const LDAP_CONSTRAINT = 19;
 const LDAP_NAMING = 64;
 
@@ -429,6 +437,22 @@ function socketOf(ldap, port) {
         c.add(dn, attributes, back);
       });
     },
+    // `rows` are [type, values], in the order sent.
+    addRows: function (who, dn, rows) {
+      return on(who, function (c, back) {
+        c.add(dn, rows.map(function (one) {
+          return new ldapjs.Attribute({ type: one[0], values: one[1] });
+        }), back);
+      });
+    },
+    // `rows` are [operation, type, values].
+    modifyRows: function (who, dn, rows) {
+      return on(who, function (c, back) {
+        c.modify(dn, rows.map(function (one) {
+          return change(one[0], one[1], one[2]);
+        }), back);
+      });
+    },
     modify: function (who, dn, operation, type, values) {
       return on(who, function (c, back) {
         c.modify(dn, [change(operation, type, values)], back);
@@ -669,6 +693,112 @@ async function raced(t, k, s, operator) {
   } finally {
     restore();
     log.debug('Leaving raced().');
+  }
+}
+
+async function givenBack(t, k, s, operator) {
+  log.debug('Entering givenBack().');
+  const { double, restore } = activeClaims();
+  const claims = require('../ldap/directory_create_claims');
+  const realm = require('../common/realms').currentId();
+  const asked = [];
+  const taking = claims.claim;
+  claims.claim = function (spec) {
+    // An add also claims its DN, which brings no name.
+    if ((spec.applicationNames || []).length) {
+      asked.push(spec.applicationNames.slice(0));
+    }
+    return taking(spec);
+  };
+  // Whether another writer can have the name now, without waiting.
+  const free = async function (name) {
+    const held = await double.claim({ applicationNames: [name], realm: realm,
+                                      waitMs: 0 });
+    if (held.ok) {
+      await held.settle(false);
+    }
+    return held.ok;
+  };
+  const entry = function (fresh, more) {
+    return [['objectclass', ['top', 'applicationProcess']], ['cn', [fresh]],
+            ['appIdentifier', [fresh]]].concat(more);
+  };
+  try {
+    const a = apps(k);
+    const container = k.ldap.applicationsDn();
+    for (const type of ['constructor', '__proto__']) {
+      const fresh = 'aan-back-' + hex();
+      const name = 'aan-back-inst-' + hex();
+      asked.length = 0;
+      const added = await s.addRows(operator, 'cn=' + fresh + ',' + container,
+        entry(fresh, [['gnapInstanceId', [name]], [type, ['x']]]));
+      t.check(added.code === LDAP_UNDEFINED_TYPE &&
+        !asked.length && !k.applications.get(fresh) && await free(name) &&
+        await free(fresh),
+      '18. an add naming ' + type + ' is refused (17) and claims no name',
+      JSON.stringify([added, asked]));
+      asked.length = 0;
+      const modified = await s.modifyRows(operator, entryOf(k, a.oauth), [
+        ['add', 'gnapInstanceId', [name]], ['add', type, ['x']]]);
+      t.check(modified.code === LDAP_UNDEFINED_TYPE && !asked.length &&
+        namesOf(k, a.oauth).indexOf(name) < 0,
+      '18. a modify naming ' + type + ' is refused (17) and claims nothing',
+      JSON.stringify([modified, asked]));
+    }
+    // Not `__proto__`: the client library does not write such a DN.
+    asked.length = 0;
+    const renamed = await s.rename(operator, entryOf(k, a.oauth),
+      'constructor=x,' + container);
+    t.check(renamed.code === LDAP_UNDEFINED_TYPE && !asked.length &&
+      !!k.applications.get(a.oauth),
+    '18. a rename to constructor= is refused (17) and claims nothing',
+    JSON.stringify([renamed, asked]));
+    const wrong = 'aan-back-' + hex();
+    asked.length = 0;
+    const valued = await s.modifyRows(operator, entryOf(k, a.oauth), [
+      ['add', 'gnapInstanceId', [wrong]],
+      ['replace', 'oauthSubjectType', ['neither']]]);
+    t.check(valued.code === LDAP_CONSTRAINT && !asked.length &&
+      namesOf(k, a.oauth).indexOf(wrong) < 0,
+    '18. a modify whose value the console does not take is refused (19) ' +
+      'and claims nothing', JSON.stringify([valued, asked]));
+    asked.length = 0;
+    const valuedAdd = await s.addRows(operator, 'cn=' + wrong + ',' +
+      container, entry(wrong, [['oauthSubjectType', ['neither']]]));
+    t.check(valuedAdd.code === LDAP_CONSTRAINT && !asked.length &&
+      !k.applications.get(wrong) && await free(wrong),
+    '18. and so is an add, which claims no name',
+    JSON.stringify([valuedAdd, asked]));
+    const clash = 'aan-back-' + hex();
+    const clashed = await s.modifyRows(operator, entryOf(k, a.oauth), [
+      ['add', 'gnapInstanceId', [clash, a.instance]]]);
+    t.check(clashed.code === LDAP_CONSTRAINT && asked.length === 1 &&
+      asked[0].indexOf(clash) >= 0 && await free(clash) &&
+      await free(a.instance),
+    '18. one naming another\'s name is refused inside its claim, which is ' +
+      'given back', JSON.stringify([clashed, asked]));
+    asked.length = 0;
+    const addClash = 'aan-back-' + hex();
+    const clashedAdd = await s.addRows(operator, 'cn=' + addClash + ',' +
+      container, entry(addClash, [['gnapInstanceId', [a.instance]]]));
+    t.check(clashedAdd.code === LDAP_CONSTRAINT && asked.length === 1 &&
+      await free(addClash) && await free(a.instance),
+    '18. and an add of one the same',
+    JSON.stringify([clashedAdd, asked]));
+    const twice = 'aan-back-' + hex();
+    const first = 'aan-back-' + hex();
+    asked.length = 0;
+    const both = await s.addRows(operator, 'cn=' + twice + ',' + container,
+      entry(twice, [['gnapInstanceId', [first]], ['gnapinstanceid', []]]));
+    t.check(both.code === LDAP_SUCCESS && asked.length === 1 &&
+      asked[0].indexOf(first) >= 0 && asked[0].indexOf(twice) >= 0,
+    '18. an add naming a type twice, once with nothing, claims the value ' +
+      'it stores',
+    JSON.stringify([both, asked]));
+  } finally {
+    claims.claim = taking;
+    restore();
+    log.debug('Leaving givenBack().');
   }
 }
 
@@ -1222,6 +1352,9 @@ async function inside(t) {
       function race() {
         return raced(t, k, s, operator.dn);
       },
+      function back() {
+        return givenBack(t, k, s, operator.dn);
+      },
       function trim() {
         return trimmed(t, k, s, operator.dn);
       },
@@ -1268,7 +1401,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 78);
+  ownProcess(t, __filename, 88);
   log.debug('Leaving run().');
 }
 

@@ -380,13 +380,19 @@ struct ProxyCounters {
 /// The endpoint names a pulled caller may be admitted to.
 pub const CALLER_ENDPOINTS: [&str; 2] = ["evaluation", "evaluations"];
 
-/// Whether an id has a form that a person's plain name never has: a uuid's
-/// or a client's urn, a SPIFFE ID, a distinguished name.
+/// Whether an id has a form that a person's plain name never has: a uuid's,
+/// a client's or an application's urn, a SPIFFE ID, a distinguished name.
 pub fn names_no_person(id: &str) -> bool {
     let id = id.to_lowercase();
-    ["urn:uuid:", "urn:sts:client:", "spiffe://", "="]
-        .iter()
-        .any(|form| id.contains(form))
+    [
+        "urn:uuid:",
+        "urn:sts:client:",
+        "urn:sts:application:",
+        "spiffe://",
+        "=",
+    ]
+    .iter()
+    .any(|form| id.contains(form))
 }
 
 /// Which subjects the service says may be an AI agent (#3028).
@@ -2929,6 +2935,8 @@ mod tests {
             ("user", " URN:UUID:7C0F2D3E-1111-4222-8333-444455556666"),
             ("user", dn.as_str()),
             ("person", "CN=x, OU=Agents, DC=example"),
+            ("user", "urn:sts:application:payroll-gateway"),
+            ("identity", "URN:STS:APPLICATION:payroll-gateway"),
             ("client", "payroll-bot"),
             ("service", "payroll-bot"),
             ("", "payroll-bot"),

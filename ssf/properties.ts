@@ -51,6 +51,8 @@ class SsfProperties {
   static readonly REMOVED_SUBJECT_KEEP_MS = 3600 * 1000;
   // ssf/ssf_stream_rows.ts
   static readonly REMOVED_SUBJECTS_KEPT = 1000;
+  // ssf/ssf.ts: the streams and values one process records a withheld event of
+  static readonly MAX_UNTYPED_NOTED = 1000;
   // ssf/ssf_streams.ts
   static readonly QUEUED_KEEP_MS = 7 * 24 * 3600 * 1000;
   // ssf/ssf_streams.ts

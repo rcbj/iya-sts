@@ -64,11 +64,12 @@ async function bind(agent, id) {
   })[0].id;
 }
 
+// A refused actor_token is `invalid_request` (RFC 8693 section 2.2.2, #3682).
 function denied(r) {
   log.debug('Entering denied().');
   log.debug('Leaving denied().');
   return r.status === HttpStatus.BAD_REQUEST &&
-    r.json.error === 'invalid_grant' && !r.json.access_token;
+    r.json.error === 'invalid_request' && !r.json.access_token;
 }
 
 async function audited(action, target) {

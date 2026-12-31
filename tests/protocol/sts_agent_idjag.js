@@ -157,10 +157,10 @@ async function refusals() {
     function () {
       return redeem({}, { client_secret: '' });
     }, function (r) {
-      return !r.json.access_token && (product
-        ? r.status === HttpStatus.UNAUTHORIZED &&
-          r.json.error === 'invalid_client'
-        : refused('invalid_grant')(r));
+      // Either way invalid_client (ID-JAG section 4.4, #3682).
+      return !r.json.access_token &&
+        r.status === HttpStatus.UNAUTHORIZED &&
+        r.json.error === 'invalid_client';
     });
   job.check('2. a grant whose client did not authenticate is refused',
     function () {});
@@ -394,10 +394,12 @@ async function fromHere() {
   }, refused('invalid_target'));
   job.check('8. an authorization server the client\'s application does ' +
     'not list is not issued an identity assertion', function () {});
+  // A list is more than one audience value: invalid_request (ID-JAG
+  // section 4.3.3, #3682).
   await kit.refusedAs(BASE, 'STS-AGENT-0906', function () {
     return ask(signed.refresh_token, 'refresh_token',
       audience + ',https://other-' + STAMP + '.example.com');
-  }, refused('invalid_target'));
+  }, refused('invalid_request'));
   job.check('8. nor is a list in one audience value', function () {});
   const fromRefresh = await ask(signed.refresh_token, 'refresh_token');
   job.check('8. a refresh token is issued an identity assertion',

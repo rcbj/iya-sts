@@ -1857,6 +1857,34 @@ A register that cannot be read refuses, and never makes an agent a person.
 **Introspection returns the rights the delegation still passes on**,
 and `active: false` when there are none; the stored token is unchanged.
 
+## A client whose stored subject type is not known
+
+It is issued nothing about a person until an administrator corrects it
+(`pairwise_subjects.issuanceRefusal()`, STS-OAUTH-1133; `oauth-oidc/CLAUDE.md`),
+and what it holds is kept for that day. `untypedRefusal()` is the question.
+
+* **A grant about the client itself goes on** (`aboutItself()`): approved with
+  nobody asked (`skipVerdict()`), no resource owner, no subject information,
+  and not an agent's client. It is made, continued, narrowed and rotated. A
+  request with a `user`, a `subject`, an `existing_access_token` or a
+  `transaction` is not one, nor is a modification that would ask a person.
+* **`continueAccepted()` asks it before anything else about the grant**, after
+  the DELETE, which is never refused. `untypedHold()` answers `request_denied`
+  with a new continuation and changes nothing else: not the state, the
+  decision, the tokens, the polls or the interaction reference. An approval
+  waiting to be collected is collected after the correction.
+* **`modifyGrant()` asks it for the last time immediately before it revokes the
+  tokens held**, with nothing awaited between: it asks the home cells itself,
+  before that, and `release(…, true)` neither asks them nor the type again. A
+  value that changes later is the next request's. A new `await` between the
+  question and `revokeTokens()` breaks this.
+* **`refuseAgent()` keeps the grant** where the value changed after
+  `continueAccepted()` asked: a grant being collected keeps its decision and
+  stays pending, so the next continuation releases it.
+* A create and a rotation ask it through `agentRefusal()`, before the management
+  token is spent. Revoking a token or a grant does not ask it.
+* `tests/application_subject_type_doors.js`.
+
 ## What a proof, a location and a token are matched by
 
 * **A JWS key proof is remembered by its signature, not by its text**

@@ -444,15 +444,19 @@ to one, and is refused once the sign-on session it names has ended. A
 refresh token is held to what the refresh grant would check: its client,
 revocation, its DPoP key, its sign-on session, Grant Management, a
 withdrawn consent, and an attested-instance or client certificate
-binding. Each of those refusals is the one the refresh grant gives. A
+binding. Each of those refusals keeps the refresh grant's code, and is
+answered `invalid_request`, not the refresh grant's `invalid_grant`: here the
+refresh token is a `subject_token`, and RFC 8693 section 2.2.2 and the
+draft's section 4.3.4.3 make every refusal of one `invalid_request`. A
 person homed in another cell is confirmed there first, as the refresh
 grant confirms them. The request is a token exchange with
 `requested_token_type=urn:ietf:params:oauth:token-type:id-jag`, the
 subject token, and one `audience`: the Resource Authorization Server's
 issuer. A client that does not authenticate is refused with
-`invalid_client` (`STS-AGENT-0900`). An `audience` that is not exactly one
-server is `invalid_target` (`STS-AGENT-0901`), and a subject token that is
-not an ID Token or refresh token this server issued to that client is
+`invalid_client` (`STS-AGENT-0900`). No `audience`, or more than one value,
+is `invalid_request` (`STS-AGENT-0901`, section 4.3.3). The same value sent
+twice counts as two, because the draft counts the values sent. A subject token
+that is not an ID Token or refresh token this server issued to that client is
 `invalid_request` (`STS-AGENT-0902`). A named Resource Authorization
 Server does not issue one (`STS-AGENT-0603`). That issuance is not the
 decision to allow the API. The assertion is redeemed at a **Resource
@@ -470,9 +474,18 @@ the member `resource_authorization`: the identity-provider issuers it
 trusts, the federation relationship that resolves each issuer's subject,
 and the policy that narrows scopes or resources or refuses with
 `access_denied` (`STS-AGENT-0904`). An assertion from an issuer the server
-does not trust is `invalid_grant` (`STS-AGENT-0903`), and one whose
-resources map to another authorization server is `invalid_target`
-(`STS-AGENT-0905`) and is not spent; see
+does not trust is `invalid_grant` (`STS-AGENT-0903`). An assertion whose
+`resource` claim names a resource another authorization server governs is
+`invalid_grant` (`STS-AGENT-0905`), and so is one whose claim names a resource
+no registered application maps (`STS-AGENT-1053`). Section 4.4.1 requires
+each one to be a resource this server governs. Neither is spent. A `resource`
+the redemption request itself sends that maps elsewhere is still
+`invalid_target` (`STS-AGENT-0905`). A client that does not authenticate is
+refused with `invalid_client` (401, `STS-AGENT-0621`): section 4.4 says a
+request with neither client authentication nor a sender-constrained ID-JAG
+MUST be refused that way, and this server requires authentication either
+way. An authenticated client the assertion was not issued to is
+`invalid_grant`. See
 [Resource Authorization Server](applications.md#resource-authorization-server).
 That configuration is not published in the discovery
 document. The Resource Authorization Server advertises the ID-JAG grant
@@ -509,14 +522,20 @@ service's only at an origin it is known by: the request's own,
 `oauth2.issuer`, which is that realm's whatever its path. There, the path
 says which realm a server is of. Set `global.publicBaseUrl` so that the
 host name a request arrives by changes none of this. An outside server is
-declared by being listed. Any other audience is refused
-with `invalid_target`, and nothing is signed:
+declared by being listed. Any other audience is refused, and nothing is
+signed:
 
-| Audience | Code |
-|---|---|
-| A value holding a comma or white space (a list, not one issuer) | `STS-AGENT-0906` |
-| A server of this service that does not trust this issuer | `STS-AGENT-0907` |
-| Anything the client's application does not list, a client id or this realm's own issuer included | `STS-AGENT-0908` |
+| Audience | Error | Code |
+|---|---|---|
+| A value holding a comma or white space (a list, so more than one value) | `invalid_request` | `STS-AGENT-0906` |
+| A server of this service that does not trust this issuer | `invalid_target` | `STS-AGENT-0907` |
+| Anything the client's application does not list, a client id or this realm's own issuer included | `invalid_target` | `STS-AGENT-0908` |
+
+**A server this client may not use is `invalid_target`, not the draft's
+`access_denied`.** Section 4.3.4.3 suggests `access_denied` for a known target
+the client is not allowed, and says any OAuth error MAY be returned. Iya-STS
+does not say whether a server it refuses is one it knows, so a client cannot
+use the answer to find out which servers are configured.
 
 A client with nothing listed is issued no identity assertion. A value is
 listed in its one canonical spelling: an http(s) URL with no query, no
@@ -529,6 +548,34 @@ The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
 valid assertion with no delegation behind it, or with one that lists no
 operations, is refused with `access_denied`. Identity is not authority.
+
+**Other choices this profile makes, each with its reason:**
+
+* **One resource per redeemed token.** An assertion that names several
+  resources is refused with `invalid_target` (`STS-AGENT-0624`), not narrowed
+  to some of them as section 4.4.1 allows. Each access token is addressed to
+  one resource (RFC 8707), so the client asks once for each.
+* **An identity assertion redeemed in its own realm is explicitly
+  configured.** Section 9.4 forbids an identity provider to issue access
+  tokens for an assertion it issued itself "unless explicitly configured to do
+  so". The configuration is the Resource Authorization Server's trust row
+  naming the realm's issuer. Without it the assertion is refused
+  (`STS-AGENT-0907`), and with it the delegation decides what is issued, as it
+  would for the same person and resource directly.
+* **`authorization_details` on a redemption request is `invalid_request`
+  (`STS-AGENT-0631`), not RFC 9396's `invalid_authorization_details`.** The
+  draft's redemption request has no such parameter, so it is an unsupported
+  parameter (RFC 6749 section 5.2), and what a person approves is only what
+  the assertion carries.
+* **A DPoP-bound access token is accepted as a `subject_token` without a DPoP
+  proof of its key.** RFC 9449 binds a token at a resource and at the request
+  that binds it, and says nothing of a token exchange's `subject_token`. That
+  token is still addressed to the exchanging client, so only that client,
+  authenticated, can exchange it. This is not a DPoP bypass.
+* **An ID-JAG names neither `email` nor `aud_sub` unless the target's record
+  asks for them.** Section 3.1 RECOMMENDS one of them. They are left out for
+  privacy (section 9.9, and [below](#privacy-of-an-identity-assertion)), and
+  the Resource Authorization Server finds the person by `iss` and `sub`.
 
 ### Claims in an issued identity assertion
 
