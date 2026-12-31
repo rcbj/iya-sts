@@ -3047,6 +3047,30 @@ class VcIssuer {
   }
 
   // ---------------------------------------------------------------------------
+  // A CREDENTIAL IS ISSUED TO THE CLIENT THE TOKEN IS OF, and tells it who the
+  // person is, so a client whose stored subject type is not known is refused
+  // here as it is everywhere else (`pairwise_subjects.issuanceRefusal()`,
+  // STS-OAUTH-1133). Asked as soon as the token is read: no c_nonce is spent
+  // and no deferred transaction claimed, so both are good once the client is
+  // corrected. True having answered the request.
+  // ---------------------------------------------------------------------------
+  private refusesUntyped(res, presented): boolean {
+    const { errorCodes, vciError, log } = this.deps;
+    log.debug("Entering VcIssuer.refusesUntyped().");
+    const claims = (presented && presented.claims) || {};
+    const untyped = require('../oauth-oidc/pairwise_subjects')
+      .issuanceRefusal(claims.client_id || claims.azp);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      // error-code: none — marked on the line above, STS-OAUTH-1133.
+      vciError(res, untyped.status, 'credential_request_denied',
+               untyped.description);
+    }
+    log.debug("Leaving VcIssuer.refusesUntyped(). " + !!untyped);
+    return !!untyped;
+  }
+
+  // ---------------------------------------------------------------------------
   // WHETHER THE ACCESS TOKEN AUTHORIZES THE CONFIGURATION IT IS SPENT ON
   // (#2583, ASVS 5.0.0 10.3.2). OpenID4VCI 1.0 section 8.2: a
   // `credential_configuration_id` names a configuration whose `scope` the
@@ -4106,7 +4130,8 @@ class VcIssuer {
       }
       const presented = this.presentedIssuerToken(req, res,
                                                   'the credential endpoint');
-      if (!presented) {
+      if (!presented || this.refusesUntyped(res, presented)) {
+        log.debug("Leaving the OID4VCI credential endpoint. Refused.");
         return;
       }
       const accessToken = presented.accessToken;
@@ -4530,7 +4555,9 @@ class VcIssuer {
       }
       const presented = this.presentedIssuerToken(req, res,
         'the deferred credential endpoint');
-      if (!presented) {
+      if (!presented || this.refusesUntyped(res, presented)) {
+        log.debug("Leaving the OID4VCI deferred credential endpoint. " +
+                  "Refused.");
         return;
       }
 

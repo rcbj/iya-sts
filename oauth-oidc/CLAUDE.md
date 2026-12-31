@@ -6442,6 +6442,65 @@ the decisions rcbj made on #118:
   * The ID Token, UserInfo and the Logout Tokens (`noteClient()`) all name the
     pairwise `sub`. The access token keeps the public one, because UserInfo
     looks the person up by it.
+* **A stored `oauthSubjectType` has ONE reading**, `subjectTypeReading()` in
+  `common/applications.js`, which `clientConfigOf()` answers as `subject_type`
+  and `subject_type_known`. No reader looks at the attribute itself.
+  * Nothing or white space is `public`; `public` is taken in any case, since a
+    client that spells it so is served correctly; `pairwise` and `ephemeral` are
+    taken as they are spelt. Anything else is NOT KNOWN, and `subject_type` is
+    then the value held, so nothing takes it for `pairwise`: that would change
+    the `sub` its people are known by.
+  * **Several values are judged by what they MEAN** (`meantTypes()`): `public`
+    beside `Public` or an empty one is `public`, known and not warned of.
+    Values that mean different types are NOT KNOWN: `recordFromAttributes()`
+    keeps them all on the record, `subject_type` is what the FIRST says (what
+    the client was told, for `toldSubject()`), and a write of another attribute
+    writes them back.
+  * **A value under an attribute option (`oauthSubjectType;binary`) counts as
+    one**, after the attribute's own (`optionedSubjectTypes()`), so
+    `pairwise` there beside nothing is not known: the client was told public.
+    No write stores one, and the registry's next write of the entry drops it.
+  * `STS-REG-0396` names the application once per value, realm and process, and
+    again if the value comes back after the client was read as known
+    (`common/said_once.ts`). It is bounded (`MAX_SUBJECT_TYPE_WARNINGS`) and has
+    no timer.
+  * **A client whose type is not known is issued nothing about a person**
+    (`pairwise_subjects.issuanceRefusal()`, `STS-OAUTH-1133`), as a pairwise
+    client with no sector is not. The authorization endpoint and PAR ask it once
+    the redirect URI is validated; the token endpoint before a grant spends
+    anything; the device and CIBA requests, a CIBA push, UserInfo and the groups
+    endpoint ask it too, and so do GNAP (`gnap/CLAUDE.md`) and the two
+    OpenID4VCI credential endpoints (`vc_issuer.ts`'s `refusesUntyped()`,
+    before a `c_nonce` or a deferred transaction is spent);
+    `accessTokenAsync()` and `subjectFor()` hold it behind them.
+  * **A `client_credentials` token about the client itself is issued**
+    (`untypedRefusal()`), because it tells no `sub` of anybody. It is minted
+    from the `client_id`: no lookup by that name, which a person may have too,
+    no device, no ID Token whatever the scope. It carries what an administrator
+    selected for access tokens like any other token, and in development mode a
+    selected directory attribute has an invented value, which is nobody's. One
+    that carries anything of
+    `NAMES_A_PERSON` is refused, and so is an agent's client, whose token may
+    stand on a person's delegation. Every endpoint above still refuses the
+    client, so this token opens none of them. No assertion grant is about a
+    client: each needs a person or is an agent's.
+  * **The authorization code and refresh grants ask it after their replay and
+    end-of-grant checks**, which revoke. A code is spent at its presentation
+    whatever the outcome (#424), except where `oauth2.codeReplayIdempotent` is
+    in force: a first redemption refused there does not spend it. A refresh
+    token is not spent, and is good again once the client is corrected. **A
+    repeated redemption** (`oauth2.codeReplayIdempotent`) asks it before the
+    stored answer is given again, and after every check there that revokes.
+  * **What ends access does not ask it**: revocation, sign-out (a Logout Token
+    names the `sub` recorded at the sign-in), Shared Signals events (all but
+    the three that only announce access, `ssf/CLAUDE.md`), and the
+    Provider Commands `suspend`, `archive`, `delete` and `invalidate`, which use
+    `toldSubject()`: `subjectFor()` without the question. The other commands are
+    not sent.
+  * **Introspection answers as before**: its caller is a resource server, the
+    token already says what is answered, and `active: false` would be a
+    revocation. UserInfo does not: it tells the client a `sub` and claims now.
+  * `tests/application_subject_type_read.js`.
 * **UserInfo takes the token in a form body** (RFC 6750 section 2.2,
   `presentedAccessToken(…, { formBody: true })`). Both places at once is refused.
 

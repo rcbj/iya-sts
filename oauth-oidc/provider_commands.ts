@@ -119,6 +119,10 @@ const ACCOUNT_COMMANDS = Object.freeze(['activate', 'maintain', 'suspend',
   'reactivate', 'archive', 'restore', 'delete', 'audit', 'invalidate',
   'migrate']);
 // Section 7: `metadata` answers JSON, the rest a stream.
+// The account commands that END something at the relying party. They reach a
+// client that is issued nothing until its registration is corrected.
+const ENDING_COMMANDS = Object.freeze(['suspend', 'archive', 'delete',
+  'invalidate']);
 /**
  * The tenant commands whose answer is a Server-Sent Events stream.
  */
@@ -552,10 +556,12 @@ class ProviderCommands {
    *
    * @param clientId - the relying party
    * @param username - the person
-   * @returns the `sub`, or '' for an ephemeral-subject client or a person with
-   *   no entry
+   * @param command - the command it is for: one that ends something is
+   *   answered for a client whose stored subject type is not known as well
+   * @returns the `sub`, or '' for an ephemeral-subject client, a person with
+   *   no entry, or a client nothing is issued to until it is corrected
    */
-  subjectFor(clientId: string, username: string): string {
+  subjectFor(clientId: string, username: string, command?: string): string {
     const { log, applications } = this.deps;
     log.debug("Entering ProviderCommands.subjectFor(). " + clientId);
     const local = helpers.subjectForName(String(username || ''));
@@ -566,8 +572,11 @@ class ProviderCommands {
     }
     let sub = '';
     try {
-      sub = String(this.deps.pairwise().subjectFor(String(clientId), local) ||
-                   '');
+      const ends = ENDING_COMMANDS.indexOf(
+        String(command || '').replace(/_async$/, '')) >= 0;
+      const pairwise = this.deps.pairwise();
+      sub = String((ends ? pairwise.toldSubject(String(clientId), local)
+                         : pairwise.subjectFor(String(clientId), local)) || '');
     } catch (e) {
       log.debug("Caught in ProviderCommands.subjectFor(): " +
                 ((e && e.message) || e));
@@ -1037,13 +1046,14 @@ class ProviderCommands {
       jti: '', token: '', tokenExp: 0
     };
     if (isAccount) {
-      const sub = this.subjectFor(clientId, username);
+      const sub = this.subjectFor(clientId, username, cmd);
       if (!sub) {
         log.debug("Leaving ProviderCommands.send(). No subject.");
         return refuse('STS-OAUTH-0776', 'There is no subject for "' +
           String(username || '') + '" at ' + clientId + ': the person has ' +
-          'no entry here, or the client registered ephemeral subjects, ' +
-          'which name an authentication rather than an account.');
+          'no entry here, the client registered ephemeral subjects, ' +
+          'which name an authentication rather than an account, or its ' +
+          'oauthSubjectType is not a subject type and has to be corrected.');
       }
       fields.username = String(username);
       fields.sub = sub;
@@ -1495,7 +1505,7 @@ class ProviderCommands {
         if (!known || known.commandsSupported.indexOf(command) < 0) {
           return;
         }
-        const sub = self.subjectFor(client.clientId, username);
+        const sub = self.subjectFor(client.clientId, username, command);
         if (!sub) {
           return;
         }
