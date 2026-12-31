@@ -25814,7 +25814,7 @@ function ldapModifyNow(req, res, next) {
     const accountRefusal = serviceAccountWriteRefusal(working,
       req.changes.map(function (change) {
         return String(change.modification.type || '').toLowerCase();
-      }), stored.attributes, shownBoundDn(req));
+      }), stored.attributes, boundDnOf(req));
     if (accountRefusal) {
       log.debug('Leaving the LDAP modify handler. The service account was ' +
                 'refused.');
@@ -26095,7 +26095,7 @@ function newValuesRefusal(req, dn, target, types, after, stored) {
   log.debug('Entering newValuesRefusal().');
   const account = isPersonEntry({ dn: target })
     ? serviceAccountWriteRefusal(after, types, stored.attributes,
-                                 shownBoundDn(req)) : null;
+                                 boundDnOf(req)) : null;
   if (account) {
     log.debug('Leaving newValuesRefusal(). A service account.');
     return ldapRefusal(req, '', 'a rename of ' + dn + ' was refused by the ' +
