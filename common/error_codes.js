@@ -17280,6 +17280,13 @@ const CODES = [
       'and the group; add the person to the group where the membership ' +
       'was real.',
     spec: 'none — a logged warning' },
+  { code: 'STS-LDAP-0313',
+    summary: 'An LDAP add, modify or rename was refused because it gives an ' +
+      'attribute a name this directory does not take: "constructor" or ' +
+      '"__proto__", in any case and with or without an option, which name a ' +
+      'member of every object. Nothing was stored. Use another name; one an ' +
+      'entry already holds can be deleted.',
+    spec: 'RFC 4511 resultCode undefinedAttributeType (17)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -30548,6 +30555,23 @@ const CODES = [
       'which bounds only the writes a remote party drives. Raise the ' +
       'setting if this recurs.',
     spec: 'none — audited; the write is taken' },
+  { code: 'STS-REG-0395',
+    summary: 'An LDAP add or modify of an application\'s oauthSubjectType, ' +
+      'oauthStepUpAcrValues or oauthStepUpMaxAge was refused: the value is ' +
+      'not one the console takes, or it would have been a second one. The ' +
+      'refusal says what the attribute takes. Replace the value held, or ' +
+      'clear the attribute.',
+    spec: 'LDAP constraintViolation (19)' },
+  { code: 'STS-REG-0396',
+    summary: 'An application holds an oauthSubjectType that is not public, ' +
+      'pairwise or ephemeral, or several that mean different types; the line ' +
+      'names them. The client is served as public, or as the first of ' +
+      'several. Said once per application and value in each process, and ' +
+      'again where a corrected value comes back. ' +
+      'Correct it before moving to 1.3, which issues nothing about a ' +
+      'person to such a client. Correcting the value to ' +
+      'pairwise or ephemeral changes the sub the client is told.',
+    spec: 'none — a log line' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
