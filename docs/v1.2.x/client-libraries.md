@@ -256,7 +256,7 @@ With Swift Package Manager, in `Package.swift`:
 ```swift
 dependencies: [
     .package(url: "https://github.com/rcbj/swift-oidc-caep-native-app.git",
-             from: "0.1.0"),
+             from: "0.2.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
