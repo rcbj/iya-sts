@@ -3471,6 +3471,12 @@ function wholeIdentityOf(value, principal) {
     rest = rest.slice(SUBJECT_PREFIX.length);
   }
   if (/^urn:uuid:/i.test(rest)) {
+    // A sign-out that could not read this holder keeps the subject. Its
+    // filing name is not asked for here.
+    const inHand = holdersNow && holdersNow.byKey.get(rest);
+    if (inHand && inHand.unread) {
+      return { key: rest, name: rest, realm: '', form: text };
+    }
     const named = (holdersNow && holdersNow.subjects.get(rest.toLowerCase())) ||
       subjectNameOf(rest);
     if (!named) {
@@ -6085,7 +6091,9 @@ function tokenStateOf(record, nowMs) {
 function recordsHeldBy(name) {
   log.debug("Entering recordsHeldBy().");
   const wanted = String(name || '');
-  const key = wholeIdentityOf(wanted).key;
+  const given = holderInHand(wanted);
+  const key = given && given.unread ? wanted
+    : wholeIdentityOf(wanted).key;
   // READ ALREADY, ASYNCHRONOUSLY (#820): `userRowsOfAsync()` hands in the
   // records its index questions answered, and only the filter is left.
   if (preloadedHeld && preloadedHeld.has(wanted)) {
