@@ -17,7 +17,10 @@
 # its own key is in `x-litellm-api-key`). The token is VERIFIED here first:
 # the realm's signature, its issuer, its expiry, and the gateway's audience
 # alone. Only then are the ids AuthZEN looks up read from it: the agent
-# (the first `act`), the delegation (`relationshipId`), the session
+# (`subject()`, the rule of `ExtAuthzToken.decisionSubject()`, #3683: the
+# top-level `actor` claim where it names one and the current actor is the
+# token's own client, else the current actor, the outermost `act.sub`; a
+# nested `act` is never read), the delegation (`relationshipId`), the session
 # (`sessionId`) and, where the token carries exactly one, the transaction a
 # person approved (`authorization_details`). AuthZEN reads no fact about the
 # agent from the request, only these ids, and looks each one up.
@@ -98,16 +101,31 @@ class IyaAuthzen(CustomGuardrail):
             raise HTTPException(status_code=401,
                                 detail="litellm_authzen: token refused")
 
+    @staticmethod
+    def subject(claims):
+        """The agent a decision is about (#3683), as the realm's own
+        `ExtAuthzToken.decisionSubject()` reads it: the top-level `actor`
+        where it names one, else the current actor, the outermost `act.sub`.
+        Where the two differ, the current actor has to be the token's own
+        client. Only the outermost `act` is read (RFC 8693 section 4.1).
+        None where the current actor is another party."""
+        act = claims.get("act")
+        current = str(act.get("sub") or "") if isinstance(act, dict) else ""
+        actor = claims.get("actor")
+        actor = actor.strip() if isinstance(actor, str) else ""
+        if not actor or actor == current:
+            return current
+        client = str(claims.get("client_id") or "")
+        presents = bool(client) and current in (client,
+                                                "urn:sts:client:" + client)
+        return actor if presents else None
+
     def question(self, claims, tool):
         """The AuthZEN evaluation request for this agent and tool."""
-        chain = []
-        act = claims.get("act")
-        while isinstance(act, dict) and act.get("sub"):
-            chain.append(str(act["sub"]))
-            act = act.get("act")
-        if not chain and claims.get("situation") == FOR_SPONSOR:
-            chain.append(str(claims.get("sub")))
-        if not chain or not claims.get("relationshipId") or \
+        agent_id = self.subject(claims)
+        if agent_id == "" and claims.get("situation") == FOR_SPONSOR:
+            agent_id = str(claims.get("sub") or "")
+        if not agent_id or not claims.get("relationshipId") or \
                 not claims.get("sessionId"):
             raise HTTPException(status_code=403,
                                 detail="litellm_authzen: not an agent")
@@ -120,7 +138,7 @@ class IyaAuthzen(CustomGuardrail):
                           "scopes": str(claims.get("scope", "")).split(),
                           "audiences": aud if isinstance(aud, list)
                           else [aud]})
-        return {"subject": {"type": "agent", "id": chain[0]},
+        return {"subject": {"type": "agent", "id": agent_id},
                 "action": {"name": tool["action"]},
                 "resource": {"type": "tool", "id": tool["resource"]},
                 "context": {"application": self.application,
@@ -159,7 +177,7 @@ class IyaAuthzen(CustomGuardrail):
             log.warning("litellm_authzen: AuthZEN did not answer: %s", e)
         log.info("litellm_authzen: %s %s for %s: %s (request %s)",
                  tool["action"], tool["resource"],
-                 claims.get("act", {}).get("sub"),
+                 self.subject(claims),
                  "permit" if decision else "deny", request_id)
         if not decision:
             raise HTTPException(status_code=403,

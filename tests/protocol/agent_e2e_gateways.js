@@ -973,7 +973,9 @@ const contextforge = {
 // ---------------------------------------------------------------------------
 const LL = 'litellm';
 // The open-source image. Nothing here needs its enterprise licence.
-const LL_VERSION = 'v1.116.0';
+// The 1.108.x LTS line (rcbj, 2026-12-30), pinned by digest where it is run:
+// ghcr.io/berriai/litellm:v1.108.36@sha256:d99a87ebbfc0499cd8b19dadb06a2d98b3489eb107953a953e71035f7a14fc73
+const LL_VERSION = 'v1.108.36';
 // Its own server name for the one MCP server of a service, and the name of
 // the guardrail that asks the realm (tests/agent-gateways/litellm_authzen.py).
 const LL_GUARDRAIL = 'iya-authzen';
