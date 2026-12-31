@@ -17392,6 +17392,7 @@ class OAuth2Server {
         res.locals.stsRedirectTrust.answered = true;
       }
       log.debug("Leaving OAuth2Server.authorizeEndpoint().");
+      // error-code: none — STS-OAUTH-0167, marked above
       return fail(String(q.consent_error),
                   String(q.consent_error_description ||
                          'Consent was not given.'));
