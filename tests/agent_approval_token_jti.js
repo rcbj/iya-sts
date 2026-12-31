@@ -8,13 +8,13 @@
 // ===========================================================================
 // AN APPROVAL ANSWERED BY THE TOKEN IT WAS SPENT ON (#3730).
 //
-// A gateway that asks before every call names the `jti` of the token it was
-// shown (`context.sts_agent.jti`). Where that token is the one a person's
-// approval was spent on, the approved operation is decided on the approval
-// as often as it is asked while the token lives, and nothing is spent. The
-// approval engine, the token endpoint's projection, the registers, the
-// policies and the decision are the real ones; the claim store is this
-// process's memory, as it is with no database.
+// A downstream delegation actor that asks before every call names the `jti`
+// of the token it was shown (`context.sts_agent.jti`). Where that token is
+// the one a person's approval was spent on, the approved operation is decided
+// on the approval as often as it is asked while the token lives, and nothing
+// is spent. The approval engine, the token endpoint's projection, the
+// registers, the policies and the decision are the real ones; the claim
+// store is this process's memory, as it is with no database.
 //
 //   A  one approval, one token: the spend names the approval, the note is
 //      written once, and a second token is refused
@@ -90,7 +90,7 @@ async function spent(t, w, id) {
   return got;
 }
 
-// The gateway's question, as the door asks it once it has read the spends.
+// The actor's question, as the door asks it once it has read the spends.
 async function asked(k, w, named, asker, options) {
   log.debug('Entering asked().');
   const o = options || {};
@@ -129,14 +129,14 @@ async function cases(t, k) {
   const scope = require('../persistence/write_scope');
   const { AgentDecision } = require('../authzen/agent_decision');
   const applications = require('../common/applications');
-  let gateway = AgentDecision.applicationAt([PAY]);
-  if (!gateway) {
-    gateway = 'gw-' + Date.now().toString(36);
-    world.must(applications.createApplication({ identifier: gateway,
-      protocols: ['oauth2'], fields: { oauthClientId: [gateway],
-        oauthAudience: [PAY] } }), 'gateway');
+  let actor = AgentDecision.applicationAt([PAY]);
+  if (!actor) {
+    actor = 'actor-' + Date.now().toString(36);
+    world.must(applications.createApplication({ identifier: actor,
+      protocols: ['oauth2'], fields: { oauthClientId: [actor],
+        oauthAudience: [PAY] } }), 'actor');
   }
-  const asker = { application: gateway, own: [gateway] };
+  const asker = { application: actor, own: [actor] };
 
   // ---- A ------------------------------------------------------------------
   const w = made(k);

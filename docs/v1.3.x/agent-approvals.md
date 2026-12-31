@@ -194,12 +194,13 @@ a tool. The approved call is made once.
 
 ### Asked before every call
 
-A gateway that asks Iya-STS by [AuthZEN](authzen.md) before every call can
-name the token it was shown, by its `jti`, in `context.sts_agent.jti`. Where a
+A downstream delegation actor that asks Iya-STS by [AuthZEN](authzen.md)
+before every call, such as an AI gateway or another AI agent, can name the
+token it was shown, by its `jti`, in `context.sts_agent.jti`. Where a
 person's approval was spent on that very token, the approved operation is
-decided on that approval. The answer is yes as often as the gateway asks,
+decided on that approval. The answer is yes as often as the actor asks,
 until the token expires (`agents.approvedTokenLifetimeS`), and nothing more is
-spent. A retry is answered the same way, and the service behind the gateway
+spent. A retry is answered the same way, and the service the actor calls
 does not have to ask too.
 
 What makes it sound:
@@ -214,7 +215,7 @@ What makes it sound:
   that the caller may ask about the application the token was issued to. A
   node that has not yet heard of the approval answers no.
 * **Doing the work once is the service's part.** The same token may reach the
-  service more than once, for example when a gateway retries. Its token
+  service more than once, for example when the actor retries. Its token
   exchange is answered with the same token, with the same `jti`, so a service
   that refuses a `jti` it has already acted on does the approved work once.
   RFC 7523 and the ID-JAG draft leave this check to the receiver in the same
