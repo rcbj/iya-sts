@@ -61,6 +61,7 @@ import cells = require('./cells');
 import errorCodes = require('./error_codes');
 import DomainMap = require('./domain_map');
 import HttpStatus = require('./http_status');
+import DirectorySecrets = require('../ldap/directory_secrets');
 
 const log = bunyan.createLogger({ name: 'sts-cell-sessions' });
 
@@ -173,7 +174,7 @@ class CellSessions {
     log.debug("Entering CellSessions.credentialFree().");
     const out: Record<string, any> = {};
     Object.keys(attrs || {}).forEach(function (name) {
-      const lower = name.toLowerCase();
+      const lower = DirectorySecrets.typeOf(name);
       if (CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
           CREDENTIAL_PATTERN.test(lower)) {
         return;
@@ -932,7 +933,7 @@ class CellSessions {
     log.debug("Entering CellSessions.notWritableFromAfar().");
     log.debug("Leaving CellSessions.notWritableFromAfar().");
     return Object.keys(set).filter(function (name) {
-      const lower = name.toLowerCase();
+      const lower = DirectorySecrets.typeOf(name);
       return CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
         CREDENTIAL_PATTERN.test(lower) || lower === 'entryuuid' ||
         lower === 'uid' || lower === 'memberof' ||

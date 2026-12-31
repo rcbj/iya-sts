@@ -235,7 +235,7 @@ class PortalRegistration {
    */
   static secretName(name: string): boolean {
     helpers.log.debug("Entering PortalRegistration.secretName().");
-    const key = String(name || '').toLowerCase();
+    const key = DirectorySecrets.typeOf(name);
     const secret = DirectorySecrets.isSecret(key) || SECRET[key] === true ||
       key.indexOf('password') >= 0 || key.indexOf('secret') >= 0 ||
       key.indexOf('privatekey') >= 0 || key.indexOf('verifytoken') >= 0 ||

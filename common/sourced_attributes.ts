@@ -43,6 +43,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
+import DirectorySecrets = require('../ldap/directory_secrets');
 
 const log = helpers.log;
 
@@ -80,7 +81,7 @@ export = class SourcedAttributes {
    */
   static refusal(name: unknown): string {
     log.debug("Entering SourcedAttributes.refusal().");
-    const key = String(name == null ? '' : name).trim().toLowerCase();
+    const key = DirectorySecrets.typeOf(name);
     if (!key) {
       log.debug("Leaving SourcedAttributes.refusal(). No name.");
       return 'no attribute is named';
@@ -111,7 +112,7 @@ export = class SourcedAttributes {
    */
   static releaseRefusal(name: unknown): string {
     log.debug("Entering SourcedAttributes.releaseRefusal().");
-    const key = String(name == null ? '' : name).trim().toLowerCase();
+    const key = DirectorySecrets.typeOf(name);
     if (!key) {
       log.debug("Leaving SourcedAttributes.releaseRefusal(). No name.");
       return 'no attribute is named';
