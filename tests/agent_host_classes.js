@@ -904,8 +904,18 @@ function classesHeld(t, k) {
   control.decidersOf = () => ['hc-second'];
   // As product asks: development asks no second administrator (#3670).
   const putBack = require('./dual_control_kit').asksAsProduct();
-  const refused = [ask('addApplicationValue', add),
-                   ask('deleteApplication', forget)];
+  let refused;
+  let alone;
+  try {
+    refused = [ask('addApplicationValue', add),
+               ask('deleteApplication', forget)];
+    control.decidersOf = () => [];
+    alone = ask('deleteApplication', forget);
+  } finally {
+    // Put the predicate back even when ask() throws, so the rest of the
+    // in-process run is not left asking as product does.
+    putBack();
+  }
   t.check(refused.every((one) => one.held === false && one.refused === true &&
     one.code === 'STS-AGENT-1047' &&
     /agent-hosts\/update/.test(String((one.errors || [])[0])) &&
@@ -913,9 +923,6 @@ function classesHeld(t, k) {
   '20. under two-person approval, with another administrator who could ' +
     'decide, both are refused (STS-AGENT-1047), naming the host\'s change ' +
     'first', JSON.stringify(refused));
-  control.decidersOf = () => [];
-  const alone = ask('deleteApplication', forget);
-  putBack();
   t.check(alone.held === false && !alone.refused &&
     alone.code === 'STS-ADMIN-0976', '20. with nobody else who could decide ' +
     'it, the delete runs on one administrator\'s word', JSON.stringify(alone));
