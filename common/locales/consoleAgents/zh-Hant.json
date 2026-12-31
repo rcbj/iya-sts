@@ -156,5 +156,7 @@
   "governance.approvers": "誰核准",
   "governance.signed": "已簽署",
   "governance.rowSigned": "與簽署時一致",
-  "governance.rowChanged": "目前內容未經簽署"
+  "governance.rowChanged": "目前內容未經簽署",
+  "hosts": "代理主機",
+  "hostsNote": "請在主機上設定應用程式；除非此代理需要自己的應用程式，否則不要為它設定自己的 OAuth 用戶端。"
 }

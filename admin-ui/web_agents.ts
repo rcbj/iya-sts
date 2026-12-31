@@ -238,6 +238,8 @@ class AgentsPage {
                                   'data-existing': 'agents' } },
           purpose: text('purpose', 1024),
           description: text('description', 1024),
+          host: Object.assign(text('hosts', 128),
+            { placeholder: t.text('consoleAgents.hostsNote') }),
           expiresAt: Object.assign(text('expires', 64),
             { placeholder: '2027-01-31T00:00:00Z' })
         }
@@ -322,6 +324,10 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.unassessedRisk'),
         agent.unassessedRisk ? '<code>' + esc(agent.unassessedRisk) +
           '</code>' : t.html('consoleAgents.unassessedDefault')) +
+      AgentsPage.row(t.html('consoleAgents.hosts'),
+        (Array.isArray(agent.host) && agent.host.length ? agent.host.map(
+          (id: string): string => '<a href="' + AgentHostsPage.href(id) +
+            '"><code>' + esc(id) + '</code></a>').join(', ') : '—')) +
       AgentsPage.row(t.html('consoleAgentHosts.runsOn'),
         AgentHostsPage.placesOf(t, agent, places, c)) +
       AgentsPage.row(t.html('consoleAgents.risk'),
@@ -553,7 +559,14 @@ class AgentsPage {
         t.html('consoleAgents.description'),
         agent.description || '', 1024) +
       AgentsPage.textRow('agents-expires', 'expiresAt',
-        t.html('consoleAgents.expires'), agent.expiresAt || '', 64);
+        t.html('consoleAgents.expires'), agent.expiresAt || '', 64) +
+      // One box a host, and one empty for another (#3695): every box posts
+      // `host`, an empty one is dropped, and emptying them all clears it.
+      (Array.isArray(agent.host) ? agent.host : []).concat(['']).map(
+        (id: string, i: number): string => AgentsPage.textRow(
+          'agents-host-' + i, 'host', t.html('consoleAgents.hosts'),
+          String(id || ''), 128)).join('') +
+      WebKit.note(t.html('consoleAgents.hostsNote'));
     return WebKit.frame(AgentsPage.form(String(agent.id || ''), 'update',
       fields, t.html('consoleAgents.update')));
   }

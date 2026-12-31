@@ -2071,7 +2071,7 @@ class AdminApi {
         return;
       }
       try {
-        run(held);
+        return run(held);
       } catch (e) {
         held.settle(false);
         log.error(errorCodes.tag('STS-API-0113') + 'admin-api: a create that ' +
@@ -8903,11 +8903,15 @@ class AdminApi {
           // directory's `applicationNameClash()`: see `runClaimed()`.
           const named = self.applicationNamesIn(
             String(req.params.action || body.action || ''), body);
+          // And inside the claim on the document of a client_id among them
+          // (#3516), the order every door takes the two in (#3618).
+          const asked = self.withAction(req, body);
+          const acted = adminActions.aloneForClientDocuments(asked,
+            function (alone) {
           return self.runClaimed(res, named.length
             ? { applicationNames: named } : null, function (held) {
-          const result = adminActions.applicationsAction(self.withAction(req,
-              body),
-                                                         protocols, {
+          const result = adminActions.applicationsAction(asked, protocols, {
+            alone: alone,
             authorizationServers: resourceMetadata.authorizationServersOf(req),
             // For `issue-software-statement`: the issuer a statement names is
             // the one published at the address this request arrived on.
@@ -8924,7 +8928,9 @@ class AdminApi {
           // action's comment in admin.js for why one promise is cheaper than
           // forty awaits.
           if (result && typeof result.then === 'function') {
-            result.then(function (answer) {
+            log.debug("Leaving handler().");
+            // Answered to the claims around it, which it is held under.
+            return result.then(function (answer) {
               held.settle(!!answer.ok);
               if (!answer.ok) {
                 errorCodes.mark(res,
@@ -8941,8 +8947,6 @@ class AdminApi {
               self.sendJson(res, 400, { ok: false,
                 errors: ['The action failed: ' + ((e && e.message) || e)] });
             });
-            log.debug("Leaving handler().");
-            return;
           }
           held.settle(!!result.ok);
           if (!result.ok) {
@@ -8951,6 +8955,27 @@ class AdminApi {
           self.sendJson(res, result.ok ? 200 : 400, result);
           log.debug("Leaving the management API applications action endpoint.");
             });
+            });
+          if (!acted || typeof acted.then !== 'function') {
+            return acted;
+          }
+          return acted.then(function (answer) {
+            // The act answers for itself. What comes back here is the
+            // document's claim refused.
+            if (answer && answer.ok === false && !res.headersSent) {
+              errorCodes.mark(res, errorCodes.codeOf(answer) ||
+                                   'STS-API-0050');
+              self.sendJson(res, 400, answer);
+            }
+          }, function (e) {
+            log.debug("Caught in the management API applications action " +
+                      "endpoint: " + ((e && e.message) || e));
+            if (!res.headersSent) {
+              errorCodes.mark(res, 'STS-API-0050');
+              self.sendJson(res, 400, { ok: false,
+                errors: ['The action failed: ' + ((e && e.message) || e)] });
+            }
+          });
         },
         actions: [
           { action: 'create', operationId: 'createApplication' },

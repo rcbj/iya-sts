@@ -43,6 +43,17 @@
 // reason of its own, and undoing the registration with it would take the
 // client away from everybody who waited.
 //
+// **THE NAME IS CLAIMED TOO, FOR THE WRITE ALONE** (#3618). The claim above
+// keeps two readers of one document apart. It says nothing to a writer that
+// gives the URL to another application as a name of another kind, a GNAP
+// instance identifier or an OpenID Federation client_id. So a registration
+// takes the claim every door that names an application takes (#3586,
+// `ldap/directory_create_claims.ts`), after the fetch, and decides on what is
+// stored once it holds it. **THE ORDER IS THE DOCUMENT, THEN THE NAME**, here
+// and at `/admin-api` and over LDAP. A name that cannot be claimed says
+// nothing about the document: the client is told to try again, and nothing
+// is kept.
+//
 // **NOTHING BAD IS KEPT** (section 6.2). An error and an invalid document
 // are answered and forgotten, except that a row the client already had is
 // marked refused, so an unreachable host afterwards cannot bring back a
@@ -160,6 +171,8 @@ interface MetadataDeps {
   audit: () => Json;
   catchUp: () => Promise<void>;
   commit: () => Promise<void>;
+  // The claim on an application's name (#3618).
+  claimName: (name: string) => Promise<Json>;
   now: () => number;
 }
 
@@ -223,6 +236,8 @@ class ClientIdMetadata {
       audit: () => require('../common/audit'),
       catchUp: ClientIdMetadata.catchUp,
       commit: ClientIdMetadata.commit,
+      claimName: (name) => require('../ldap/directory_create_claims')
+        .claimFor({ applicationNames: [name] }),
       now: () => Date.now()
     };
   }
@@ -912,25 +927,76 @@ class ClientIdMetadata {
                    why: 'a URL in it is not at a public address' } : null;
   }
 
-  // -------------------------------------------------------------------------
-  // A VALID DOCUMENT, WRITTEN. The comparison with the last one and every
-  // write are one synchronous step, inside the lock, on what every process
-  // had stored when it began: the fetch took a while, and an administrator
-  // may have registered the client meanwhile.
-  // -------------------------------------------------------------------------
-  private async apply(url: string, read: Outcome): Promise<Outcome> {
-    const { log, rows, applications, now, revocation, config } = this.deps;
-    log.debug("Entering ClientIdMetadata.apply(). " + url);
+  // Hears what the other processes stored, or says why the client is not
+  // decided on.
+  private async behind(url: string): Promise<Outcome | null> {
+    const { log } = this.deps;
+    log.debug("Entering ClientIdMetadata.behind().");
     try {
       await this.deps.catchUp();
     } catch (e) {
-      log.debug("Caught in ClientIdMetadata.apply(): " +
+      log.debug("Caught in ClientIdMetadata.behind(): " +
                 ((e && (e as Error).message) || e));
-      log.debug("Leaving ClientIdMetadata.apply(). Not caught up.");
+      log.debug("Leaving ClientIdMetadata.behind(). Not caught up.");
       return this.told(url, this.refuse('STS-OAUTH-1114', 'This client ' +
         'cannot be read just now. Try again.', true),
         String((e && (e as Error).message) || e));
     }
+    log.debug("Leaving ClientIdMetadata.behind(). Caught up.");
+    return null;
+  }
+
+  // A valid document, written. Only a registration needs the name (#3618): a
+  // document that says what it said is an update of the row alone. The claim
+  // may be waited for, so what is stored is heard again once it is held.
+  private async apply(url: string, read: Outcome): Promise<Outcome> {
+    const { log, rows, applications } = this.deps;
+    log.debug("Entering ClientIdMetadata.apply(). " + url);
+    let late = await this.behind(url);
+    if (late) {
+      log.debug("Leaving ClientIdMetadata.apply(). Not caught up.");
+      return late;
+    }
+    // The issue time is not the document's, and would differ every time.
+    const said = Object.assign({}, read.record);
+    delete said.client_id_issued_at;
+    const digest = stsCrypto.sha256Hex(Buffer.from(JSON.stringify(said),
+                                                   'utf8'));
+    if ((rows.get(url) || {}).digest === digest &&
+        applications().clientDocumentStateOf(url) === 'document') {
+      log.debug("Leaving ClientIdMetadata.apply(). It says what it said.");
+      return this.write(url, read, digest, null);
+    }
+    const name = await this.deps.claimName(url);
+    if (!name.ok) {
+      log.debug("Leaving ClientIdMetadata.apply(). Its name is claimed.");
+      return this.told(url, this.refuse('STS-OAUTH-1114', 'This client ' +
+        'cannot be registered just now. Try again.', true),
+        'its name could not be claimed (' + name.reason + ')');
+    }
+    try {
+      late = await this.behind(url);
+      const out = late || await this.write(url, read, digest, name);
+      log.debug("Leaving ClientIdMetadata.apply(). ok=" + out.ok);
+      return out;
+    } finally {
+      // Given back however this ended. After a registration `write()` has
+      // settled it already, and the first answer counts.
+      name.settle(false);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // The comparison with the last document and every write are one synchronous
+  // step, inside the lock, on what every process had stored when it began:
+  // the fetch took a while, and an administrator may have registered the
+  // client meanwhile. `name` is the claim on its name, null where nothing is
+  // registered.
+  // -------------------------------------------------------------------------
+  private async write(url: string, read: Outcome, digest: string,
+                      name: Json): Promise<Outcome> {
+    const { log, rows, applications, now, revocation, config } = this.deps;
+    log.debug("Entering ClientIdMetadata.write(). " + url);
     const row = rows.get(url) || null;
     const at = now();
     const held = !!row &&
@@ -948,23 +1014,22 @@ class ClientIdMetadata {
       });
     if (replaced && !revocation().clientDocumentChanged(url,
         'the client\'s key was replaced')) {
-      log.debug("Leaving ClientIdMetadata.apply(). Not revoked.");
+      log.debug("Leaving ClientIdMetadata.write(). Not revoked.");
       return this.refuse('STS-OAUTH-1117', 'This client cannot be served ' +
                          'just now. Try again.', true);
     }
-    // The issue time is not the document's, and would differ every time.
-    const said = Object.assign({}, read.record);
-    delete said.client_id_issued_at;
-    const digest = stsCrypto.sha256Hex(Buffer.from(JSON.stringify(said),
-                                                   'utf8'));
     if (!held || before.digest !== digest) {
       const stored = applications().register(url, read.record, {
         document: true, softwareStatement: read.statement });
       if (!stored) {
-        log.debug("Leaving ClientIdMetadata.apply(). Not stored.");
+        log.debug("Leaving ClientIdMetadata.write(). Not stored.");
         return this.told(url, this.refuse('STS-OAUTH-1112', 'This client ' +
           'could not be registered.'), 'the application register did not ' +
           'store it');
+      }
+      // Given back as the entry commits, and not held for the logo.
+      if (name) {
+        name.settle(true);
       }
     }
     // An `iat` is a whole second, so a token of the first one after the
@@ -994,9 +1059,9 @@ class ClientIdMetadata {
       try {
         await this.deps.commit();
       } catch (e) {
-        log.debug("Caught in ClientIdMetadata.apply(): " +
+        log.debug("Caught in ClientIdMetadata.write(): " +
                   ((e && (e as Error).message) || e));
-        log.debug("Leaving ClientIdMetadata.apply(). Not committed.");
+        log.debug("Leaving ClientIdMetadata.write(). Not committed.");
         return this.told(url, this.refuse('STS-OAUTH-1117', 'This client ' +
           'cannot be served just now. Try again.', true),
           String((e && (e as Error).message) || e));
@@ -1013,7 +1078,7 @@ class ClientIdMetadata {
       rows.set(url, Object.assign({}, next, { logo: logo,
                                               logoUri: read.logoUri }));
     }
-    log.debug("Leaving ClientIdMetadata.apply(). Registered.");
+    log.debug("Leaving ClientIdMetadata.write(). Registered.");
     return { ok: true };
   }
 
@@ -1308,21 +1373,30 @@ class ClientIdMetadata {
       log.debug("Leaving ClientIdMetadata.preRegisterAlone(). " + read.code);
       return this.act(String(read.code), String(read.description));
     }
-    // Asked again after the fetch: the client may have been registered
-    // meanwhile, and this act must not replace that.
-    try {
-      await this.deps.catchUp();
-    } catch (e) {
-      log.debug("Caught in ClientIdMetadata.preRegisterAlone(): " +
-                ((e && (e as Error).message) || e));
-      log.debug("Leaving ClientIdMetadata.preRegisterAlone(). Behind.");
-      return this.act('STS-OAUTH-1114', 'Whether this client_id is ' +
-                      'registered already could not be read. Try again.');
+    // Its name, as `apply()` claims it (#3618).
+    const name = await this.deps.claimName(clientId);
+    if (!name.ok) {
+      log.debug("Leaving ClientIdMetadata.preRegisterAlone(). Its name is " +
+                "claimed: " + name.reason);
+      return this.act('STS-OAUTH-1114', 'This client_id is being given to ' +
+                      'an application right now. Try again.');
     }
-    const stored = applications().clientDocumentStateOf(clientId) === 'none' &&
-      applications().register(clientId, read.record, {
-        document: true, preRegistered: true, actor: actor,
-        softwareStatement: read.statement });
+    let stored: Json = null;
+    try {
+      // Asked again after the fetch: the client may have been registered
+      // meanwhile, and this act must not replace that.
+      if (await this.behind(clientId)) {
+        log.debug("Leaving ClientIdMetadata.preRegisterAlone(). Behind.");
+        return this.act('STS-OAUTH-1114', 'Whether this client_id is ' +
+                        'registered already could not be read. Try again.');
+      }
+      stored = applications().clientDocumentStateOf(clientId) === 'none' &&
+        applications().register(clientId, read.record, {
+          document: true, preRegistered: true, actor: actor,
+          softwareStatement: read.statement });
+    } finally {
+      name.settle(!!stored);
+    }
     log.debug("Leaving ClientIdMetadata.preRegisterAlone(). " + !!stored);
     return stored
       ? { ok: true, identifier: clientId, message: 'The application is ' +

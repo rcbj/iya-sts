@@ -2211,6 +2211,22 @@
      "direction": "out",
      "shadow": false,
      "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "host",
+      "type": "string",
+      "multiValued": true,
+      "description": "The ids of the agent hosts this agent runs on. While it has no OAuth client of its own, each host's application is its application.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
     }
    ]
   },

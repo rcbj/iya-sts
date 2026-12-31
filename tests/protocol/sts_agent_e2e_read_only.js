@@ -69,14 +69,14 @@ async function registered(s) {
   const page = await s.register('assistant', { purpose:
     'Answers questions about payroll', owner: 'alice', sponsor: 'alice' });
   await s.step({ number: '0', say: 'An administrator registered Alice\'s ' +
-    'assistant as an agent, gave it the client it signs in with, and made ' +
-    'it active.',
+    'assistant as an agent on the host it runs on, whose application it ' +
+    'signs in as, and made it active.',
   facts: { agents: ['assistant'], outcome: 'done' },
   page: { who: 'admin', text: page, shows: [s.agents.assistant.client,
-    s.agents.assistant.displayName, 'oauth-client'] },
+    s.agents.assistant.displayName] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
-  audit: { action: 'agent.credential', q: s.agents.assistant.id } });
+  audit: { action: 'agent.update', q: s.agents.assistant.id } });
   log.debug('Leaving registered().');
 }
 

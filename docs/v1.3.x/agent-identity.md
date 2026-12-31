@@ -83,10 +83,14 @@ was given. The gateway holds nothing either way.
 | Delegation | What one party passed to one agent, until when | That a token has to be issued |
 | Execution session | That one run of the agent is under way | That another run is allowed |
 | Approval | That a person agreed to one action, or one recurring activity | Anything outside that action |
-| Agent host | Where agents run | Which agent is asking |
+| Agent host | Where agents run, and the application an agent with no OAuth client of its own acts as | Which agent is asking, when several act as its application |
 
 A client id is never an agent id. An agent can change its credentials and stay
-the same agent, with the same delegations and the same history.
+the same agent, with the same delegations and the same history. **Set the
+application on the agent's host and leave the agent's own OAuth client out**,
+unless the agent needs an application of its own, for delegated permissions
+the host's other agents do not have: [An agent names its
+host](agents.md#an-agent-names-its-host).
 
 ## Who does what
 

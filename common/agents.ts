@@ -118,6 +118,9 @@ interface Held {
   records: string;
   capabilities: string[];
   operators: string[];
+  // The agent hosts it names (#3695), by id: where it runs, and, while it
+  // has no OAuth client of its own, whose application it acts through.
+  hosts: string[];
   approvalPolicy: string;
   // What this agent counts as while nobody has assessed its risk, in place
   // of the realm's `agents.unassessedRisk`, or ''.
@@ -214,6 +217,9 @@ interface Cred {
   // and the platform registration that made the record, where one did.
   tenant?: string;
   platform?: string;
+  // Never stored: set only on what `inheritedOf()` makes, the host whose
+  // application stands in as this agent's own (#3695).
+  host?: string;
 }
 
 // A name and who gave it: what an outside issuer calls a workload.
@@ -357,9 +363,11 @@ const PEOPLE = ['owner', 'sponsor', 'operators', 'deputy'];
 const CHANGEABLE = PEOPLE.concat(['displayName', 'purpose', 'description',
   'expiresAt', 'capabilities', 'validFrom', 'autonomyLevel',
   'forbiddenOperations', 'forbiddenResources', 'operationClasses',
-  'review', 'pauseConditions', 'pauseRules']);
+  'review', 'pauseConditions', 'pauseRules', 'hosts']);
 
 const NOT_OWNER = 'The agent\'s owner is not an active person.';
+
+const NO_SUCH_HOST = 'No agent host of that id is in this realm.';
 
 const NOT_SPONSORED = 'The sponsor is not an enabled person in this realm.';
 
@@ -414,6 +422,11 @@ const STANDING = ['active', 'suspended'];
 // The index's word for an outside workload's own subject, whichever issuer
 // and tenant it is under.
 const SUBJECT_SLOT = 'workload-subject';
+
+// What an agent is filed under for each agent host it names (#3695): the
+// agents on a host, and how many, are read off the index and never by a
+// walk.
+const HOST_SLOT = 'host';
 
 const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
   'ended. Do the same act again to finish it.';
@@ -776,6 +789,9 @@ class Agents {
     }
     if (held.operators.length > 0) {
       attributes.stsAgentOperator = held.operators.slice();
+    }
+    if (held.hosts.length > 0) {
+      attributes.stsAgentHost = held.hosts.slice();
     }
     if (held.approvalPolicy) {
       attributes.stsAgentApprovalPolicy = [held.approvalPolicy];
@@ -1261,6 +1277,94 @@ class Agents {
   }
 
   /**
+   * The agent hosts a body names (#3695), by id. Absent keeps the stored
+   * list, and an empty list clears it.
+   *
+   * EACH HOST NEWLY NAMED HAS TO BE IN THIS REALM'S REGISTER NOW, and is
+   * looked up in the ambient realm only (`agent_hosts.ts`, `get()`): a host
+   * of another realm is not there, and is refused as one that does not exist
+   * (STS-AGENT-1060). One the agent already names is kept even after its
+   * host is deleted, because the register says nothing about a host that is
+   * gone and a deleted host runs nothing (`agent_proof.ts`, `liveHost()`).
+   *
+   * @param form - the body
+   * @param current - the stored list
+   * @returns the list to store and the hosts it adds, or the refusal
+   */
+  takeHosts(form: Json, current: string[]): { ok: true, value: string[],
+      added: Json[] } | { ok: false, result: Json } {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.takeHosts().");
+    if (!Agents.present(form, 'host')) {
+      log.debug("Leaving Agents.takeHosts(). Absent.");
+      return { ok: true, value: current.slice(), added: [] };
+    }
+    const raw = typeof form.host === 'string' ? [form.host] : form.host;
+    if (!Array.isArray(raw) || raw.length > properties.AGENT_HOST_MAX ||
+        raw.some((one: unknown) => typeof one !== 'string' ||
+          !one.trim() || one.length > 128 || CONTROL.test(one))) {
+      log.debug("Leaving Agents.takeHosts(). Rejected.");
+      return { ok: false, result: this.refuse('STS-AGENT-0007',
+        'The hosts were rejected.') };
+    }
+    const value: string[] = [];
+    const added: Json[] = [];
+    for (const one of raw as string[]) {
+      const id = one.trim();
+      if (value.indexOf(id) >= 0) {
+        continue;
+      }
+      if (current.indexOf(id) < 0) {
+        const got = require('./agent_hosts').get(id, false);
+        if (!got || got.ok !== true || !got.host) {
+          log.debug("Leaving Agents.takeHosts(). No such host.");
+          return { ok: false, result: this.refuse('STS-AGENT-1060',
+            NO_SUCH_HOST) };
+        }
+        added.push(got.host);
+      }
+      value.push(id);
+    }
+    log.debug("Leaving Agents.takeHosts(). " + value.length);
+    return { ok: true, value: value, added: added };
+  }
+
+  /**
+   * Whether this caller may name these hosts for this agent (#3695). NAMING
+   * A HOST IS JUDGED AS BINDING ITS APPLICATION: an agent with no OAuth
+   * client of its own acts through the application of the host it names, so
+   * whoever names the host binds that application to the agent, and the
+   * access-control policy's rule for binding a client (`bind-credential`,
+   * `xacml/agent_admin_rules.ts`) decides, with the application's own state.
+   * An agent's owner or operator names only a host whose application they
+   * own and that is open to its owners; an administrator names any but one
+   * of this service's own. A host's owners and operators are not asked: what
+   * the agent may do is not theirs to change.
+   *
+   * @param held - the agent, or one being made
+   * @param act - `create` or `update`
+   * @param added - the hosts newly named, as the register's views
+   * @param caller - who asks
+   * @returns the refusal, or null
+   */
+  private hostsRefusal(held: Held, act: string, added: Json[],
+      caller: Caller): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.hostsRefusal().");
+    for (const host of added) {
+      const application = String(host.application || host.clientId || '');
+      const refused = this.bindingRefusal(held, act, 'oauth-client',
+        application, caller);
+      if (refused) {
+        log.debug("Leaving Agents.hostsRefusal(). Refused.");
+        return refused;
+      }
+    }
+    log.debug("Leaving Agents.hostsRefusal().");
+    return null;
+  }
+
+  /**
    * An expiry. Empty clears it. Anything else must be an ISO-8601
    * instant in UTC.
    *
@@ -1631,7 +1735,10 @@ class Agents {
       return cred.kind === OUTSIDE
         ? Agents.platformRef(cred.issuer, cred.tenant)
         : Agents.clientRef(cred.ref);
-    });
+    }).concat(held.hosts.map(function (id: string): string {
+      // It runs on each host it names (#3695), whose page lists it.
+      return Agents.hostRef(id);
+    }));
     const filed = governance.filedUnder(held);
     const waits = filed.filter((one) => one[0] === 'waiting');
     const slots = bundle.credentials.map(function (cred: Cred): string {
@@ -1648,6 +1755,8 @@ class Agents {
       return Agents.slotOf(SUBJECT_SLOT, String(cred.subject));
     })).concat(runs.map(function (ref: string): string {
       return Agents.slotOf(RUNS_SLOT, ref);
+    })).concat(held.hosts.map(function (id: string): string {
+      return Agents.slotOf(HOST_SLOT, id);
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     })).concat(filed.map(function (one): string {
@@ -1724,8 +1833,8 @@ class Agents {
   holderOfClient(clientId: string): string {
     const { log } = this.deps;
     log.debug("Entering Agents.holderOfClient().");
-    const holders = this.clientHolders(String(clientId || '').trim())
-      .holders;
+    const known = this.clientHolders(String(clientId || '').trim());
+    const holders = known.holders.concat(known.inherited);
     log.debug("Leaving Agents.holderOfClient(). " + holders.length);
     return holders.length === 1 ? holders[0].identifier : '';
   }
@@ -1747,8 +1856,11 @@ class Agents {
       (cred: Cred) => cred.kind === 'oauth-client' &&
         cred.status !== 'revoked');
     const used = refs.filter((cred: Cred) => cred.status === 'active');
+    // One that has none of its own has its host's (#3695).
+    const inherited = !refs.length && held ? this.inheritedOf(held) : [];
     log.debug("Leaving Agents.clientOf(). " + refs.length);
-    return refs.length ? (used[0] || refs[0]).ref : '';
+    return refs.length ? (used[0] || refs[0]).ref
+      : (inherited.length ? inherited[0].ref : '');
   }
 
   /**
@@ -2076,6 +2188,18 @@ class Agents {
   }
 
   /**
+   * What an agent that names an agent host is filed under (#3695).
+   *
+   * @param hostId - the host
+   * @returns the word, for `running()`
+   */
+  static hostRef(hostId: unknown): string {
+    // Asked of every entry the index files: no Entering/Leaving pair, which
+    // would drown the log.
+    return JSON.stringify(['host', String(hostId)]);
+  }
+
+  /**
    * What an agent of an outside platform is filed under.
    *
    * @param issuer - the platform's issuer
@@ -2262,6 +2386,8 @@ class Agents {
         concept.capabilities.slice() : [],
       operators: Array.isArray(concept.operators) ?
         concept.operators.slice() : [],
+      hosts: Array.isArray(concept.hosts) ?
+        concept.hosts.map(String).filter(Boolean) : [],
       approvalPolicy: String(concept.approvalPolicy || ''),
       unassessedRisk: String(concept.unassessedRisk || ''),
       compromised: String(concept.compromised || ''),
@@ -2307,6 +2433,7 @@ class Agents {
       attestations: this.attestationViews(held),
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
+      host: held.hosts.slice(),
       approvalPolicy: held.approvalPolicy || null,
       unassessedRisk: held.unassessedRisk || null
     }, governance.viewOf(held.governance));
@@ -2571,7 +2698,7 @@ class Agents {
     const yes = named.concat(actor.parties || [])
       .some((party) => this.partyIsAgent(party)) ||
       (!!actor.clientId &&
-        this.credentialHeld('oauth-client', actor.clientId));
+        this.idsHolding('oauth-client', actor.clientId).length > 0);
     log.debug("Leaving Agents.actorIsAgent(). " + yes);
     return yes;
   }
@@ -2616,12 +2743,15 @@ class Agents {
     return out;
   }
 
-  // The ids of the agents that stored a credential, revoked included.
+  // The ids of the agents that stored a credential, revoked included; for
+  // an OAuth client, also the agents its application stands in for (#3695),
+  // which are agents calling as much as the ones that stored it.
   private idsHolding(kind: string, ref: string): string[] {
     const { log } = this.deps;
     log.debug("Entering Agents.idsHolding().");
-    const out = kind && ref ? this.holders(kind, ref).map(
-      (held) => held.identifier) : [];
+    const stored = kind && ref ? this.holders(kind, ref) : [];
+    const out = stored.concat(kind === 'oauth-client' && ref
+      ? this.inheritorsOf(ref, stored) : []).map((held) => held.identifier);
     log.debug("Leaving Agents.idsHolding(). " + out.length);
     return out;
   }
@@ -3032,7 +3162,8 @@ class Agents {
     log.debug("Entering Agents.anyClient().");
     let yes = false;
     try {
-      yes = this.clientRecorded();
+      // An agent with none of its own that names a host has its host's.
+      yes = this.clientRecorded() || this.hostNamed();
     } catch (e) {
       log.debug("Caught in Agents.anyClient(): " +
         ((e && (e as Error).message) || e));
@@ -3149,6 +3280,11 @@ class Agents {
       log.debug("Leaving Agents.create(). Operators.");
       return refused;
     }
+    const hosts = this.takeHosts(form, []);
+    if (hosts.ok !== true) {
+      log.debug("Leaving Agents.create(). Hosts.");
+      return hosts.result;
+    }
     const owner = this.namedPerson(form, 'owner', true, '');
     if (Agents.isRefusal(owner)) {
       log.debug("Leaving Agents.create(). Owner.");
@@ -3196,6 +3332,7 @@ class Agents {
       records: '',
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
+      hosts: hosts.value.slice(),
       approvalPolicy: '',
       unassessedRisk: '',
       compromised: '',
@@ -3210,6 +3347,11 @@ class Agents {
       log.debug("Leaving Agents.create(). Policy.");
       return refused;
     }
+    const hostBar = this.hostsRefusal(held, 'create', hosts.added, actor);
+    if (hostBar) {
+      log.debug("Leaving Agents.create(). Not this caller's host.");
+      return hostBar;
+    }
     // Before the entry, so that no agent is ever there without the policy
     // its actions are decided by.
     require('../xacml/agent_tool_policy').seed();
@@ -3221,6 +3363,10 @@ class Agents {
       return refused;
     }
     this.recordLifecycle(id, '', 'pending', '', actor.name);
+    if (held.hosts.length) {
+      this.recorded('agent.update', id, actor.name, 'hosts named',
+        { changed: ['host'], previous: [], next: held.hosts });
+    }
     this.noted(id, form, 'registered');
     if (first) {
       this.tellPeps();
@@ -3342,6 +3488,11 @@ class Agents {
       log.debug("Leaving Agents.update(). Expiry.");
       return refused;
     }
+    const hosts = this.takeHosts(form, held.hosts);
+    if (hosts.ok !== true) {
+      log.debug("Leaving Agents.update(). Hosts.");
+      return hosts.result;
+    }
     const owner = this.namedPerson(form, 'owner', false, held.owner);
     if (Agents.isRefusal(owner)) {
       log.debug("Leaving Agents.update(). Owner.");
@@ -3395,6 +3546,7 @@ class Agents {
       records: held.records,
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
+      hosts: hosts.value.slice(),
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
@@ -3413,6 +3565,11 @@ class Agents {
     if (kept) {
       log.debug("Leaving Agents.update(). Not theirs to change.");
       return kept;
+    }
+    const hostBar = this.hostsRefusal(held, 'update', hosts.added, actor);
+    if (hostBar) {
+      log.debug("Leaving Agents.update(). Not this caller's host.");
+      return hostBar;
     }
     if (owner.dn !== held.owner) {
       next.lifecycleChange = Agents.appendHistory(
@@ -3457,12 +3614,19 @@ class Agents {
         'operators changed',
         { previous: held.operators, next: next.operators });
     }
+    if (next.hosts.join('\n') !== held.hosts.join('\n')) {
+      // The hosts are what the agent acts through, so the row says both
+      // lists, as an operators' change does.
+      this.recorded('agent.update', held.identifier, actor.name,
+        'hosts changed', { changed: ['host'], previous: held.hosts,
+          next: next.hosts });
+    }
     if (next.governance.deputy !== held.governance.deputy) {
       this.recordReassign('deputy', held.identifier, held.governance.deputy,
         next.governance.deputy, actor.name);
     }
     const texts = changed.filter(function (field): boolean {
-      return PEOPLE.indexOf(field) < 0;
+      return PEOPLE.indexOf(field) < 0 && field !== 'hosts';
     });
     if (texts.length) {
       this.recorded('agent.update', held.identifier, actor.name,
@@ -3578,6 +3742,7 @@ class Agents {
       records: cascaded.records,
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
+      hosts: held.hosts.slice(),
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
@@ -5775,7 +5940,10 @@ class Agents {
       return cred.status !== 'revoked' &&
         Agents.currentDigest(bundle, cred.id, now);
     });
-    const out = { credentials: bundle.credentials, required: required,
+    // An agent with no client of its own acts through its hosts'
+    // applications (#3695), as an active client of them would.
+    const out = { credentials: bundle.credentials.concat(
+      this.inheritedOf(held)), required: required,
       state: !bundle.attestations.length ? 'none'
         : (fresh ? 'fresh' : 'stale') };
     log.debug("Leaving Agents.evidenceOf(). " + out.state);
@@ -5862,7 +6030,8 @@ class Agents {
   }
 
   /**
-   * The agents recording this OAuth client, and the reference they record.
+   * The agents recording this OAuth client, and the reference they record;
+   * and the agents its application stands in for (#3695).
    *
    * ONE APPLICATION ENTRY MAY ANSWER TO SEVERAL NAMES, its identifier and
    * each of its client ids, and it authenticates as any of them. A name an
@@ -5870,17 +6039,28 @@ class Agents {
    * under the entry's other names, so a second client id is not a way round
    * the first one's suspension or its agent. Throws as `holders()` does.
    *
+   * `inherited` IS THE AGENTS THAT HAVE NO CLIENT OF THEIR OWN AND NAME A
+   * HOST WHOSE APPLICATION REGISTERS THIS CLIENT (`inheritedOf()`): its
+   * application is theirs. They are found by the application's hosts
+   * (`AgentHosts.applicationHostsOf()`, the application index only, never an
+   * agent's own client) and the agents filed under each (`host:<id>`), so
+   * nothing is walked. An agent among them that is also in `holders` is
+   * left out of `inherited`.
+   *
    * @param clientId - the client the request named
-   * @returns the agents and the references that found them
+   * @returns the agents and the references that found them, and the agents
+   *   the client's application stands in for
    */
   private clientHolders(clientId: string):
-      { refs: string[], holders: Held[] } {
+      { refs: string[], holders: Held[], inherited: Held[] } {
     const { log } = this.deps;
     log.debug("Entering Agents.clientHolders().");
     const own = this.holders('oauth-client', clientId);
     if (own.length) {
+      const out = { refs: [clientId], holders: own,
+        inherited: this.inheritorsOf(clientId, own) };
       log.debug("Leaving Agents.clientHolders(). As named.");
-      return { refs: [clientId], holders: own };
+      return out;
     }
     const names = this.namesOfClient(clientId);
     const refs: string[] = [];
@@ -5895,8 +6075,258 @@ class Agents {
         found.push(...held);
       }
     });
-    log.debug("Leaving Agents.clientHolders(). " + found.length);
-    return { refs: refs, holders: found };
+    const inherited = this.inheritorsOf(clientId, found);
+    log.debug("Leaving Agents.clientHolders(). " + found.length + ' ' +
+      inherited.length);
+    return { refs: refs, holders: found, inherited: inherited };
+  }
+
+  /**
+   * Whether any agent of this realm names an agent host, from the index:
+   * a count, never a scan. A register that cannot be asked throws.
+   *
+   * @returns whether one does
+   */
+  private hostNamed(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.hostNamed().");
+    const yes = credentials.agentStore('anyAgentReference',
+      [HOST_SLOT, (row: Json): Json => this.recordedSlots(row)]) === true;
+    log.debug("Leaving Agents.hostNamed(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The agents a client's application stands in for (#3695): those that
+   * name a host whose application registers this client and have no client
+   * of their own. Throws as `holders()` does, and where an agent filed under
+   * such a host cannot be parsed: it may be one of them, and nobody can say.
+   *
+   * @param clientId - the client
+   * @param except - agents already found by their own credential
+   * @returns the agents
+   */
+  private inheritorsOf(clientId: string, except: Held[]): Held[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.inheritorsOf().");
+    const out: Held[] = [];
+    if (!clientId || !this.hostNamed()) {
+      log.debug("Leaving Agents.inheritorsOf(). None named.");
+      return out;
+    }
+    const seen = except.map((held) => held.identifier);
+    const hosts = require('./agent_hosts');
+    for (const hostId of hosts.applicationHostsOf(clientId) as string[]) {
+      for (const held of this.holders(HOST_SLOT, hostId)) {
+        if (!Agents.bundle(held.records)) {
+          throw new Error('the credentials of an agent could not be read');
+        }
+        if (seen.indexOf(held.identifier) < 0 &&
+            this.inheritedOf(held).some((one) => one.host === hostId)) {
+          seen.push(held.identifier);
+          out.push(held);
+        }
+      }
+    }
+    log.debug("Leaving Agents.inheritorsOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Whether an agent acts through its hosts' application (#3695): it names
+   * a host, and it has no OAuth client and no outside platform's workload of
+   * its own, IN ANY STATE. A revoked or suspended client of its own is still
+   * its own, so taking one away never hands the agent its host's
+   * application instead, which could do more.
+   *
+   * @param held - the agent
+   * @param bundle - its credentials, or null where they cannot be read
+   * @returns whether it inherits
+   */
+  static inherits(held: Pick<Held, 'hosts'>, bundle: Bundle | null): boolean {
+    // Asked on every token path an inheriting agent takes: no Entering/
+    // Leaving pair, which would drown the log.
+    return !!bundle && held.hosts.length > 0 && !bundle.credentials.some(
+      (cred: Cred) => cred.kind === 'oauth-client' || cred.kind === OUTSIDE);
+  }
+
+  /**
+   * The OAuth clients an agent that inherits acts through (#3695): one for
+   * each host it names that is there now and whose application registers a
+   * client id, as an active credential would be, never stored. Its id is
+   * `host:` and the host's id, which no credential act finds, so nothing
+   * suspends or revokes it but the agent's own lifecycle, its hosts, and
+   * the host's application. None for an agent that does not inherit.
+   *
+   * @param held - the agent
+   * @returns the clients, each with the `host` it is of
+   */
+  inheritedOf(held: Held): Cred[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.inheritedOf().");
+    const out: Cred[] = [];
+    if (!Agents.inherits(held, Agents.bundle(held.records))) {
+      log.debug("Leaving Agents.inheritedOf(). It does not.");
+      return out;
+    }
+    const hosts = require('./agent_hosts');
+    held.hosts.forEach((hostId: string): void => {
+      const got = hosts.get(hostId, false);
+      const ids: string[] = got && got.ok === true && got.host
+        ? hosts.clientIdsOf(got.host) : [];
+      if (ids.length) {
+        out.push({ id: 'host:' + hostId, kind: 'oauth-client', ref: ids[0],
+          status: 'active', rotatedFrom: '', history: [], host: hostId });
+      }
+    });
+    log.debug("Leaving Agents.inheritedOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Every agent this OAuth client is: those that record it, and those its
+   * application stands in for (#3695). For a picture of who acts through
+   * an application; nothing is decided by it. Throws as `holders()` does.
+   *
+   * @param clientId - the client
+   * @returns the agents
+   */
+  holdersOfClient(clientId: string): Held[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.holdersOfClient().");
+    const known = this.clientHolders(String(clientId || '').trim());
+    const out = known.holders.concat(known.inherited);
+    log.debug("Leaving Agents.holdersOfClient(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The hosts named by the agents whose OWN OAuth client this is (#3695):
+   * those holding a credential of it short of revoked. An agent that names
+   * none adds nothing, so an agent stored before hosts were named is placed
+   * only by its client, as it was. From the index. Throws as `holders()`
+   * does.
+   *
+   * @param clientId - the client
+   * @returns the host ids, each once
+   */
+  ownClientHosts(clientId: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.ownClientHosts().");
+    const out: string[] = [];
+    const ref = String(clientId || '').trim();
+    if (!ref || !this.hostNamed()) {
+      log.debug("Leaving Agents.ownClientHosts(). None named.");
+      return out;
+    }
+    this.holders('oauth-client', ref).forEach((held: Held): void => {
+      const bundle = Agents.bundle(held.records);
+      const live = !!bundle && bundle.credentials.some((cred: Cred) =>
+        cred.kind === 'oauth-client' && cred.ref === ref &&
+        cred.status !== 'revoked');
+      (live ? held.hosts : []).forEach((id: string): void => {
+        if (out.indexOf(id) < 0) {
+          out.push(id);
+        }
+      });
+    });
+    log.debug("Leaving Agents.ownClientHosts(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The agents filed under an agent host (#3695), whatever their state:
+   * those that name it. From the index; nothing is walked. Throws as
+   * `holders()` does.
+   *
+   * @param hostId - the host
+   * @returns the agents
+   */
+  namingHost(hostId: string): Held[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.namingHost().");
+    const out = hostId ? this.holders(HOST_SLOT, String(hostId)) : [];
+    log.debug("Leaving Agents.namingHost(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Whether this caller may point an agent host at another application
+   * while agents inherit the host's (#3695). For each of them it is the
+   * same question as binding that application to the agent: the host's
+   * owners and operators may not change what an agent may do by moving
+   * its host. Throws as `holders()` does.
+   *
+   * @param hostId - the host being re-pointed
+   * @param application - the application it would name
+   * @param caller - who asks, as the host's register describes them
+   * @returns the first refusal, or null
+   */
+  inheritanceRefusal(hostId: string, application: string,
+      caller: unknown): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.inheritanceRefusal().");
+    if (!this.hostNamed()) {
+      log.debug("Leaving Agents.inheritanceRefusal(). Nobody names one.");
+      return null;
+    }
+    const who = this.callerOf(caller);
+    for (const held of this.inheritingFrom(hostId)) {
+      const refused = this.bindingRefusal(held, 'update', 'oauth-client',
+        application, who);
+      if (refused) {
+        log.debug("Leaving Agents.inheritanceRefusal(). Refused.");
+        return refused;
+      }
+    }
+    log.debug("Leaving Agents.inheritanceRefusal().");
+    return null;
+  }
+
+  /**
+   * An agent host now names another application, and the agents that
+   * inherit it now hold that application's clients (#3695). A client no
+   * other agent held stops being an ordinary one, as one bound is: what it
+   * was issued is revoked. Called after the host is written.
+   *
+   * @param hostId - the host
+   * @param before - the client ids it registered
+   * @param after - the client ids it registers now
+   * @returns whether the revocation was recorded, true when none was owed
+   */
+  inheritedMoved(hostId: string, before: string[],
+      after: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.inheritedMoved().");
+    const heirs = this.hostNamed() ? this.inheritingFrom(hostId) : [];
+    if (!heirs.length) {
+      log.debug("Leaving Agents.inheritedMoved(). Nobody inherits.");
+      return true;
+    }
+    const ids = heirs.map((held) => held.identifier);
+    const names = this.clientNamesAdded(before, after).filter((name) =>
+      !this.holdersOfClient(name).some((held) =>
+        ids.indexOf(held.identifier) < 0));
+    const ok = !names.length || require(
+      '../oauth-oidc/authorization_revocation').clientBound(names,
+      ids[0]) === true;
+    log.debug("Leaving Agents.inheritedMoved(). " + names.length + ' ' + ok);
+    return ok;
+  }
+
+  // The agents that name this host and hold no client of their own.
+  private inheritingFrom(hostId: string): Held[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.inheritingFrom().");
+    const out = this.namingHost(hostId).filter((held) => {
+      const bundle = Agents.bundle(held.records);
+      if (!bundle) {
+        throw new Error('the credentials of an agent could not be read');
+      }
+      return Agents.inherits(held, bundle);
+    });
+    log.debug("Leaving Agents.inheritingFrom(). " + out.length);
+    return out;
   }
 
   /**
@@ -5910,8 +6340,10 @@ class Agents {
   recordsClient(clientId: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.recordsClient().");
-    const yes = !!clientId && this.clientRecorded() &&
-      this.clientHolders(clientId).holders.length > 0;
+    const known = clientId && (this.clientRecorded() || this.hostNamed())
+      ? this.clientHolders(clientId) : null;
+    const yes = !!known &&
+      known.holders.length + known.inherited.length > 0;
     log.debug("Leaving Agents.recordsClient(). " + yes);
     return yes;
   }
@@ -5967,10 +6399,39 @@ class Agents {
       after: Record<string, unknown>): boolean {
     const { log, map } = this.deps;
     log.debug("Entering Agents.clientsBound().");
+    const bundleOf = (attributes: Record<string, unknown> | null):
+        Bundle | null => attributes ? Agents.bundle(String(
+        map.fieldOf('Agent', 'records', attributes) || '')) : null;
     const refs = (attributes: Record<string, unknown> | null): string[] =>
-      Agents.clientRefs(attributes ? Agents.bundle(String(
-        map.fieldOf('Agent', 'records', attributes) || '')) : null);
+      Agents.clientRefs(bundleOf(attributes));
     const names = this.clientNamesAdded(refs(before), refs(after));
+    // A host named by an agent with no client of its own makes its
+    // application the agent's (#3695). Where no other agent has it yet, it
+    // stops being an ordinary client, as a bound one does; where one has,
+    // the tokens it holds are that agent's already, and are left alone.
+    const hostsOf = (attributes: Record<string, unknown> | null):
+        string[] => {
+      const listed = attributes ? map.fieldOf('Agent', 'hosts',
+        attributes) : null;
+      const hosts = (Array.isArray(listed) ? listed : []).map(String);
+      return Agents.inherits({ hosts: hosts }, bundleOf(attributes))
+        ? hosts : [];
+    };
+    const had = hostsOf(before);
+    const taken = hostsOf(after).filter((one) => had.indexOf(one) < 0);
+    const agentHosts = taken.length ? require('./agent_hosts') : null;
+    taken.forEach((hostId: string): void => {
+      const got = agentHosts.get(hostId, false);
+      const ids: string[] = got && got.ok === true && got.host
+        ? agentHosts.clientIdsOf(got.host) : [];
+      this.clientNamesAdded([], ids).forEach((name: string): void => {
+        const others = this.holdersOfClient(name).filter((held) =>
+          held.identifier !== id);
+        if (!others.length && names.indexOf(name) < 0) {
+          names.push(name);
+        }
+      });
+    });
     const ok = !names.length || require(
       '../oauth-oidc/authorization_revocation').clientBound(names, id) === true;
     log.debug("Leaving Agents.clientsBound(). " + names.length + ' ' + ok);
@@ -6004,7 +6465,7 @@ class Agents {
     }
     const self = this;
     const now = Date.now();
-    let known: { refs: string[], holders: Held[] };
+    let known: { refs: string[], holders: Held[], inherited: Held[] };
     try {
       known = this.clientHolders(ref);
     } catch (e) {
@@ -6031,7 +6492,13 @@ class Agents {
         open = open || Agents.usable(cred.status, effective);
       });
     });
-    if (!known.holders.length || open) {
+    // An agent the client's application stands in for has no credential of
+    // it: the client is as usable as the agent is (#3695).
+    known.inherited.forEach(function (held: Held): void {
+      active = true;
+      open = open || Agents.usable('active', self.effective(held, now));
+    });
+    if ((!known.holders.length && !known.inherited.length) || open) {
       log.debug("Leaving Agents.oauthClientBlock(). Open.");
       return null;
     }
@@ -6091,6 +6558,13 @@ class Agents {
         return;
       }
       if (ids.indexOf(held.identifier) < 0) {
+        ids.push(held.identifier);
+      }
+    });
+    // Every agent the client's application stands in for counts as one
+    // more (#3695): with one, the client is that agent; with two, neither.
+    known.inherited.forEach(function (held: Held): void {
+      if (held.identifier && ids.indexOf(held.identifier) < 0) {
         ids.push(held.identifier);
       }
     });
@@ -6655,6 +7129,7 @@ export = {
   waitingOn: slot.forward('waitingOn'),
   running: slot.forward('running'),
   clientRef: Agents.clientRef,
+  hostRef: Agents.hostRef,
   platformRef: Agents.platformRef,
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
@@ -6683,6 +7158,12 @@ export = {
   presentCount: slot.forward('presentCount'),
   clientOf: slot.forward('clientOf'),
   holderOfClient: slot.forward('holderOfClient'),
+  holdersOfClient: slot.forward('holdersOfClient'),
+  ownClientHosts: slot.forward('ownClientHosts'),
+  namingHost: slot.forward('namingHost'),
+  inheritanceRefusal: slot.forward('inheritanceRefusal'),
+  inheritedMoved: slot.forward('inheritedMoved'),
+  inheritedOf: slot.forward('inheritedOf'),
   recordsClient: slot.forward('recordsClient'),
   clientsBound: slot.forward('clientsBound'),
   oauthClientBlock: slot.forward('oauthClientBlock'),

@@ -108,7 +108,7 @@ async function registered(s) {
     s.agents[AGENT].displayName, s.people.alice.username] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
-  audit: { action: 'agent.credential', q: s.agents[AGENT].id } });
+  audit: { action: 'agent.update', q: s.agents[AGENT].id } });
   log.debug('Leaving registered().');
 }
 
