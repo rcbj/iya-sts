@@ -120,14 +120,15 @@ interface Verdict {
 // WHAT IS A FAULT AND NOT AN ANSWER. A door that says which of the two it was
 // answers these with "not now"; every other refusal is a decision. The words
 // are the reasons of `agent_verdicts.ts`, which gives one code to a word or
-// to a policy that did not load or could not be evaluated, and the last two
-// codes are the registers' own for "it could not be read".
+// to a policy that did not load or could not be evaluated. The last codes
+// are the registers' own for "it could not be read", including a proof
+// whose register did not answer (STS-AGENT-1044, #3597).
 const FAULT_REASONS: ReadonlyArray<string> = Object.freeze(['unknown',
   'unreadable', 'risk-unknown']);
 const UNREADABLE = 'STS-AGENT-0442';
 const FAULT_CODES: ReadonlyArray<string> = Object.freeze([UNREADABLE,
   'STS-AGENT-0432', 'STS-AGENT-0434', 'STS-AGENT-0436', 'STS-AGENT-0330',
-  'STS-AGENT-0350']);
+  'STS-AGENT-0350', 'STS-AGENT-1044']);
 
 const URN = 'urn:uuid:';
 

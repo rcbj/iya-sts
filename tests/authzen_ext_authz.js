@@ -839,7 +839,9 @@ async function childBody() {
   // EVERY CODE, for a reason that has none of its own: the policy's word is
   // one. A code in the source of what decides that is in neither list fails,
   // and so does one of a register whose summary says it was not read.
-  const missed = ['0330', '0350', '0432', '0434', '0436', '0442'];
+  // 1044 is a proof the register could not read (#3597): nothing was
+  // decided, the same kind of fault as 0330 and 0350.
+  const missed = ['0330', '0350', '0432', '0434', '0436', '0442', '1044'];
   const decided =
     ['0072', '0073', '0074', '0075', '0076', '0077', '0078', '0079', '0092',
       '0106', '0107', '0112', '0121', '0122', '0123', '0124', '0160', '0215',

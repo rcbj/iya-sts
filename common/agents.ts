@@ -6697,9 +6697,17 @@ class Agents {
         ? String(proved.agent.agent || '').replace(/^urn:uuid:/i, '') : '';
       const match = id ? ids.filter((one) =>
         one.toLowerCase() === id.toLowerCase())[0] : '';
-      const answer = match ? { ok: true, agentId: 'urn:uuid:' + match,
-        via: String(proved.agent.via) }
-        : { ok: false, code: String(proved.code || 'STS-AGENT-1038') };
+      let answer: Json;
+      if (match) {
+        answer = { ok: true, agentId: 'urn:uuid:' + match,
+          via: String(proved.agent.via) };
+      } else {
+        answer = { ok: false,
+          code: String(proved.code || 'STS-AGENT-1038') };
+        // The copy drops the mark the proof recorded. A door that tells a
+        // fault from a decision reads that mark, not the code member.
+        this.deps.errorCodes.mark(answer, String(answer.code));
+      }
       log.debug("Leaving Agents.agentForOauthClient(). Proved.");
       return answer;
     }
