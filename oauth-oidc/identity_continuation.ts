@@ -211,7 +211,7 @@ class IdentityContinuation {
     return home.unanswered
       ? IdentityContinuation.refusal('STS-CELL-0056',
         'temporarily_unavailable', home.why, HttpStatus.SERVICE_UNAVAILABLE)
-      : IdentityContinuation.refusal('STS-CELL-0056', 'invalid_grant',
+      : IdentityContinuation.refusal('STS-CELL-0056', 'invalid_request',
         home.why);
   }
 
@@ -694,7 +694,7 @@ class IdentityContinuation {
   private static limited(what: string): Refused {
     log.debug("Entering IdentityContinuation.limited(). " + what);
     log.debug("Leaving IdentityContinuation.limited().");
-    return IdentityContinuation.refusal('STS-AGENT-0958', 'invalid_grant',
+    return IdentityContinuation.refusal('STS-AGENT-0958', 'invalid_request',
       'The work would be continued with ' + what + ' than this service ' +
       'allows.');
   }

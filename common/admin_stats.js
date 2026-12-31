@@ -5072,8 +5072,8 @@ const AGENT_TOKEN_CLAIMS = [
   // And the clients a token descends from (#3426), which every token is
   // ended by: one from a claim set would say what a token ends with.
   'sts_oc', 'sts_origin_clients',
-  // And that its subject came from a token nobody verified, which only a
-  // token exchange says (`oauth2.ts`'s `exchangeAboutNobody()`).
+  // And that its subject came from a token nobody verified, which only this
+  // service says: `accessTokenUnsigned()` and WS-Trust's `jwtDraft()`.
   'sts_unverified_subject'
 ];
 

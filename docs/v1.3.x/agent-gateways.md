@@ -48,7 +48,7 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | Step | What happens | If it fails |
 |---|---|---|
 | 1 | An administrator registers the agent, with Alice as owner and sponsor, and [activates it](agents.md#lifecycle) | A pending agent gets nothing |
-| 2 | The agent's OAuth client is recorded as its credential, and the host it runs on as its host | An unknown host is refused |
+| 2 | The agent names the [host](agents.md#an-agent-names-its-host) it runs on, and the host names the application the agent signs in as. The agent's own OAuth client is left out unless it needs an application of its own | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
 | 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
 | 5 | The agent asks to pay, and is told that [a person has to approve it](agents.md#why-it-was-decided). The agent asks the realm for a token for that one payment, and Alice [approves](agent-approvals.md) it in the user portal | Without her answer, no token |
@@ -231,6 +231,18 @@ each gateway both ways. The second works with all three, and differs in this:
 | The depth the person's delegation needs | 1 | 2 |
 | A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
 | An approval of the agent's | is used by the gateway | carries over (below) |
+
+**Whom an access decision is about.** A tool's token carries `act.sub`, the
+party presenting the token now, and the top-level `actor` claim, the agent the
+delegation is held by. When the gateway is also an agent, the two are the
+same: the gateway's agent. When the gateway is only an application, `act.sub`
+is the gateway's client and `actor` is the agent it stands in for, so an
+access decision about the agent reads `actor`. That is a top-level claim, and
+RFC 8693 section 4.1 lets a decision consider those alongside the current
+actor. A nested `act` names an earlier party only and is never what a
+decision is about. The development companion's sample services read the
+subject the same way, so the films and the shipped code ask about the same
+agent.
 
 **The approval carries over only to the gateway directly below the agent.**
 The gateway's agent has to be on a delegation passed on by that agent, and

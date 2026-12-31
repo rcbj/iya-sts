@@ -345,6 +345,42 @@ class AgentCarryOver {
     return out;
   }
 
+  /**
+   * Whether a client may present a token for an agent (#3683): one of the
+   * agent's own active OAuth clients, or a gateway an application
+   * registered for one of them lists in `oauthAgentGateway`, by its
+   * client_id, its `urn:sts:client:` form or its application's identifier.
+   * The second is a gateway registered as an application, which stands in
+   * for the agent; a gateway also registered as an agent presents its own
+   * agent's token, and is the first.
+   *
+   * @param agent - the agent's identity (`agent:<uuid>`, or the uuid)
+   * @param clientId - the client the token was issued to
+   * @returns true when it may
+   * @throws Error when the agent's credentials could not be read
+   */
+  presents(agent: string, clientId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentCarryOver.presents().");
+    const own = this.clientsOf(agent);
+    if (own.indexOf(clientId) >= 0) {
+      log.debug("Leaving AgentCarryOver.presents(). Its own.");
+      return true;
+    }
+    const app = this.onlyFor(clientId);
+    const names = [clientId, CLIENT_URN + clientId].concat(
+      app && app.identifier ? [String(app.identifier)] : []);
+    const out = own.some((client: string): boolean => {
+      const mine = this.onlyFor(client);
+      return AgentCarryOver.listOf(mine && (mine.fields || {})
+        .oauthAgentGateway).some(function (one: string): boolean {
+        return names.indexOf(one) >= 0;
+      });
+    });
+    log.debug("Leaving AgentCarryOver.presents(). " + out);
+    return out;
+  }
+
   // The active OAuth clients of an agent. What cannot be read throws: the
   // caller answers that it could not be decided.
   private clientsOf(identity: string): string[] {
@@ -435,5 +471,7 @@ export = {
   carried: (query: CarryQuery): Carried | NotCarried | null =>
     shared.carried(query),
   gatewayOf: (approved: string, gateway: string): boolean =>
-    shared.gatewayOf(approved, gateway)
+    shared.gatewayOf(approved, gateway),
+  presents: (agent: string, clientId: string): boolean =>
+    shared.presents(agent, clientId)
 };

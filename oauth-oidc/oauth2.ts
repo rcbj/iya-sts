@@ -1071,6 +1071,13 @@ const PERSONA_CLAIMS = ['name', 'given_name', 'family_name',
 // ---------------------------------------------------------------------------
 const DIRECTORY_PERSONA_CLAIMS = ['name', 'given_name', 'family_name', 'email'];
 
+// What a token of the client_credentials grant is minted with only where it is
+// about more than the client itself: a person, a sign-in of theirs, or an
+// agent and the delegation it acts on (`untypedRefusal()`).
+const NAMES_A_PERSON = ['relationshipId', 'sts_agent', 'act', 'actor',
+  'subject', 'situation', 'sessionId', 'origin', 'sub_profile', 'session_id',
+  'auth_time', 'claims', 'assertionClaims', 'about_person', 'refresh_jti'];
+
 // A subject token whose cell its ID says, and no `jti` (placeBackChannel()).
 const SAML2_TYPE = 'urn:ietf:params:oauth:token-type:saml2';
 
@@ -5018,6 +5025,34 @@ class OAuth2Server {
   }
 
   /**
+   * Whether a token is refused because its client's stored subject type is
+   * not known (`pairwise_subjects.issuanceRefusal()`). A token of the
+   * client_credentials grant that names the client itself and no person is
+   * not: no `sub` of anybody is told by it. An agent's client is refused
+   * that one too, since what an agent holds may stand on a person's
+   * delegation; so is one that cannot be asked about.
+   *
+   * @param opts - what the token is minted with, or its `client_id` and
+   *   `grant` where nothing more is known yet
+   * @returns the refusal, or null
+   */
+  private untypedRefusal(opts: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.untypedRefusal().");
+    const untyped = pairwiseSubjects.issuanceRefusal(opts.client_id);
+    let out: Json = untyped || null;
+    if (untyped && opts.grant === 'client_credentials' &&
+        !NAMES_A_PERSON.some(function (name: string): boolean {
+          return !!opts[name];
+        })) {
+      const owner = this.exchangeClientAgent(String(opts.client_id));
+      out = owner.ok === true && !owner.agentId ? null : untyped;
+    }
+    log.debug("Leaving OAuth2Server.untypedRefusal(). " + !!out);
+    return out;
+  }
+
+  /**
    * Reserves the token's status-list index, then mints it: `accessToken()`
    * for every caller that can wait.
    *
@@ -5028,6 +5063,14 @@ class OAuth2Server {
   async accessTokenAsync(base: Json, opts: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.accessTokenAsync().");
+    // Behind the doors, which ask it first: a mint with no request of its own
+    // (the policy enforcement proxy's) meets it here.
+    const untyped = this.untypedRefusal(opts);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.accessTokenAsync(). Subject type.");
+      throw new AccessTokenRefused(log, this.deps.errorCodes.mark(untyped,
+                                                                 untyped.code));
+    }
     const reserved = await this.reserveAccessToken(base, opts);
     // Signed on libuv's thread pool (#820): this caller can wait.
     const plan = this.accessTokenUnsigned(base, reserved);
@@ -7435,7 +7478,9 @@ class OAuth2Server {
       log.debug("tokenSet(): the exchanged token's scope carries no " +
                 "openid, so no ID Token.");
     }
-    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid) {
+    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid &&
+        !(opts.grant === 'client_credentials' &&
+          pairwiseSubjects.issuanceRefusal(opts.client_id))) {
       // From `opts` and not from `issuing`: an ID Token carries no scope claim
       // and its audience is the CLIENT, so neither of the two things above
       // applies to it. Passing the derived audience here would readdress it to
@@ -8282,8 +8327,10 @@ class OAuth2Server {
     }
     helpers.log.debug("Leaving OAuth2Server.originalClientAct(). " +
                       clientId);
-    return OAuth2Server.actChainEntry(
-      OAuth2Server.clientActorSubject(clientId, namespaced), issuer);
+    // The entry itself is the one every agent path writes for the same
+    // party (`agent_act_chain.ts`'s `signInClient()`, rcbj 2026-12-30).
+    return require('./agent_act_chain').signInClient(subject, true,
+                                                     namespaced, issuer);
   }
 
   // ---------------------------------------------------------------------------
@@ -13006,7 +13053,9 @@ class OAuth2Server {
 
   // ---------------------------------------------------------------------------
   // THE NAMES A CLIENT ANSWERS TO AS AN AUDIENCE (#550): its client_id, the
-  // registry identifier of its entry, and every `oauthAudience` it declares.
+  // registry identifier of its entry, every `oauthAudience` it declares, and
+  // (#3682) `urn:sts:client:<client_id>`, the absolute URI its own
+  // client_credentials token is addressed to when it declares none.
   // Two readers: a `client_credentials` token's default audience, and the
   // actor_token rule that a token presented as the actor is addressed to
   // the exchanging client (or to this authorization server).
@@ -13047,6 +13096,9 @@ class OAuth2Server {
       add(all, one);
     });
     add(all, id);
+    if (id) {
+      add(all, OAuth2Server.clientUrn(id));
+    }
     if (entry) {
       add(all, entry.identifier);
     }
@@ -13075,6 +13127,21 @@ class OAuth2Server {
   // OpenID4VCI's, the protected scopes) keeps today's default, so every
   // resource server here still accepts what it accepted.
   // ---------------------------------------------------------------------------
+  /**
+   * The absolute URI a client is named by as a party (#3682): its client_id
+   * itself when that already is one, else `urn:sts:client:<client_id>`.
+   *
+   * @param clientId - the client_id
+   * @returns the URI
+   */
+  static clientUrn(clientId: string): string {
+    helpers.log.debug("Entering OAuth2Server.clientUrn().");
+    const out = /^[a-z][a-z0-9+.-]*:/i.test(clientId) ? clientId
+      : 'urn:sts:client:' + clientId;
+    helpers.log.debug("Leaving OAuth2Server.clientUrn().");
+    return out;
+  }
+
   /**
    * The audience a `client_credentials` token takes when the request named
    * nothing: the client's own, or an empty list to keep the default.
@@ -13112,8 +13179,15 @@ class OAuth2Server {
     }
     const names = self.clientAudienceNames(clientId);
     const id = String(clientId == null ? '' : clientId).trim();
+    // AN ABSOLUTE URI (#3682). RFC 9068 section 3's default is "a default
+    // resource indicator", and RFC 8707 section 2 makes a resource indicator
+    // an absolute URI, which a bare client_id is not. So a client declaring
+    // no `oauthAudience` is named by `urn:sts:client:<client_id>`, the form
+    // this service already writes for the same client in `sub` and in
+    // `act.sub`. Its readers here take it (`clientAudienceNames()`, and
+    // `applications.audienceNamesEntry()` for introspection).
     const audience = names.declared.length ? names.declared
-      : (id ? [id] : []);
+      : (id ? [OAuth2Server.clientUrn(id)] : []);
     log.debug("Leaving OAuth2Server.clientCredentialsAudience(). " +
               (audience.join(', ') || '(none)') + ".");
     return audience;
@@ -13371,7 +13445,7 @@ class OAuth2Server {
    * Issues the Kerberos token a token exchange asked for.
    *
    * @param c - `{ req, body, client, subject, subjectKerberos, act,
-   *   audiences, decision, base }`
+   *   unverifiedSubject, audiences, decision, base }`
    * @returns `{ token, response }`, or `{ error, code, description }`
    */
   async kerberosExchangeToken(c: Json): Promise<Json> {
@@ -13387,6 +13461,15 @@ class OAuth2Server {
                description: 'A Kerberos token is answered with its session ' +
                             'key, which is sent only over TLS; this request ' +
                             'arrived without it.' };
+    }
+    // A ticket has nowhere to say that its subject was not verified, and
+    // this service accepts one for its own SPN as that person's sign-in.
+    if (c.unverifiedSubject) {
+      log.debug("Leaving OAuth2Server.kerberosExchangeToken(). Not a " +
+                "verified subject.");
+      return { error: 'invalid_request', code: 'STS-OAUTH-1139',
+               description: 'A Kerberos token is issued only from a ' +
+                            'subject_token that was verified.' };
     }
     const audiences = (c.audiences || []).map(String);
     if (audiences.length !== 1) {
@@ -16230,6 +16313,14 @@ class OAuth2Server {
         'tenant "' + q.tenant + '" is not this authorization server\'s ' +
         'tenant ("' + realms.current().id + '"); a tenant is chosen by the ' +
         'path the request is sent to.');
+    }
+    // A subject type this service does not know (`issuanceRefusal()`), before
+    // anybody signs in for a response that could not be issued.
+    const untyped = pairwiseSubjects.issuanceRefusal(q.client_id);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). Subject " +
+                "type.");
+      return redirectable(untyped.code, untyped.error, untyped.description);
     }
     const types = String(q.response_type || '').split(/\s+/).filter(Boolean);
     const known = ['code', 'token', 'id_token', 'none'];
@@ -19094,6 +19185,13 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.groupsResponse(). Not live.");
       return;
     }
+    // Its answer names the person as the client knows them, as UserInfo's.
+    const untyped = pairwiseSubjects.issuanceRefusal(claims.client_id);
+    if (untyped) {
+      refuse(untyped.code, untyped.description);
+      log.debug("Leaving OAuth2Server.groupsResponse(). Subject type.");
+      return;
+    }
     // `username` is on every token about a person and on no
     // client_credentials token; the subject names the person now, as at
     // UserInfo, so a rename since the token was issued is answered for.
@@ -19296,6 +19394,18 @@ class OAuth2Server {
         'This access token was issued to a client whose registration was ' +
         'withdrawn or whose entry was deleted since, or that is not ' +
         'registered, and introspection reports it inactive.');
+    }
+    // UserInfo TELLS THE CLIENT A `sub` AND THE PERSON'S CLAIMS, now, so a
+    // client whose stored subject type is not known is answered nothing
+    // (`issuanceRefusal()`). The token itself is not ended: it is answered
+    // again once the client is corrected, and introspection, which tells a
+    // resource server what the token already says, still answers for it.
+    const untyped = pairwiseSubjects.issuanceRefusal(claims.client_id);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      log.debug("Leaving OAuth2Server.userinfoResponse(). Subject type.");
+      // error-code: none — marked above, STS-OAUTH-1133.
+      return challenge(401, 'invalid_token', untyped.description);
     }
     if (!hasScope(claims.scope, 'openid')) {
       errorCodes.mark(res, 'STS-OAUTH-0175');
@@ -19953,6 +20063,20 @@ class OAuth2Server {
       errorCodes.mark(res, replay.errorCode || 'STS-OAUTH-0158');
       log.debug("Leaving OAuth2Server.replayOrRefuseRedemption().");
       return self.oauthError(res, 400, replay.error, replay.description);
+    }
+
+    // THE STORED ANSWER IS AN ISSUANCE, so it is not given to a client whose
+    // stored subject type is not known (`issuanceRefusal()`). Last, so that
+    // every check above that revokes has run; the answer is kept, and is
+    // given once the client is corrected, within the code's lifetime.
+    const untyped = pairwiseSubjects.issuanceRefusal(done.client_id);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      log.debug("Leaving OAuth2Server.replayOrRefuseRedemption(). Subject " +
+                "type.");
+      // error-code: none — marked above, STS-OAUTH-1133.
+      return self.oauthError(res, untyped.status, untyped.error,
+                             untyped.description);
     }
 
     // Loud, because a client that redeems a code twice is doing something a
@@ -21871,6 +21995,31 @@ class OAuth2Server {
       return;
     }
 
+    // A CLIENT WHOSE STORED SUBJECT TYPE IS NOT KNOWN is issued nothing about
+    // a person by any grant (`untypedRefusal()`; client_credentials is about
+    // the client), asked before a device code, an auth_req_id or an assertion
+    // is spent. The two grants whose credential is presented
+    // twice when it was copied ask it themselves, once their replay checks
+    // have run: those revoke what was issued, which no refusal may prevent.
+    const untypedClient = function (): boolean {
+      log.debug("Entering untypedClient().");
+      const untyped = self.untypedRefusal({ client_id: client.client_id,
+                                            grant: grant });
+      if (untyped) {
+        errorCodes.mark(res, untyped.code);
+        // error-code: none — marked on the line above, STS-OAUTH-1133.
+        self.oauthError(res, untyped.status, untyped.error,
+                        untyped.description);
+      }
+      log.debug("Leaving untypedClient(). " + !!untyped);
+      return !!untyped;
+    };
+    if (grant !== 'authorization_code' && grant !== 'refresh_token' &&
+        untypedClient()) {
+      log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+      return;
+    }
+
     self.hostAtWork(req, String(client.client_id || ''), clientObservation,
                     grant);
     const respond = function (payload) {
@@ -22074,6 +22223,10 @@ class OAuth2Server {
                   "what became of it decides the answer.");
         return self.replayOrRefuseRedemption(res, codeKey, fingerprint,
                                              respond);
+      }
+      if (untypedClient()) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+        return;
       }
       if (record.expires < Date.now()) {
         authzCodes.delete(codeKey);
@@ -22916,6 +23069,12 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_grant',
                                consentProblem.description);
       }
+      // After every check that ends the grant, and before anything claims the
+      // token: it is good again once the client is corrected.
+      if (untypedClient()) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+        return;
+      }
       // -------------------------------------------------------------------
       // AN ONLINE REFRESH TOKEN ENDS WITH ITS SESSION (#118, OIDC Core
       // section 11). Only `offline_access` asks for access "even when the
@@ -23458,9 +23617,23 @@ class OAuth2Server {
                                                 userFor(client.client_id)),
         grant: 'client_credentials'
       };
+      // Where the client's stored subject type is not known, the token is
+      // about the client and says nothing of any person: nothing is looked up
+      // by its client_id, which a person may have too, and no device is
+      // recognised. What an administrator selected for access tokens is still
+      // added; in development mode an attribute's value is invented, and is
+      // nobody's. `tokenSet()` signs no ID Token beside it.
+      const itselfOnly = !!pairwiseSubjects.issuanceRefusal(client.client_id);
+      if (itselfOnly) {
+        Object.assign(minted, { registered_device: null,
+          authorization_details: grantIdentifiers(requestedDetails,
+                                                  { sub: clientSubject }) });
+      }
       const mintedWith = function (options: Json): Json {
         const all = Object.assign({}, minted, options);
-        all.user = Object.assign(userFor(client.client_id), { sub: all.sub });
+        all.user = itselfOnly
+          ? { sub: all.sub, username: client.client_id }
+          : Object.assign(userFor(client.client_id), { sub: all.sub });
         return all;
       };
       // AN AGENT'S OWN CLIENT (#3028) is asked about as that agent, and its
@@ -23845,6 +24018,9 @@ class OAuth2Server {
         audience: self.audienceClaim(requestedResources),
         resources: requestedResources,
         assertionClaims: carried,
+        // Its issuer says that it did not verify the subject.
+        unverified_subject: (checked.claims || {}).sts_unverified_subject ===
+          true || undefined,
         authorization_details: grantIdentifiers(requestedDetails, subject),
         // A person's own key is nobody else's word.
         asserted_by: checked.issuerKind === 'person' ? null
@@ -24074,6 +24250,8 @@ class OAuth2Server {
         audience: self.audienceClaim(requestedResources),
         resources: requestedResources,
         assertionClaims: carried,
+        unverified_subject:
+          !!(checked.attributes || {}).sts_unverified_subject || undefined,
         authorization_details: grantIdentifiers(requestedDetails, subject),
         asserted_by: checked.issuerKind === 'person' ? null
           : AgentPlatformGrant.origin(checked.issuer, checked.subject),
@@ -24446,6 +24624,16 @@ class OAuth2Server {
       return respond(deviceIssued);
     }
     if (grant === 'urn:ietf:params:oauth:grant-type:token-exchange') {
+      // A REFUSED subject_token OR actor_token IS `invalid_request` (#3682).
+      // RFC 8693 section 2.2.2 says MUST, for a token "invalid for any
+      // reason, or ... unacceptable based on policy", and the ID-JAG draft's
+      // section 4.3.4.3 repeats it. That covers a token about nobody held
+      // now, one whose home cell refuses its person, a SAML subject whose
+      // session has ended, and an agent's workload credential that is not
+      // its own. `invalid_grant` is the refresh and assertion grants' answer,
+      // not this one's. A token that could not be READ just now is still
+      // `temporarily_unavailable` (503): that says nothing about the token.
+      // Each refusal keeps its STS code.
       const subjectToken = String(body.subject_token || '');
       if (!subjectToken) {
         errorCodes.mark(res, 'STS-OAUTH-0224');
@@ -24620,14 +24808,14 @@ class OAuth2Server {
           return homeSays.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeSays.why)
-            : self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_grant',
+            : self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                               homeSays.why);
         }
         const held = self.samlSession(String(signedIn.sid || ''));
         if (!held) {
           errorCodes.mark(res, 'STS-AGENT-0944');
           log.debug("Leaving OAuth2Server.tokenGrant(). The session.");
-          return self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_grant',
+          return self.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                                  'The session of the SAML assertion has ' +
                                  'ended.');
         }
@@ -24955,7 +25143,7 @@ class OAuth2Server {
           return homeRefuses.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeRefuses.why)
-            : self.oauthError(res, 400, 'invalid_grant', homeRefuses.why);
+            : self.oauthError(res, 400, 'invalid_request', homeRefuses.why);
         }
         if (checked.ok) {
           const fromAssertion = self.assertionSubject(checked, client,
@@ -25092,7 +25280,7 @@ class OAuth2Server {
           // error-code: none — marked above: 1130 or 1131.
           return self.oauthError(res, unread
             ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
-            unread ? 'temporarily_unavailable' : 'invalid_grant', unread
+            unread ? 'temporarily_unavailable' : 'invalid_request', unread
             ? 'Whom the subject_token is about could not be read just now. ' +
               'The same request may be sent again.'
             : 'The subject_token is about nobody this authorization ' +
@@ -25121,7 +25309,7 @@ class OAuth2Server {
                             !behind.username)) {
           errorCodes.mark(res, 'STS-OAUTH-1131');
           log.debug("Leaving OAuth2Server.tokenGrant(). About nobody.");
-          return self.oauthError(res, 400, 'invalid_grant',
+          return self.oauthError(res, 400, 'invalid_request',
             'The subject_token is about nobody this authorization server ' +
             'holds now.');
         }
@@ -25141,7 +25329,7 @@ class OAuth2Server {
           return homeSays.unanswered
             ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                               'temporarily_unavailable', homeSays.why)
-            : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+            : self.oauthError(res, 400, 'invalid_request', homeSays.why);
         }
       }
       if (subjectVerified && subject.jti && stats.isRevoked(subject.jti)) {
@@ -25249,8 +25437,8 @@ class OAuth2Server {
           if (refused) {
             errorCodes.mark(res, refused.code);
             log.debug("Leaving OAuth2Server.tokenGrant(). The workload.");
-            // error-code: none — marked above: 0374 or 0375.
-            return self.oauthError(res, 400, 'invalid_grant',
+            // error-code: none — marked above: STS-AGENT-0374 or -0375.
+            return self.oauthError(res, 400, 'invalid_request',
                                    refused.sentence);
           }
           actorWorkload = workload;
@@ -25299,7 +25487,7 @@ class OAuth2Server {
             return actorRefused.unanswered
               ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                                 'temporarily_unavailable', actorRefused.why)
-              : self.oauthError(res, 400, 'invalid_grant', actorRefused.why);
+              : self.oauthError(res, 400, 'invalid_request', actorRefused.why);
           }
           const actorFrom = checkedActor.ok
             ? self.assertionSubject(checkedActor, client, 'actor_token')
@@ -25491,7 +25679,7 @@ class OAuth2Server {
             // error-code: none — marked above: 1130 or 1131.
             return self.oauthError(res, unread
               ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
-              unread ? 'temporarily_unavailable' : 'invalid_grant', unread
+              unread ? 'temporarily_unavailable' : 'invalid_request', unread
               ? 'Whom the actor_token is about could not be read just now. ' +
                 'The same request may be sent again.'
               : 'The actor_token is about nobody this authorization ' +
@@ -25511,7 +25699,7 @@ class OAuth2Server {
                 ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
                                   'temporarily_unavailable', actorHome.why)
                 // error-code: none — marked above: STS-CELL-0056.
-                : self.oauthError(res, 400, 'invalid_grant', actorHome.why);
+                : self.oauthError(res, 400, 'invalid_request', actorHome.why);
             }
           }
         }
@@ -25637,9 +25825,9 @@ class OAuth2Server {
         !subjectKerberos && !behind.person && self.exchangeAboutNobody(subject);
       // Whether the subject is from a token nobody verified: this one, or the
       // one that a token of this realm's own was issued from.
-      const unverifiedSubject = !subjectVerified ||
-        (!subjectAssertion && !subjectKerberos &&
-         subject.sts_unverified_subject === true);
+      const unverifiedSubject = !subjectVerified || (subjectAssertion
+        ? !!subjectAssertion.unverified
+        : !subjectKerberos && subject.sts_unverified_subject === true);
       if (!subjectAssertion && !subjectKerberos) {
         stats.recordAuthentication({
           presented: subject.username || subject.sub || 'urn:sts:exchanged',
@@ -26144,6 +26332,7 @@ class OAuth2Server {
         const minted = await self.kerberosExchangeToken({
           req: req, body: body, client: client, subject: subject,
           subjectKerberos: subjectKerberos, act: act,
+          unverifiedSubject: unverifiedSubject,
           audiences: issuedAudiences, decision: decision, base: base,
           agentSituation: self.agentClaimText(projected.situation) ||
             undefined,
@@ -26460,6 +26649,19 @@ class OAuth2Server {
                                            exchanger, agentRelationship,
                                            presentedStandIns)
             : agentActChain.issuedAct(act, issuedSub, actIssuer, exchanger);
+          // AND BENEATH IT, WHAT CAME BEFORE THE FIRST AGENT (rcbj,
+          // 2026-12-30): the client the person signed in to, or the parties
+          // the subject token's own chain names beneath its innermost agent
+          // — off this realm's own verified token only, and never twice
+          // (`agent_act_chain.ts`, *The parties before the first agent*).
+          // Only on a delegation's chain: an agent's own token, and an
+          // exchange the register was not read for, keep theirs. The
+          // outermost actor is unchanged, and nothing decides on the rest.
+          if (agentRelationship && agentActChain.forPerson(issuedSub)) {
+            tokenAct = agentActChain.withPriorParties(tokenAct,
+              agentActChain.priorParties(subject, ownToken,
+                                         namespacedClients, actIssuer));
+          }
           standIns = agentRelationship ? agentActChain.standInsFor(
             agentRelationship, presentedStandIns,
             gatewayEntry ? gatewayEntry.sub : '') : [];
@@ -28770,6 +28972,13 @@ class OAuth2Server {
       return undefined;
     }
     const clientId = String(caller.clientId);
+    const untyped = pairwiseSubjects.issuanceRefusal(clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.deviceAuthorizationRequest(). " +
+                "Subject type.");
+      return refuse(untyped.code, untyped.status, untyped.error,
+                    untyped.description);
+    }
     const flows = applications.declaredFlowsOf(clientId);
     if (flows && flows.grant_types && flows.grant_types.length &&
         flows.grant_types.indexOf(deviceAuthorization.GRANT_TYPE) < 0) {
@@ -28919,6 +29128,13 @@ class OAuth2Server {
       return undefined;
     }
     const clientId = String(caller.clientId);
+    const untyped = pairwiseSubjects.issuanceRefusal(clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
+                "Subject type.");
+      return refuse(untyped.code, untyped.status, untyped.error,
+                    untyped.description);
+    }
     // FAPI-CIBA section 5.2.2 (#142): the client authenticates as the
     // profile allows, and a client assertion is signed with its algorithms
     // and dated no later than it may be — the token endpoint's own checks.
@@ -29395,6 +29611,11 @@ class OAuth2Server {
     if (agentClient) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). An agent client.");
       throw new Error(agentClient.description);
+    }
+    const untyped = pairwiseSubjects.issuanceRefusal(record.clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.cibaPushTokens(). Subject type.");
+      throw errorCodes.mark(new Error(untyped.description), untyped.code);
     }
     const asked = record.agentApproval || null;
     const agentPush = asked ? await this.agentApprovalGrant({

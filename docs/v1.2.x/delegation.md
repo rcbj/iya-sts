@@ -451,7 +451,9 @@ declared issuer's assertion, or a Kerberos ticket. In development mode a token
 from elsewhere is exchanged without being verified, and brings an access token
 and no ID Token, whoever it names; that access token says
 `"sts_unverified_subject": true`, and nothing refreshed or exchanged from it
-brings an ID Token either. Nor does a token about nobody the service knows. A
+brings an ID Token either. A Kerberos ticket has nowhere to say it, so none is
+issued from such a token (`STS-OAUTH-1139`). Nor does a token about nobody the
+service knows bring an ID Token. A
 refresh keeps the `sub` of the first answer. `token_type` is `DPoP` when the
 exchange was made with a DPoP proof and `Bearer` otherwise.
 
@@ -459,7 +461,13 @@ exchange was made with a DPoP proof and `Bearer` otherwise.
 
 The token inside `OnBehalfOf` or `ActAs` is one this STS issued: a SAML 2.0
 or SAML 1.1 assertion, or a JWT in the `wsse:BinarySecurityToken` an RSTR
-carries one in.
+carries one in. Development mode also takes one it did not verify, and a token
+issued about its subject says so: a JWT in the claim
+`"sts_unverified_subject": true`, a SAML assertion in an attribute of that
+name. No Kerberos token is issued about them (`STS-WSTRUST-0095`). A relying
+party that does not know the claim or the attribute ignores it. Iya-STS reads
+it at every door: such a token brings no ID Token and starts no session, in
+this realm or in one that trusts it.
 What is issued is chosen by `wst:TokenType`:
 
 | `wst:TokenType` | Issued |

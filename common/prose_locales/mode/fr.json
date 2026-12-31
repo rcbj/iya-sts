@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "Un publicBaseUrl qui n’est pas en https est refusé (STS-XACML-0188) : la connexion du mécanisme de session y renvoie un code d’autorisation et son cookie de session est Secure."
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "Un acte que l'approbation à deux personnes retient attend un second administrateur"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "Avec admin.dualControl activé, chacun de ces actes s'exécute quand son seul administrateur le demande, et le journal d'audit consigne que personne d'autre ne l'a approuvé et pourquoi (STS-ADMIN-1161). LDAP et SCIM effectuent les modifications qu'ils refusent en mode produit."
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "Avec admin.dualControl activé, l'acte est retenu jusqu'à ce qu'un second administrateur, différent, l'approuve. Il s'exécute encore sur la parole d'un seul quand personne d'autre ne pourrait le décider, comme dans une configuration neuve avec un seul administrateur (STS-ADMIN-0976)."
+  },
   "mode.requirements.own-audiences.what": {
     "en": "81c80061e9773cbd",
     "text": "Une assertion signée par une autre partie n'est acceptée que si elle nomme ce service"

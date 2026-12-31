@@ -89,8 +89,9 @@ const WRITERS = {
       'SCIM']
   },
   'entryNamedByRole': {
-    'ldap/ldap_server.js': [2, 'roleHolderAdded(), and putEntry() for every ' +
-      'other door that makes a person or an application']
+    'ldap/ldap_server.js': [1, 'putEntry() for every other door that makes ' +
+      'a person or an application; roleHolderAdded() asks ' +
+      'entryNamedByRoleWhy(), the same question whatever the mode (#3670)']
   },
   'adoptEntry': {
     'common/cell_rehome.ts': [2, 'a person and their devices, moved']
@@ -1272,10 +1273,14 @@ async function run(t) {
   log.debug("Leaving run().");
 }
 
+// ASKED AS PRODUCT ASKS IT (#3670): development asks no second
+// administrator (`dual_control_kit.js`).
 module.exports = {
   name: 'dual_control_doors',
   describe: 'two-person approval holds every management API act that can ' +
             'make somebody hold a console role, and judges it again when it ' +
             'is approved (#3279)',
-  run: run
+  run: function (t) {
+    return require('./dual_control_kit').inProduct(t, run);
+  }
 };

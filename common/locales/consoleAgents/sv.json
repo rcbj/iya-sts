@@ -156,5 +156,7 @@
   "governance.approvers": "Vem som godkänner",
   "governance.signed": "Undertecknad",
   "governance.rowSigned": "Som undertecknad",
-  "governance.rowChanged": "Inte undertecknad i nuvarande form"
+  "governance.rowChanged": "Inte undertecknad i nuvarande form",
+  "hosts": "Agentvärdar",
+  "hostsNote": "Ange applikationen på värden och ge inte den här agenten en egen OAuth-klient, om den inte behöver en egen applikation."
 }

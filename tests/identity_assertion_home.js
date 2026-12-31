@@ -148,7 +148,7 @@ function child() {
       says = { ok: false, why: 'the account is disabled at home' };
       const no = await chain(one[1], one[2]);
       note(!no.issued && no.status === HttpStatus.BAD_REQUEST &&
-           no.json.error === 'invalid_grant' &&
+           no.json.error === 'invalid_request' &&
            no.asked.join() === person, '2. and is issued nothing ' +
         'where home says no', no.status + ' ' + JSON.stringify([no.asked,
           no.json]).slice(0, 400));
@@ -180,7 +180,7 @@ function child() {
            .slice(0, 400));
     says = { ok: false, why: 'the account is disabled at home' };
     const refused = await refresh();
-    note(!refused.issued && refused.json.error === 'invalid_grant' &&
+    note(!refused.issued && refused.json.error === 'invalid_request' &&
          refused.asked.join() === person, '5. and not where home says no',
          refused.status + ' ' + JSON.stringify([refused.asked,
            refused.json]).slice(0, 400));
@@ -246,7 +246,7 @@ function child() {
          whole.status + ' ' + JSON.stringify(whole.json).slice(0, 400));
     directory.deletePerson('uid=' + WHO + ',' + directory.usersDn());
     const gone = await chain(last.id_token, 'id_token');
-    note(!gone.issued && gone.json.error === 'invalid_grant' &&
+    note(!gone.issued && gone.json.error === 'invalid_request' &&
          helpers.nameForSubject(person) === '', '10. a person who was ' +
       'deleted is issued nothing', gone.status + ' ' +
       JSON.stringify(gone.json).slice(0, 400));

@@ -319,9 +319,66 @@ in any case and kept as written; an attribute that overrides a setting also
 takes the words the setting does (`yes`, `no`, `on`, `off`, `1`, `0`). The
 attribute holds one value, so change it with a `replace`: an `add` beside a value
 already there is refused. An entry that already holds a wrong value can still be
-changed, and the value can be replaced or deleted. No other attribute's value is
-checked this way over LDAP, except that a private key is refused where others
-could read it.
+changed, and the value can be replaced or deleted.
+
+**A subject type and a step-up requirement are checked over LDAP as they are on
+the console.** An add or a modify that gives `oauthSubjectType`,
+`oauthStepUpAcrValues` or `oauthStepUpMaxAge` a value the console does not take
+is refused with `constraintViolation` (19), and nothing is stored. The subject
+type is `public`, `pairwise` or `ephemeral`, in lower case; the `acr` values are
+printable ASCII with no double quote or backslash, separated by spaces; the
+maximum age is a whole number of seconds. Each attribute holds one value, under
+its own name with no option such as `;binary`, so change it with a `replace`: an
+`add` beside a value already there is refused. An entry that already holds
+another value can still be changed, and the value can be replaced or deleted. An
+entry that holds several values keeps them in their order: a `replace` may leave
+some out, and may not reorder them. One rule of the console's is not asked here,
+because it is about several attributes and an LDIF may write them in any order:
+a pairwise client whose redirect URIs are on several hosts needs an
+`oauthSectorIdentifierUri`, and is refused its tokens until it has one.
+No other attribute's value is checked this way over LDAP, except that a private
+key is refused where others could read it.
+
+**A stored `oauthSubjectType` that is not a subject type stops issuance about
+people.** An empty value is `public`, and `public` is read in any case. For any
+other value than `public`, `pairwise` or `ephemeral`, Iya-STS cannot say which
+`sub` the client should be told, so nothing about a person is issued to that
+client until the value is corrected or cleared. A token about the client itself
+still is: the `client_credentials` grant, with no ID Token, and a GNAP grant
+approved with nobody asked. Such a token says nothing of any person. In
+development mode, an attribute selected for access tokens is still in it, with
+an invented value. An agent's client is refused those too. The attribute takes
+one value. Several on an entry that mean different types, `pairwise` beside an
+empty one included, are treated the same way; several that all mean `public`,
+such as `public` beside `Public`, are `public`. The client is answered
+`unauthorized_client`; `invalid_token` at UserInfo and the groups endpoint;
+`request_denied` by GNAP; and `credential_request_denied` at the OpenID4VCI
+credential endpoints. **What the client holds is not revoked, and works again
+once the value is corrected**: its access and refresh tokens, a device code, a
+GNAP grant with the approval given to it, and a deferred credential. An
+authorization code is the exception: it is spent when it is first presented,
+whatever the answer, so a person whose code was presented meanwhile signs in
+again. Only where `oauth2.codeReplayIdempotent` is on and in force does a
+refused first presentation leave the code good for the rest of its lifetime.
+Sign-out, revocation and introspection go on as usual. So do Shared Signals
+events, except `session-established`, `session-presented` and `account-enabled`,
+which only announce access and are not sent to that client. A client Iya-STS
+hosts is held to this too: a wrong value on `sts-admin-console`, for example,
+closes the console until the value is corrected over LDAP or through
+`/admin-api` with another client's token. The log names the application and the
+value under `STS-REG-0396`, once in each process and again if a corrected value
+comes back, and each refusal is recorded under `STS-OAUTH-1133`; events that are
+not sent are recorded there the same way, once for a stream and value. A value
+stored under an attribute option, such as `oauthSubjectType;binary`, counts as a
+value beside the attribute's own, and the application's page does not show it.
+To remove it over LDAP, delete `oauthSubjectType;binary` by that name: a
+`replace` of `oauthSubjectType` leaves it. The next write Iya-STS itself makes
+to the entry removes it too, a change on the application's page or a use of the
+client that is recorded there, and the client is then served by the attribute's
+own value. The page shows the value held beside the ones the attribute takes.
+**Choose the correction with care:**
+`public` keeps the `sub` a client served as public already holds, and `pairwise`
+or `ephemeral` gives its users another one.
 
 **RFC 7591 registrations live here too.** `POST /oauth2/register` writes an
 entry, and RFC 7592's read, update and delete operate on it. The whole

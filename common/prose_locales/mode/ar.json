@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "يُرفض publicBaseUrl الذي ليس https (STS-XACML-0188): يُرجع تسجيل الدخول في آلية الجلسة رمز تفويض إلى هناك ويكون cookie الجلسة Secure."
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "الإجراء الذي تعلّقه موافقة شخصين ينتظر مسؤولًا ثانيًا"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "عند تفعيل admin.dualControl يُنفَّذ كل إجراء من هذا النوع عندما يطلبه مسؤوله الوحيد، ويسجّل سجل التدقيق أن أحدًا آخر لم يوافق عليه ولماذا (STS-ADMIN-1161). ويُجري LDAP وSCIM التغييرات التي يرفضانها في وضع المنتج."
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "عند تفعيل admin.dualControl يُعلَّق الإجراء حتى يوافق عليه مسؤول ثانٍ مختلف. ويظل يُنفَّذ بكلمة شخص واحد حين لا يستطيع أحد غيره البت فيه، كما في إعداد جديد فيه مسؤول واحد (STS-ADMIN-0976)."
+  },
   "mode.requirements.own-audiences.what": {
     "en": "81c80061e9773cbd",
     "text": "لا يُقبل تأكيد وقّعه طرف آخر إلا عندما يسمّي هذه الخدمة"

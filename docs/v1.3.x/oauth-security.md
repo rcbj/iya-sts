@@ -1339,6 +1339,11 @@ nothing, so it carries the same framing clauses as every other page.
   text) carries a narrower policy: no `style-src` and no `img-src`, with
   `frame-ancestors` and `base-uri` kept. Only HTML pages keep the base
   policy's inline styles and `data:` images, which some of them use.
+- **`Pragma: no-cache`** beside `Cache-Control: no-store` on every answer
+  of the token endpoint, `/oauth2/token`, errors included. RFC 6749
+  section 5.1 requires both on a token response. `Pragma` is obsolete in
+  HTTP/1.1 (RFC 9111 section 5.4), and is sent for that requirement
+  (#3682).
 - **`Cross-Origin-Resource-Policy: same-site`** on every response, so
   another site cannot embed what this service answers in a page of its own.
   `same-site` rather than `same-origin`, because this host's other listeners

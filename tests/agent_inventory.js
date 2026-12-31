@@ -55,7 +55,7 @@ const DELEGATIONS = [
 function rows(broken) {
   log.debug('Entering rows().');
   const out = new AgentInventory({
-    register: () => ({ viewOf: (one) => one,
+    register: () => ({ viewOf: (one) => one, inheritedOf: () => [],
       ids: () => ['a1', 'a2'], one: (id) => held(id.slice(1)) }),
     delegations: () => ({
       delegatorsOf: () => broken ? { ok: false }

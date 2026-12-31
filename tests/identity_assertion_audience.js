@@ -24,12 +24,13 @@
 //    its servers' is an outside server's.
 // 2. With the public base pinned, under another Host name, a server of
 //    this process is still one, judged by its own configuration.
-// 3. The same audience twice is one audience, issued once as one value. A
+// 3. The same audience twice is two audience values, and the draft's section
+//    4.3.3 makes more than one invalid_request (STS-AGENT-0901, #3682). A
 //    variant spelling of a listed value is not that value (STS-AGENT-0908).
 // 4. A value that is not one canonical issuer identifier cannot be listed:
 //    user information, an upper-case host, an explicit default port, a dot
 //    segment, a lone root slash (STS-REG-0384).
-// Every refusal is invalid_target, carries no code to the client and
+// Every other refusal is invalid_target, carries no code to the client and
 // records its code.
 // ===========================================================================
 
@@ -311,9 +312,9 @@ function childMain() {
 
     // --- 3. One audience, spelled once.
     const twice = await ask('a', [world.d.trustsAs, world.d.trustsAs]);
-    note(twice.status === HttpStatus.OK &&
-      claimsOf(twice).aud === world.d.trustsAs,
-    '3. the same audience twice is one, and the assertion names it once',
+    note(twice.status === HttpStatus.BAD_REQUEST && twice.json &&
+      twice.json.error === 'invalid_request' && !twice.json.access_token,
+    '3. the same audience twice is two values, and invalid_request',
     brief(twice));
     const variant = world.d.trustsAs.replace('http://127.0.0.1:',
       'http://127.0.0.1:0');

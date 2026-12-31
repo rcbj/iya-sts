@@ -3669,6 +3669,20 @@ source scan quotes verbatim stays in that file.
   redirect URI and no `sector_identifier_uri` is registered without
   complaint and has no sector, which is what a receiver that only asks for
   its own tokens looks like. It was sent the public `sub`.
+* **NEW ACCESS IS NOT ANNOUNCED TO A CLIENT THAT IS ISSUED NOTHING**
+  (`untypedReceiver()`, STS-OAUTH-1133): one whose stored subject type is not
+  known. The types are `ssf_events.js`'s `ANNOUNCES_ACCESS`, and a type is on
+  that list only when it can do nothing but announce access:
+  `session-established`, `session-presented` and `account-enabled`. Every other
+  is sent, because it ends or reduces access or may
+  (`token-claims-change`, `credential-change`, `assurance-level-change`,
+  `device-compliance-change` and `risk-level-change` move both ways; an
+  `opt-in` or `opt-out-cancelled` says the ending events are coming again).
+  A new event type is asked this question. **The withholding is recorded once
+  per stream and value held, per process**, and again once the client was read
+  as known (`withholdUntyped()`, `common/said_once.ts`, bounded by
+  `MAX_UNTYPED_NOTED`, no timer), because `session-presented` may be sent at
+  every use of a session. The report says it was not sent every time.
 * **`application_sessions.ts`'s `applicationOf()` throws when the registry is
   there and cannot be read**, and `scope()` withholds. Null is only for a
   process with no registry and a stream no application owns.

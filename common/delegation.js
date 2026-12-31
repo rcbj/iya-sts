@@ -1140,13 +1140,12 @@ function agentIdOf(value) {
 }
 
 // THE APPLICATION AN AGENT ACTS THROUGH, AND THE ONE PLACE THAT SAYS SO.
-// Today it is the application of the agent's own OAuth client: the one in
-// use, else one it held before, so what a revoked client did is still drawn
-// inside the application it was. That is also the agent HOST's application,
-// because a host is found by a client id its application registers
-// (`agent_hosts.ts`, `hostsOfClient()`). When #3597 has an agent name its
-// host directly, the `client` line below becomes the host's application and
-// nothing else in the picture changes: every nesting reads this function.
+// It is the application of the agent's own OAuth client: the one in use,
+// else one it held before, so what a revoked client did is still drawn
+// inside the application it was. An agent with no client of its own that
+// names an agent host acts through the host's application (#3695), which
+// `agents.clientOf()` answers, so nothing else in the picture changes:
+// every nesting reads this function.
 /**
  * Returns the application an agent acts through, or '' when the value is
  * no registered agent or it has none.
@@ -1210,7 +1209,8 @@ function agentsInApplication(node) {
       if (!agents.recordsClient(name)) {
         return;
       }
-      agents.holders('oauth-client', name).forEach(function (held) {
+      // An agent its application stands in for acts through it too (#3695).
+      agents.holdersOfClient(name).forEach(function (held) {
         const id = String(held.identifier || '').toLowerCase();
         if (id && out.indexOf(id) < 0) {
           out.push(id);

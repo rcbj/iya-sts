@@ -167,6 +167,7 @@ import realms = require('../common/realms');
 import stats = require('../common/admin_stats');
 import audit = require('../common/audit');
 import applications = require('../common/applications');
+import SaidOnce = require('../common/said_once');
 import adminConsole = require('../admin-ui/admin');
 import authn = require('../authn/authn');
 import subjects = require('./ssf_subjects');
@@ -352,6 +353,9 @@ class SharedSignals {
   private readonly riscBurst: { open: number, scheduled: boolean,
     byType: Map<string, Json> } = { open: 0, scheduled: false,
                                     byType: new Map() };
+
+  // What `withholdUntyped()` has recorded, by owning client; bounded.
+  private readonly untypedNoted = new SaidOnce(SsfProperties.MAX_UNTYPED_NOTED);
 
   /**
    * Builds the transmitter from its dependencies.
@@ -781,7 +785,10 @@ class SharedSignals {
       ? String(copy.session.id || '') : '';
     try {
       const pairwise = require('../oauth-oidc/pairwise_subjects');
-      user.sub = pairwise.subjectFor(owner, String(user.sub), session);
+      // `toldSubject()`, which refuses no client over its stored subject type:
+      // an event here may be the one that ends the person's access there. One
+      // that only announces access was refused before (`untypedReceiver()`).
+      user.sub = pairwise.toldSubject(owner, String(user.sub), session);
       // THE PERSON'S DEVICE BY THE SAME RULE (#164 phase 6): the `device_id`
       // this client's tokens carry — the register's id for a public client,
       // a sector-derived one for a pairwise client, and NONE for an
@@ -810,6 +817,67 @@ class SharedSignals {
     }
     log.debug('Leaving SharedSignals.subjectForReceiver().');
     return copy;
+  }
+
+  // NEW ACCESS IS NOT ANNOUNCED TO A CLIENT THAT IS ISSUED NOTHING: one whose
+  // stored subject type is not known (`pairwise_subjects.issuanceRefusal()`).
+  // Only for the types that can do nothing else
+  // (`ssf_events.ANNOUNCES_ACCESS`); every other event may end or reduce
+  // access, and is sent.
+  /**
+   * Whether an event is withheld from a stream because its owning client is
+   * issued nothing until its registration is corrected.
+   *
+   * @param record - the stream
+   * @param uri - the event type
+   * @returns true where it is withheld
+   */
+  untypedReceiver(record: Json, uri: string): boolean {
+    const { log, events, realms } = this.deps;
+    log.debug('Entering SharedSignals.untypedReceiver().');
+    const announces = events.ANNOUNCES_ACCESS.indexOf(uri) >= 0;
+    const withheld = announces &&
+      !!require('../oauth-oidc/pairwise_subjects')
+        .issuanceRefusal(record && record.createdBy);
+    if (announces && !withheld) {
+      // Known (again): the same value later is recorded again, on every
+      // stream of the client.
+      this.untypedNoted.forget([realms.currentId(),
+                                String((record && record.createdBy) || '')]);
+    }
+    log.debug('Leaving SharedSignals.untypedReceiver(). ' + withheld);
+    return withheld;
+  }
+
+  // THE RECORD OF AN EVENT WITHHELD SO IS ONE ROW PER STREAM AND VALUE HELD,
+  // PER PROCESS, never one per event: `session-presented` may be sent at every
+  // use of a session. It is recorded again where the value comes back after
+  // the client was read as known (`untypedReceiver()`, `said_once.ts`). It is
+  // bounded and has no timer, and past the bound one last line says that no
+  // more are recorded. The report is the caller's every time.
+  private withholdUntyped(code: string, record: Json, uri: string,
+                          report: TransmitReport): TransmitReport {
+    const { log, realms, applications, errorCodes } = this.deps;
+    log.debug('Entering SharedSignals.withholdUntyped().');
+    const most = SsfProperties.MAX_UNTYPED_NOTED;
+    const client = String(record.createdBy);
+    const due = this.untypedNoted.due([realms.currentId(), client],
+      [String(record.stream_id),
+       applications.clientConfigOf(client).subject_type_held]);
+    if (!due) {
+      log.debug('Leaving SharedSignals.withholdUntyped(). Recorded before.');
+      return report;
+    }
+    if (due === 'last') {
+      log.warn(errorCodes.tag(code) + 'ssf: events were withheld ' +
+               'on more than ' + most + ' streams whose client\'s ' +
+               'oauthSubjectType is not a subject type; no more are recorded ' +
+               'by this process.');
+      log.debug('Leaving SharedSignals.withholdUntyped(). The last.');
+      return report;
+    }
+    log.debug('Leaving SharedSignals.withholdUntyped(). Recorded.');
+    return this.transmitRefused(code, record, uri, report);
   }
 
   // Every SET goes out through here, and while it is being signed and pushed
@@ -983,6 +1051,18 @@ class SharedSignals {
                'them. A stream with an EMPTY list is about everybody or ' +
                'nobody depending on ssf.defaultSubjects, which this ' +
                'transmitter publishes as default_subjects.' }));
+    }
+
+    if (this.untypedReceiver(record, uri)) {
+      log.debug('Leaving SharedSignals.transmitNow(). The owning client is ' +
+                'to be corrected.');
+      return Promise.resolve(this.withholdUntyped('STS-OAUTH-1133',
+        record, uri, {
+          ok: false, delivered: false, jti: '',
+          why: 'The oauthSubjectType of the client that owns this stream is ' +
+               'not a subject type, so nothing about a person is issued to ' +
+               'that client and no new access is announced to it. ' +
+               'Correct it on /admin/applications.' }));
     }
 
     // SSF'S OWN TWO EVENTS NAME THE STREAM (#144). Sections 8.1.4.1 and 8.1.5:

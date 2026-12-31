@@ -314,8 +314,10 @@ class IdentityAssertionTargets {
     if (party) {
       // An ephemeral `sub` is another one at every sign-in, so that server
       // could never find the person by it.
-      out = typeOf(party) === 'ephemeral' ? ''
-        : String(require('./pairwise_subjects').subjectFor(party, localSub));
+      // And a party whose stored subject type is not known has none to state.
+      const pairwise = require('./pairwise_subjects');
+      out = typeOf(party) === 'ephemeral' || pairwise.issuanceRefusal(party)
+        ? '' : String(pairwise.subjectFor(party, localSub));
     } else {
       out = typeOf(clientId) === 'public' ? localSub : '';
     }

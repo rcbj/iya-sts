@@ -3458,8 +3458,18 @@ runs the write again inside the claim, the same way the roster's claim does.
 An OpenID Federation registration takes the same claim on its client_id
 (`oauth2.ts`, `registerFederatedClient()`, STS-AGENT-1033), because that
 client_id is the remote Entity Identifier, a name another writer could be
-giving another application at the same moment. `writeApplication()` itself is
+giving another application at the same moment. So does a registration from a
+Client ID Metadata Document (#3618, `oauth-oidc/client_id_metadata.ts`,
+STS-OAUTH-1114). **Where a door also takes the claim on a client_id's document
+(`aloneForClientIds()` here), it takes that one first and keeps it until the
+write has answered**, so an add claims its names in `ldapAddNow()`, as a modify
+and a rename do, and only its DN and usernames in `claimingTheAdd()`.
+`writeApplication()` itself is
 synchronous and cannot wait for a claim, so its async callers take it.
+**What the values and the attributes' own names decide is refused before an
+add, a modify or a rename claims the names it brings** (`objectNameRefusal()`,
+`flagRefusal()`, `checkedValueRefusal()`; a rename asks the first only). An add
+claims the names it will store. A refusal inside a claim gives it back.
 
 **On an application that a host with Agent Supervisors or operation classes
 of its own names, a change of those names is a Security Administrator's**
@@ -5329,6 +5339,25 @@ at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
 
+## The names taken for an attribute
+
+**An entry is an object with a member per attribute, so a name every object
+answers to is not taken for one** (`objectNameRefusal()`, `STS-LDAP-0313`,
+undefinedAttributeType, 17): an add, a modify and a rename are asked, before
+anything is stored, about every type they GIVE, the RDN's own included, in any
+case and with any option. `namesObjectMember()` asks `Object.prototype` and
+keeps no list; today it knows `constructor` and `__proto__`, since a type is
+held lower-cased. Taking one away is never refused, because a store may hold
+one, and `knownName()` keeps a custom attribute from being called by one.
+
+**A table looked up by a name a client chose has no prototype, or the lookup is
+of the object's own members**: `CANONICAL_NAMES`, `EQUALITY_INDEXED`,
+`matchable()`, `toSearchEntry()`, `attributeSnapshot()`, the compare handler
+and `persistence/directory_merge.js`. A new table of that kind is made the same
+way. Stored entries are NOT converted: a row read back from a store is a plain
+object, so a new lookup by a client's name asks `hasOwnProperty`.
+`tests/ldap_attribute_names.js` holds all of it.
+
 ## Two things a write or a policy says in its own words (2026-12-23)
 
 `pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
@@ -5337,13 +5366,24 @@ already there can be taken off. **`flagRefusal()` is the same pattern for an
 application's true-or-false attributes (#3619, `STS-REG-0394`, 19)**: it asks
 `applications.flagWriteProblem()`, the console's own grammar, of the values a
 write ADDS, so an entry holding a wrong one can still be changed, and a second
-value beside the held one is refused, an empty one counted, because the registry
-reads the first value as stored. Both are asked by the add and modify
-handlers and not by `putEntry()`, so no internal writer meets them. An
-application's OTHER checked attributes are still not asked over LDAP.
-`policyNames()` asks which groups a policy names
-of the parsed document, so an escaped or CDATA name is the name the PDP
-compares.
+value beside the held one is refused, an empty one counted.
+**`checkedValueRefusal()` is the same pattern for `oauthSubjectType`,
+`oauthStepUpAcrValues` and `oauthStepUpMaxAge` (`STS-REG-0395`, 19)**, through
+the same `singleValueWriteProblem()`:
+`applications.checkedValueWriteProblem()` runs the console's own check of each
+value a write ADDS and of a first value it changes,
+refuses a second value or a new order (an empty value counts as a value) and an
+attribute option (`;binary`), and leaves a held one alone; taking a value away
+is never refused. An add is asked about every value sent, a type named twice
+included (`ldapValuesByType()`), and stores nothing for a type sent with no
+values, so what is stored is what was asked about.
+It asks about the value and never about the entry: the sector rule needs the
+redirect URIs and the sector URI too, an LDIF writes them in any order, and
+`pairwise_subjects.ts` refuses such a client at issuance. All three
+are asked by the add and modify handlers and not by `putEntry()`, so no internal
+writer meets them. An application's OTHER checked attributes are still not asked
+over LDAP. `policyNames()` asks which groups a policy names of the parsed
+document, so an escaped or CDATA name is the name the PDP compares.
 
 ## Two-person approval: LDAP and SCIM give nobody an administrator role (#3279)
 

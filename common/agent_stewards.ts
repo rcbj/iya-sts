@@ -202,7 +202,9 @@ class AgentStewards {
     if (!bundle) {
       throw new Error('the credentials of an agent could not be read');
     }
-    const out = bundle.credentials.filter(
+    // One with no client of its own has its hosts' (#3695).
+    const out = bundle.credentials.concat(this.deps.agents()
+      .inheritedOf(held)).filter(
       (cred: Json) => cred.kind === 'oauth-client').map(
       (cred: Json) => String(cred.ref));
     log.debug("Leaving AgentStewards.clientsOf(). " + out.length);

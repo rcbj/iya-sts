@@ -4116,6 +4116,13 @@ class AdminConsole {
       // therefore handed the longest DN in the store a third of the table while
       // the attributes — the column with everything in it — got squeezed.
       'th.dn,td.dn{width:26%}th.from,td.from{width:8%}' +
+      // A COLUMN OF SHORTENED IDENTIFIERS (rcbj, 2026-12-30), the list of
+      // delegations to agents first. Each value is `shortened()`'s, the whole
+      // of it in the title, so the column is given a little more than the
+      // shortened value needs and is not allowed to wrap it; the cells beside
+      // it (`td.short`) hold shortened values too and keep each on its line.
+      'th.ident,td.ident{width:9.5rem;white-space:nowrap}' +
+      'td.short{white-space:nowrap}' +
       // A cell of short counted facts, one per line. Without the nowrap the
       // browser breaks "0 session(s)" across two lines in a narrow column and
       // the number ends up on a line of its own, reading as a value with no

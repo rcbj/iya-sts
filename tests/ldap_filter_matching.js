@@ -75,7 +75,13 @@ const SEARCHES = [
   ['(uid=load-mixedcas)', false, 'a uid that is not hers, in any case'],
   ['(memberUid=exactvalue)', false,
    'memberUid (caseExactIA5Match, RFC 2307) is still exact'],
-  ['(memberUid=ExactValue)', true, 'and matches as stored']
+  ['(memberUid=ExactValue)', true, 'and matches as stored'],
+  ['(constructor=Load-MixedCase)', false,
+   'a name every object answers to is one the entry does not hold'],
+  ['(&(objectClass=inetOrgPerson)(__proto__=Load-MixedCase))', false,
+   'and so in an AND'],
+  ['(|(uid=nobody-here)(constructor=Load-MixedCase))', false,
+   'and in an OR']
 ];
 
 // --- A. the matcher ----------------------------------------------------------
@@ -218,6 +224,10 @@ function narrowingBridge(rows) {
   const answer = function (name, args) {
     asked[name] = (asked[name] || 0) + 1;
     if (name === 'equalUnder') {
+      if (['name', 'mail'].indexOf(args[2]) < 0) {
+        // What `directory_queries.js` answers a kind it has no column for.
+        throw new Error('equalUnder has no kind ' + args[2]);
+      }
       const column = args[2] === 'mail' ? 'mail' : 'uid';
       const wanted = String(args[3]).trim().toLowerCase();
       return Array.from(rows.values()).filter(function (r) {

@@ -299,6 +299,35 @@ async function clientsOwn() {
   log.debug("Leaving clientsOwn().");
 }
 
+// The JWT that `/sts` issues CLIENT about whoever `token` names, or "" where
+// it refuses.
+async function wsTrustJwt(token) {
+  log.debug("Entering wsTrustJwt().");
+  const trust = "http://docs.oasis-open.org/ws-sx/ws-trust/200512";
+  const type = "urn:ietf:params:oauth:token-type:jwt";
+  const response = await fetch(realmBase + "/sts", { method: "POST",
+    headers: { "Content-Type": "application/soap+xml" },
+    body: '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" ' +
+      'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-' +
+      'wssecurity-secext-1.0.xsd"><s:Header><wsse:Security>' +
+      "<wsse:UsernameToken><wsse:Username>" + CLIENT + "</wsse:Username>" +
+      "<wsse:Password>" + SECRET + "</wsse:Password></wsse:UsernameToken>" +
+      "</wsse:Security></s:Header><s:Body><wst:RequestSecurityToken " +
+      'xmlns:wst="' + trust + '"><wst:RequestType>' + trust + "/Issue" +
+      "</wst:RequestType><wst:TokenType>" + type + "</wst:TokenType>" +
+      '<wsp:AppliesTo xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/' +
+      'policy"><wsa:EndpointReference xmlns:wsa="http://www.w3.org/2005/08/' +
+      'addressing"><wsa:Address>https://' + CLIENT + ".example</wsa:Address>" +
+      "</wsa:EndpointReference></wsp:AppliesTo><wst:OnBehalfOf>" +
+      '<wsse:BinarySecurityToken ValueType="' + type + '">' + token +
+      "</wsse:BinarySecurityToken></wst:OnBehalfOf>" +
+      "</wst:RequestSecurityToken></s:Body></s:Envelope>" });
+  const text = await response.text();
+  log.debug("Leaving wsTrustJwt(). " + response.status);
+  return response.status === HttpStatus.OK
+    ? (/BinarySecurityToken[^>]*>([^<]+)</.exec(text) || [])[1] || "" : "";
+}
+
 // An exchange comes with an ID Token only where this service verified the
 // subject token, whether that names nobody known (#3711) or Alice, and a
 // refresh keeps its subject. Product refuses the token, which it cannot verify.
@@ -356,6 +385,20 @@ async function notVerified(aliceSub) {
                   renewed.text.slice(0, 400));
         none(onward);
       }
+    });
+    const about = [await wsTrustJwt(elsewhere),
+                   issued ? await wsTrustJwt(kept.json.access_token) : ""];
+    const traded = [];
+    for (const jwt of about.filter(Boolean)) {
+      traded.push(await exchange(jwt, { scope: "openid" }));
+    }
+    check("N4. " + whom + ", nor from a WS-Trust token about them",
+          function () {
+      assert.strictEqual(traded.length, issued ? 2 : 0);
+      traded.forEach(function (r) {
+        assertIssued(r, "N");
+        assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+      });
     });
     const grants = issued ? [
       await grantFor(kept.json.access_token, "access_token", "jwt"),
@@ -431,7 +474,7 @@ async function test() {
   const aliceSub = await exchanges();
   await clientsOwn();
   await notVerified(aliceSub);
-  assert.ok(checks >= 17, "only " + checks + " of 17 checks ran; a section " +
+  assert.ok(checks >= 20, "only " + checks + " of 20 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
