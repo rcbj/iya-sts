@@ -1951,6 +1951,67 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // THE NAMES AN APPLICATIONS ACTION WOULD GIVE AN APPLICATION (#3586): its
+  // identifier on a create, and every OAuth client id, GNAP instance
+  // identifier and identifier the body writes. More than it gives is
+  // harmless — a claim only waits — and none is an action that names none.
+  // ---------------------------------------------------------------------------
+  /**
+   * The names an `/admin-api/applications` action would give an application,
+   * for its claim.
+   *
+   * @param action - the action
+   * @param body - the parsed body
+   * @returns the names, each once
+   */
+  applicationNamesIn(action, body) {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.applicationNamesIn(). " + action);
+    const given = body || {};
+    const attributes = ['appIdentifier', 'gnapInstanceId', 'oauthClientId'];
+    const out = [];
+    const take = function (values) {
+      [].concat(values === undefined || values === null ? [] : values)
+        .forEach(function (one) {
+          String(one).split(/\r?\n/).forEach(function (line) {
+            const name = line.trim();
+            if (name && out.indexOf(name) < 0) {
+              out.push(name);
+            }
+          });
+        });
+    };
+    if (action === 'create') {
+      take(given.identifier || given.application);
+    }
+    if (action === 'set' || action === 'add') {
+      if (attributes.some(function (one) {
+        return one.toLowerCase() ===
+          String(given.attribute || '').trim().toLowerCase();
+      })) {
+        take(given.value);
+      }
+    } else if (action === 'create' || action === 'update-fields') {
+      attributes.forEach(function (attribute) {
+        take(SecurityOperations.bodyValues(given, attribute));
+      });
+    } else if (action === 'import-ldif') {
+      const file = given.file && typeof given.file === 'object'
+        ? String(given.file.text || '') : String(given.file || given.ldif ||
+                                                 '');
+      file.split(/\r?\n/).forEach(function (line) {
+        const found = /^(appIdentifier|gnapInstanceId|oauthClientId):\s*(.*)$/i
+          .exec(line);
+        if (found) {
+          take(found[2]);
+        }
+      });
+    }
+    log.debug("Leaving AdminApi.applicationNamesIn(). " + out.length);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // RUN AN ACTION, CLAIMING ITS NAME FIRST WHEN THERE IS ONE TO CLAIM. `what`
   // is null for an action that creates nothing, and then — and wherever a
   // create cannot race (`createClaims.active()` false, which is every
@@ -8836,6 +8897,14 @@ class AdminApi {
               body['field.oauthResourceMetadata'] = stored;
             }
           }
+          // THE NAMES THE WRITE GIVES AN APPLICATION ARE CLAIMED FIRST
+          // (#3586), where several processes write one store, so two writes
+          // giving one name to two applications cannot both pass the
+          // directory's `applicationNameClash()`: see `runClaimed()`.
+          const named = self.applicationNamesIn(
+            String(req.params.action || body.action || ''), body);
+          return self.runClaimed(res, named.length
+            ? { applicationNames: named } : null, function (held) {
           const result = adminActions.applicationsAction(self.withAction(req,
               body),
                                                          protocols, {
@@ -8856,6 +8925,7 @@ class AdminApi {
           // forty awaits.
           if (result && typeof result.then === 'function') {
             result.then(function (answer) {
+              held.settle(!!answer.ok);
               if (!answer.ok) {
                 errorCodes.mark(res,
                                 errorCodes.codeOf(answer) || 'STS-API-0050');
@@ -8863,15 +8933,24 @@ class AdminApi {
               self.sendJson(res, answer.ok ? 200 : 400, answer);
               log.debug("Leaving the management API applications action " +
                         "endpoint. Fetched.");
+            }, function (e) {
+              log.debug("Caught in the management API applications action " +
+                        "endpoint: " + ((e && e.message) || e));
+              held.settle(false);
+              errorCodes.mark(res, 'STS-API-0050');
+              self.sendJson(res, 400, { ok: false,
+                errors: ['The action failed: ' + ((e && e.message) || e)] });
             });
             log.debug("Leaving handler().");
             return;
           }
+          held.settle(!!result.ok);
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0050');
           }
           self.sendJson(res, result.ok ? 200 : 400, result);
           log.debug("Leaving the management API applications action endpoint.");
+            });
         },
         actions: [
           { action: 'create', operationId: 'createApplication' },
@@ -13421,6 +13500,26 @@ class AdminApi {
         log.debug("Entering changesStanding().");
         log.debug("Leaving changesStanding().");
         return adminActions.xacmlChangesStanding(given);
+      },
+      // The hosts an application is bound to that name rules of their own
+      // (#3586). Hosts that cannot be read count as such a host: the change
+      // is then a Security Administrator's, which fails closed.
+      // A create's or an import's client ids come as `clientIds`.
+      ownRuleHostsOf: function (identifier, clientIds) {
+        log.debug("Entering ownRuleHostsOf().");
+        const row = applications.get(identifier);
+        let out = [];
+        try {
+          out = require('../common/agent_hosts').ownRuleHostsOf(
+            row ? String(row.identifier) : String(identifier),
+            (row ? [].concat((row.fields || {}).oauthClientId || [])
+              .map(String) : []).concat(clientIds || []));
+        } catch (e) {
+          log.debug("Caught in ownRuleHostsOf(): " + ((e && e.message) || e));
+          out = ['(hosts that could not be read)'];
+        }
+        log.debug("Leaving ownRuleHostsOf(). " + out.length);
+        return out;
       },
       // A named realm's `reset-all` clears that realm's values only.
       resetAllClears: function (setting) {

@@ -6098,6 +6098,58 @@ class OAuth2Server {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // AN ID TOKEN IS ABOUT A PERSON, SO A CLIENT NEVER GETS ONE ABOUT ITSELF
+  // (#3705). OpenID Connect Core section 2: it says that an End-User
+  // authenticated. `client_credentials` has none, whatever scope was asked
+  // for, and nor has a token exchanged or refreshed from such a token. rcbj's
+  // rule, with no setting and no mode in it.
+  //
+  // DECIDED ON THE SUBJECT, NEVER ON THE GRANT ALONE OR THE SCOPE, and asked by
+  // `idToken()` itself, so a grant added later cannot forget it. A subject
+  // this service knows as a client's is one; so is a SPIFFE ID, which names a
+  // workload. A subject told to one client only is the person behind it
+  // (`personBehind()`).
+  // An agent (#3028) is no person either. Its entry is a `urn:uuid:` as a
+  // person's is, so the register is asked, and only where no person is named
+  // beside it: a token about an agent carries no username, or the agent's own
+  // subject as one.
+  //
+  // The `openid` scope stays on the access token and in the answer's `scope`:
+  // it is what was granted (RFC 6749 section 5.1), and it opens UserInfo,
+  // which answers such a token with its `sub` alone.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether what a grant issues is about somebody an ID Token may be about.
+   *
+   * @param opts - the grant's facts, as `idToken()` is given them
+   * @returns false for a client, an agent or a workload acting as itself
+   */
+  private aboutPerson(opts: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.aboutPerson().");
+    if (opts.about_person) {
+      log.debug("Leaving OAuth2Server.aboutPerson(). Told apart.");
+      return true;
+    }
+    const subject = String(opts.sub || (opts.user && opts.user.sub) || '');
+    const username = String((opts.user && opts.user.username) ||
+                            opts.username || '');
+    const client = opts.grant === 'client_credentials' ||
+      subject.indexOf(CLIENT_SUBJECT_PREFIX) === 0 ||
+      !!this.clientNamedBy(subject);
+    const workload = /^spiffe:\/\//i.test(subject);
+    let agent = false;
+    if (!client && !workload && subject &&
+        (!username || username === subject)) {
+      agent = opts.sts_agent === subject ||
+        require('./agent_act_chain').subjectIsAgent(subject) === true;
+    }
+    const person = !client && !workload && !agent;
+    log.debug("Leaving OAuth2Server.aboutPerson(). " + person);
+    return person;
+  }
+
   // ASYNCHRONOUS, AND THIS IS THE SECOND OF THE TWO SIGNING CALL SITES A CLIENT
   // CAN POINT AT A POST-QUANTUM ALGORITHM. `id_token_signed_response_alg` is
   // chosen out of `id_token_signing_alg_values_supported`, which is the WHOLE
@@ -6118,7 +6170,8 @@ class OAuth2Server {
    * @param opts - the grant's facts: `client_id`, `username` or `user`,
    *   `nonce`, `scope`, `claims`, `acr`, `amr`, `auth_time`, `session_id`,
    *   `code`, `access_token`, `state` and the rest
-   * @returns a promise of the ID Token
+   * @returns a promise of the ID Token, or of '' where the subject is no
+   *   person (`aboutPerson()`)
    */
   async idToken(base: Json, opts: Json): Promise<Json> {
     const { log, nowSec, randomId, signJwtAsAsync, userFor, stats,
@@ -6132,6 +6185,10 @@ class OAuth2Server {
     // entry, and `definedOnly()` then keeps an absent one ABSENT — see
     // both, beside PERSONA_CLAIMS.
     const user = self.personFromDirectory(opts.user || userFor(opts.username));
+    if (!self.aboutPerson(Object.assign({}, opts, { user: user }))) {
+      log.debug("Leaving OAuth2Server.idToken(). About no person.");
+      return '';
+    }
     // THE ALGORITHM FIRST (#118): at_hash and c_hash below are hashed with the
     // hash of the algorithm this token is SIGNED with (OIDC Core 3.1.3.6 and
     // 3.3.2.11), so it has to be known before they are. The refusal of an
@@ -6496,6 +6553,10 @@ class OAuth2Server {
   // from the SAME expressions `tokenSet()` uses to decide — `withRefresh` and
   // the `openid` scope — rather than from a list kept beside them, because two
   // lists that had to agree would eventually not.
+  //
+  // THE `openid` SCOPE IS ASKED ABOUT EVEN WHERE NO ID TOKEN FOLLOWS (#3705,
+  // `aboutPerson()`): an application not declared for OpenID Connect goes on
+  // being refused that scope, so who is issued an access token is unchanged.
   private issuanceKindsOf(opts: Json): Json {
     const { log, hasScope, gate } = this.deps;
     log.debug("Entering OAuth2Server.issuanceKindsOf().");
@@ -7359,10 +7420,14 @@ class OAuth2Server {
       // applies to it. Passing the derived audience here would readdress it to
       // the resource server and every relying party would refuse its own ID
       // Token.
-      body.id_token = await self.idToken(base,
+      const idToken = await self.idToken(base,
         Object.assign({}, opts, { access_token: access,
                                   device_secret: deviceSecret || undefined,
                                   refresh_token: body.refresh_token }));
+      // '' where the token is about a client and no person (#3705).
+      if (idToken) {
+        body.id_token = idToken;
+      }
     }
     log.debug("Leaving OAuth2Server.tokenSet(). Issued: " +
               Object.keys(body).join(', '));
@@ -30139,7 +30204,7 @@ class OAuth2Server {
   async registerFederatedClient(req: Req, clientId: string, metadata: Json,
                                 federation: Json,
                                 options?: Json): Promise<Json> {
-    const { log, randomId, config, applications } = this.deps;
+    const { log, randomId, config, applications, errorCodes } = this.deps;
     const self = this;
     const o = options || {};
     log.debug("Entering OAuth2Server.registerFederatedClient(). " + clientId);
@@ -30169,41 +30234,102 @@ class OAuth2Server {
       delete record.client_secret;
       delete record.client_secret_expires_at;
     }
-    // ONLY A REGISTRATION OF THE FEDERATION'S OWN IS REPLACED (12.2.2,
-    // #3426). Asked in the same turn as the write, after everything above
-    // that waited, so an entry made meanwhile is seen.
-    if (applications.federationStandingOf(clientId) === 'other') {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). It is " +
-                "registered some other way.");
-      return { ok: false, error: 'invalid_client_metadata', code:
-               'STS-OIDFED-0068', description: '"' + clientId + '" is ' +
-               'registered in this realm by other means than an OpenID ' +
-               'Federation, and a Trust Chain does not replace that ' +
-               'registration.' };
+    // THE CLIENT ID IS CLAIMED FIRST (#3586), where several processes write
+    // one store: it is the remote Entity Identifier, a name an administrator
+    // or an LDAP write could be giving another application on another node at
+    // the same moment, and the register's check that refuses the second
+    // (`applicationNameClash()`) sees only what has reached this node. The
+    // claim is the same `directory.application-name` one every other door
+    // takes, so of two writers only one goes on.
+    const held = await self.claimApplicationName(clientId);
+    if (!held.ok) {
+      log.info(errorCodes.tag('STS-AGENT-1033') + 'oauth2: an ' +
+               'OpenID Federation registration of "' + clientId + '" could ' +
+               'not claim its name (' + String(held.reason) + ').');
+      log.debug("Leaving OAuth2Server.registerFederatedClient(). Its name " +
+                "is claimed elsewhere.");
+      return held.reason === 'name'
+        ? { ok: false, error: 'invalid_client_metadata', code:
+            'STS-AGENT-1033', description: 'the client_id is longer than ' +
+            'this realm can register.' }
+        : { ok: false, error: 'temporarily_unavailable', code:
+            'STS-AGENT-1033', status: HttpStatus.SERVICE_UNAVAILABLE,
+            description: 'this realm could not register the client now; ' +
+            'try again later.' };
     }
-    // AT THE BOUND ON THE RECORD OF ENDS (#3426), as for RFC 7591: a
-    // registration this federation already holds is renewed, and a new one
-    // waits until the sweep has removed some.
-    if (applications.federationStandingOf(clientId) !== 'federated' &&
-        applications.tokenEndsFull()) {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). The " +
-                "records of ends are full.");
-      return { ok: false, error: 'temporarily_unavailable', code:
-               'STS-REG-0386', status: HttpStatus.SERVICE_UNAVAILABLE,
-               description: 'this realm takes no new registration now; ' +
-               'try again later.' };
+    const write = function (): Json {
+      log.debug("Entering write().");
+      // ONLY A REGISTRATION OF THE FEDERATION'S OWN IS REPLACED (12.2.2,
+      // #3426). Asked in the same turn as the write, after everything above
+      // that waited, so an entry made meanwhile is seen.
+      if (applications.federationStandingOf(clientId) === 'other') {
+        log.debug("Leaving write(). It is registered some other way.");
+        return { ok: false, error: 'invalid_client_metadata', code:
+                 'STS-OIDFED-0068', description: '"' + clientId + '" is ' +
+                 'registered in this realm by other means than an OpenID ' +
+                 'Federation, and a Trust Chain does not replace that ' +
+                 'registration.' };
+      }
+      // AT THE BOUND ON THE RECORD OF ENDS (#3426), as for RFC 7591: a
+      // registration this federation already holds is renewed, and a new one
+      // waits until the sweep has removed some.
+      if (applications.federationStandingOf(clientId) !== 'federated' &&
+          applications.tokenEndsFull()) {
+        log.debug("Leaving write(). The records of ends are full.");
+        return { ok: false, error: 'temporarily_unavailable', code:
+                 'STS-REG-0386', status: HttpStatus.SERVICE_UNAVAILABLE,
+                 description: 'this realm takes no new registration now; ' +
+                 'try again later.' };
+      }
+      const stored = applications.register(clientId, record,
+                                           { federation: federation });
+      if (!stored) {
+        log.debug("Leaving write(). The register refused it.");
+        return { ok: false, error: 'invalid_client_metadata', code:
+                 'STS-OIDFED-0052', description: 'the registration could ' +
+                 'not be stored.' };
+      }
+      log.debug("Leaving write(). Registered.");
+      return { ok: true, record: record };
+    };
+    let out: Json = null;
+    try {
+      out = write();
+    } finally {
+      held.settle(!!(out && out.ok === true));
     }
-    const stored = applications.register(clientId, record,
-                                         { federation: federation });
-    if (!stored) {
-      log.debug("Leaving OAuth2Server.registerFederatedClient(). The " +
-                "register refused it.");
-      return { ok: false, error: 'invalid_client_metadata', code:
-               'STS-OIDFED-0052', description: 'the registration could ' +
-               'not be stored.' };
+    log.debug("Leaving OAuth2Server.registerFederatedClient(). " +
+              (out.ok === true ? 'Registered.' : 'Refused.'));
+    return out;
+  }
+
+  /**
+   * Claims an application name across the processes that write one store
+   * (#3586), as `/admin-api` and the LDAP doors do, through the directory's
+   * `claimCreate()`. A process that holds no directory, or a store that is not
+   * written by several, claims nothing.
+   *
+   * @param name - the name the write gives an application
+   * @returns a promise of `{ ok, settle(succeeded) }`, or of a refusal
+   */
+  private claimApplicationName(name: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.claimApplicationName().");
+    let directory: Json = null;
+    try {
+      const cached = require.cache[require.resolve('../ldap/ldap_server')];
+      directory = cached && cached.loaded ? cached.exports : null;
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.claimApplicationName(): " +
+                ((e && e.message) || e));
     }
-    log.debug("Leaving OAuth2Server.registerFederatedClient(). Registered.");
-    return { ok: true, record: record };
+    if (!directory || typeof directory.claimCreate !== 'function') {
+      log.debug("Leaving OAuth2Server.claimApplicationName(). No directory " +
+                "in this process.");
+      return Promise.resolve({ ok: true, settle: function () {} });
+    }
+    log.debug("Leaving OAuth2Server.claimApplicationName().");
+    return directory.claimCreate({ applicationNames: [name] });
   }
 
   // Every check an RFC 7591 registration's metadata is held to, asked of

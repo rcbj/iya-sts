@@ -851,7 +851,14 @@ file's header argues each point. What a maintainer needs quickly:
   saved unchanged is not.
 * **`REFUSED` is for an act that another, held one replaces**: a role's group
   is not created with members (`STS-ADMIN-1142`), because adding one is held.
-  It is not a row of `HELD`, whose operations the published
+  **The seven acts on an application's names on a host with rules of its own
+  are rows of it too (#3586, rcbj 2026-12-30)**: the held act that replaces
+  them is the host's own change (`updateAgentHost`), and each refusal says so
+  (`STS-AGENT-1047`; a row's `code`, `refusal` and `instead`). A row is
+  refused only where `refusesForSecond()` says a second approval would really
+  be needed: `!runsOnOneWord()` (#3670), so not in development mode nor
+  while nobody else could decide it.
+  None is a row of `HELD`, whose operations the published
   `DualControlRequest.operationId` lists: a new value there fails the
   openapi-breaking gate, as `authzen/CLAUDE.md` says of `verifiedBy`.
 * **The choke point is `mgmt-api/admin_api.ts`'s POST wrapper**
@@ -899,7 +906,7 @@ file's header argues each point. What a maintainer needs quickly:
   refuses anyway (`config.checkOverride()`) is never held
   (`refusedValue()`).
   `runsOnOneWord(spec, approvers)` is both halves as one answer, for a path
-  that refuses in place of a hold (#3591's `refusesForSecond()` is its
+  that refuses in place of a hold (`refusesForSecond()` is its
   negation).
   The default realm's fresh configuration, one administrator, is the
   single-administrator rule's case, in either mode; another realm always
