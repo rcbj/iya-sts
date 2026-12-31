@@ -2405,7 +2405,7 @@
           },
           "sessionId": {
             "type": "string",
-            "description": "The agent's execution session."
+            "description": "The agent session."
           },
           "situation": {
             "type": "string"

@@ -372,12 +372,12 @@
     "text": "full: registrerar en klient, returnerar dess autentiseringsuppgifter och en registreringsåtkomsttoken; ett programvaruintyg (software statement, avsnitt 2.3) verifieras mot den här sfärens nyckel eller en deklarerad utgivares, dess anspråk har företräde och det returneras oförändrat, båda intygsfelen i avsnitt 3.2.2 returneras, och konsolen och /admin-api utfärdar programvaruintyg som den här sfären. Det registrerade scopet (avsnitt 2) är listan som klienten får utfärdas (oauthAllowedScope) och returneras; en registrering får inte deklarera den här tjänstens egna skyddade scopes. Avsnitt 2:s standardvärden tillämpas, lagras och returneras (client_secret_basic, authorization_code, code), grant_types och response_types kontrolleras mot varandra och TILLÄMPAS vid token- och auktoriseringsslutpunkterna, jwks och jwks_uri tillsammans nekas, och en jwks_uri hämtas under den utgående policyn och cachas (#120). En initial åtkomsttoken (avsnitt 3) utfärdas inte; ett betrott programvaruintyg är den här tjänstens svar på en stängd slutpunkt."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial: KONSUMERAS, publiceras inte. /admin/applications/new läser en skyddad resurs metadatadokument — inklistrat, uppladdat eller hämtat från en URL — kontrollerar varje medlem i avsnitt 2 och resursmatchningen i avsnitt 3.3, och skapar en applikation från det. Den här tjänsten publicerar ingen egen metadata för skyddade resurser, läser inte en resource_metadata-parameter i WWW-Authenticate (avsnitt 5), och verifierar inte signed_metadata."
+    "en": "e832dab8e214eb64",
+    "text": "partial: ANVÄNDS, och publiceras för den här tjänstens egna API:er och för en resurs som en administratör har konfigurerat på en Resource Authorization Server. /admin/applications/new läser en skyddad resurs metadatadokument — inklistrat, uppladdat eller hämtat från en URL —, kontrollerar varje medlem i avsnitt 2 och resursmatchningen i avsnitt 3.3 och skapar en applikation av det. Tjänsten publicerar inte ett dokument för varje audience. Dess egna är hanterings-, konto-, rapport-, AuthZEN-, fjärr-PEP- och UMA-skydds-API:erna, vars Bearer- och DPoP-utmaningar bär resource_metadata (avsnitt 5.1). En Resource Authorization Server publicerar ett på /.well-known/oauth-protected-resource för en resurs den har konfigurerats med och namnger de resurserna i protected_resources. Som klient läser den inte en resource_metadata-parameter i WWW-Authenticate och verifierar inte signed_metadata."
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full för auktoriseringsservern och avstängt som standard i varje sfär (oauth2.clientIdMetadataDocuments). En klient vars client_id är en https-URL på administratörens lista läses från dokumentet där: vid slutpunkterna för auktorisering, pushad auktorisering, token, enhet och autentisering via bakkanal. De valfria delarna har egna inställningar. Strängare än utkastet: en URL måste vara skriven i sin normalform, och adressen måste vara offentlig om inte oauth2.clientIdMetadataInternalAddresses är på. Som klient publicerar en federationsrelation med en FAPI-profil sitt eget dokument."
+    "en": "1bd205d0cd778d50",
+    "text": "full för auktoriseringsservern, och av som standard i varje realm (oauth2.clientIdMetadataDocuments). En klient vars client_id är en https-URL på administratörens lista läses från dokumentet där: vid slutpunkterna för auktorisering, pushad auktorisering, token, enhet och backchannel-autentisering. Med oauth2.clientIdMetadataAnyPublisher på läses även en klient som ingen har listat, bara för flödet med auktoriseringskod, och en person tillfrågas varje gång. De valfria delarna har egna inställningar. Striktare än utkastet: en URL måste vara skriven i sin normalform, och adressen måste vara publik om inte oauth2.clientIdMetadataInternalAddresses är på. Som klient publicerar en federationsrelation med en FAPI-profil sitt eget dokument."
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial: utfärdas för en agent om den själv, genom tokenutbyte med requested_token_type wag, för en auktoriseringsserver som klientens applikation anger och för högst fem minuter. En registrerad agentplattforms beviljande (typ oauth-wag+jwt) löses in som en RFC 7523-assertion vid tokenslutpunkten, giltigt en gång, för en resurs, och bundet till en DPoP- eller certifikatnyckel om registreringen inte klarar sig utan. Ingen uppdateringstoken, och token lever inte längre än beviljandet. aud_tenant och tokenslutpunkten som aud stöds inte. Ingen plattform registrerad, inget beviljande accepteras."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal: den här tjänsten talar inte MCP själv; det gör en gateway eller ett verktyg. Den är den auktoriseringsserver och den metadata för skyddade resurser som MCP:s auktorisering bygger på (RFC 8414, RFC 9728, RFC 8707), och en agentoperations förfrågnings- och svarsscheman är JSON Schema, liksom MCP:s inputSchema och outputSchema."
+    "en": "3b95a58b96d87fdc",
+    "text": "full för auktoriseringsservern, den enda roll tjänsten har: den talar inte MCP själv; det gör en klient, en server eller en gateway. OAuth 2.1 med PKCE, upptäckt av metadata (RFC 8414 och OpenID Connect), parametern iss (RFC 9207), resursindikatorer (RFC 8707), metadata för skyddade resurser (RFC 9728) för de resurser den är värd för eller har konfigurerats med, och alla tre sätten för en klient att vara känd: registrerad av en administratör, genom sitt Client ID Metadata Document och genom Dynamic Client Registration. Det andra är av som standard, och det är även att godta ett från en utgivare som ingen har listat (oauth2.clientIdMetadataAnyPublisher). Det tredje är stängt i produktläge om inte oauth2.openRegistration är på. Utvecklingsläget kräver PKCE och exakta omdirigerings-URI:er bara där oauth2.oauth21 eller oauth2.rfc9700 är på; produktläget gör det alltid."
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full för båda dess serverroller: företagets identitetsleverantör, som utfärdar en Identity Assertion JWT Authorization Grant (ID-JAG) genom tokenutbyte, och auktoriseringsservern som löser in en, vilket här är en Resource Authorization Server som en administratör har konfigurerat."
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full för auktoriseringsservern: beviljandet client_credentials med en private_key_jwt-försäkran eller en klienthemlighet, för en klient som en administratör har registrerat eller listat. En klient som godtagits från vilken utgivare som helst får inte använda det."
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "RFC 9728 avsnitt 3 sätter in /.well-known/oauth-protected-resource före resursens sökväg, inklusive ett realm-prefix. Den returnerade medlemmen resource är den identifieraren. Serveras för den här tjänstens egna API:er (/admin-api, /account-api, /report-api, /access/v1, /xacml/pep och /uma, var och en så länge den tar emot en token) och för en resurs som en administratör har konfigurerat på en Resource Authorization Server, i den realm sökvägen namnger. En frågesträng väljer inte dokumentet. Saknas det svarar sökvägen 404."
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "En auktoriseringsserver och OpenID-leverantör: alla fem beviljandena, PKCE, DPoP, introspektion, återkallelse, dynamisk registrering, UserInfo och RP-initierad utloggning, med så många namngivna auktoriseringsservrar som har efterfrågats. RFC 9700-läget slår på BCP:ns vägranden, och OAuth 2.1-läget (draft-ietf-oauth-v2-1-16) slår på dem och lägger till sina egna."
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "IDENTITETSLEVERANTÖREN OCH AUKTORISERINGSSERVERN FÖR MCP. Den loggar in personen, ber om samtycke och utfärdar den åtkomsttoken som en MCP-klient visar upp för en MCP-server, adresserad till bara den servern. Den är också företagets identitetsleverantör i tillägget Enterprise-Managed Authorization. Den är inte en MCP-klient eller MCP-server: MCP-meddelandena går mellan de två, eller genom en gateway, och aldrig genom den här tjänsten."
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",

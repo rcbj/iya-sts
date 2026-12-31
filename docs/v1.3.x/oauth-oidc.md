@@ -2336,6 +2336,10 @@ It is **off by default**, for each realm. To use it:
    origin such as `https://apps.example.com`, which accepts every document it
    serves. Nothing is accepted, or fetched, until you do.
 
+An MCP server that is open to the public cannot know its clients in advance. For
+that, turn on `oauth2.clientIdMetadataAnyPublisher`, which accepts a document
+from any public address. See [Clients nobody listed](#clients-nobody-listed).
+
 ```json
 {
   "client_id": "https://apps.example.com/client.json",
@@ -2377,6 +2381,40 @@ refused. A host that does not answer is a `503`, and the client can try again.
 So is a `client_id` that another write is giving to an application at the same
 moment.
 
+#### Clients nobody listed
+
+While `oauth2.clientIdMetadataAnyPublisher` is on (it is off by default), a client
+that is not on `oauth2.clientIdMetadataAllowed` is accepted too, and held to
+less:
+
+* It can use the authorization code flow and its refresh token. Every other grant
+  type in its document is left out, and the device, backchannel and introspection
+  endpoints refuse it (`STS-OAUTH-1136`).
+* A person is asked every time, even where `oauth2.consentRequired` is off, and
+  even when the client names no scope.
+* Its `redirect_uris` come from its own document, so they are not trusted. Until
+  the person has answered the consent page for a request, any error that request
+  meets (`prompt=none` with nobody signed in, a bad parameter, a sign-in that
+  was cancelled) is shown on this service's error page and is not sent to the
+  client. This holds in every mode. After the person answers, the answer goes to
+  the client, and a Deny is sent as `access_denied`. The answer counts for the
+  request that showed the page and for no other.
+* Its `post_logout_redirect_uris` come from its document too. A sign-out that
+  names one ends on this service's page instead (`STS-OAUTH-1138`), with or
+  without an `id_token_hint`, in every mode.
+* Its document is at a public address, whatever
+  `oauth2.clientIdMetadataInternalAddresses` says, and its URL has no query.
+* These clients can fill three quarters of `oauth2.clientIdMetadataMaxClients`, so
+  the ones you listed always have room. One that is not used for 30 days is
+  removed.
+* One network address can cause 120 of their documents to be fetched a minute,
+  and the realm fetches at most `oauth2.clientIdMetadataUnlistedPerMinute` (600
+  by default) of them a minute in all. Past either limit the client is told to
+  try again (`STS-OAUTH-1114`, `STS-OAUTH-1137`).
+
+List a client to lift these limits. Turning the setting off ends every client that
+was accepted only by it, and everything it was issued.
+
 #### When the document changes
 
 A document is used for as long as its `Cache-Control` says, but no less than
@@ -2407,7 +2445,11 @@ The sign-in and consent pages show the client's name and the host of its
 so, unless the client is on `oauth2.clientIdMetadataReviewed`. A person is asked
 for consent on every authorization request, so `prompt=none` answers
 `consent_required`. If you turned consent off for the realm
-(`oauth2.consentRequired`), nobody is asked.
+(`oauth2.consentRequired`), nobody is asked, except about a client nobody listed.
+
+The consent page also shows the host the answer goes to, for every client. When
+every redirect URI of a client that describes itself is on the person's own
+machine, a warning says that any program there could be the one asking.
 
 A logo is shown only for a reviewed client, and only while
 `oauth2.clientIdMetadataLogos` is on. This service copies the image and serves
@@ -2480,7 +2522,14 @@ A Resource Authorization Server can publish
 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected resource
 metadata for a resource an administrator configured on it. Nothing is
 published until that configuration is present, and a document is not
-published for any other audience.
+published for any other audience, except this service's own APIs.
+
+**This service's own APIs publish one each**: `/admin-api`, `/account-api`,
+`/report-api`, `/access/v1`, `/xacml/pep` and `/uma`, in every realm. Their
+`Bearer` and `DPoP` challenges name it in `resource_metadata`. The AuthZEN API has
+one only while `authzen.callerAuthentication` accepts a token, and the UMA
+protection API only while UMA is on. Removing the application that represents an
+API removes its document.
 
 The document is served at the URL RFC 9728 section 3 builds by inserting
 `/.well-known/oauth-protected-resource` between the host and the resource
@@ -2751,9 +2800,9 @@ The record of each item below, with why it is missing and whether it is coming, 
 * Enrichment of declared `authorization_details` types (RFC 9396 section 7).
 * Reading a `resource_metadata` challenge, publishing protected resource
   metadata for every audience, and verifying `signed_metadata`
-  (RFC 9728). A Resource Authorization Server publishes a document only
-  for a resource an administrator configured, and names those resources
-  in `protected_resources`.
+  (RFC 9728). A document is published for this service's own APIs, and by a
+  Resource Authorization Server for a resource an administrator configured,
+  which it names in `protected_resources`.
 
 Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, a client's encryption key that carries an `x5c` is held to that certificate; a bare key is left alone. See the `encryption-recipient` row of the [use cases](pki-use-cases.md).
 
@@ -2922,13 +2971,15 @@ on [OAuth security](oauth-security.md#configuration).
 
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
-| `oauth2.clientIdMetadataDocuments` | `STS_OAUTH2_CLIENT_ID_METADATA_DOCUMENTS` | `false` | yes | Whether a client_id may be the https URL of a document that describes the client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Off, the default, such a client_id is treated like any other. On, only the URLs that oauth2.clientIdMetadataAllowed names are accepted, and the authorization server metadata says client_id_metadata_document_supported. |
+| `oauth2.clientIdMetadataDocuments` | `STS_OAUTH2_CLIENT_ID_METADATA_DOCUMENTS` | `false` | yes | Whether a client_id may be the https URL of a document that describes the client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Off, the default, such a client_id is treated like any other. On, only the URLs that oauth2.clientIdMetadataAllowed names are accepted, unless oauth2.clientIdMetadataAnyPublisher is on, and the authorization server metadata says client_id_metadata_document_supported. |
 | `oauth2.clientIdMetadataAllowed` | `STS_OAUTH2_CLIENT_ID_METADATA_ALLOWED` | *(empty)* | yes | Which documents this realm accepts, comma-separated: an exact client_id URL (https://apps.example.com/client.json) or an origin (https://apps.example.com), which accepts every document it serves. Compared as written. Empty, the default, accepts none. Taking an entry off the list refuses its clients at once. |
+| `oauth2.clientIdMetadataAnyPublisher` | `STS_OAUTH2_CLIENT_ID_METADATA_ANY_PUBLISHER` | `false` | yes | Off, the default, only a document that oauth2.clientIdMetadataAllowed names is accepted. On, so is one at any other public https address, which is what a Model Context Protocol client nobody registered needs. Such a client may use the authorization code flow only, and a person is asked every time, with a warning that nobody has checked it, whatever oauth2.consentRequired says. Its redirect_uris are its own document's, so until the person has answered that question for the request, any error the request meets is shown on this service's page and never sent to the client, in every mode. While this is on, oauth2.clientIdMetadataInternalAddresses has no effect. |
 | `oauth2.clientIdMetadataMinCacheS` | `STS_OAUTH2_CLIENT_ID_METADATA_MIN_CACHE_S` | `300` | yes | The least time a fetched document is used before it is fetched again, whatever its Cache-Control says, and the time used when it says nothing. An error or an invalid document is never kept. |
 | `oauth2.clientIdMetadataMaxCacheS` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_CACHE_S` | `3600` | yes | The greatest time a fetched document is used before it is fetched again, whatever its Cache-Control says. It is also how long a key or a redirect URI the client has removed may go on being accepted. Below oauth2.clientIdMetadataMinCacheS, this one is used. |
 | `oauth2.clientIdMetadataMaxBytes` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_BYTES` | `5120` | yes | A larger document is refused. The draft recommends 5 KB. A client with post-quantum keys publishes them at a jwks_uri, or needs this raised. |
-| `oauth2.clientIdMetadataMaxClients` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_CLIENTS` | `1000` | yes | How many clients this realm holds from Client ID Metadata Documents. One more is refused until the clean-up job removes those whose document was not fetched for 90 days, or an administrator does. |
-| `oauth2.clientIdMetadataInternalAddresses` | `STS_OAUTH2_CLIENT_ID_METADATA_INTERNAL_ADDRESSES` | `false` | yes | Whether a document, its jwks_uri or its logo may be fetched from a loopback, private, link-local or reserved address. Off, the default. The draft allows it only for development and testing. On, security.outboundAllowedHosts still decides. |
+| `oauth2.clientIdMetadataMaxClients` | `STS_OAUTH2_CLIENT_ID_METADATA_MAX_CLIENTS` | `1000` | yes | How many clients this realm holds from Client ID Metadata Documents. One more is refused until the clean-up job removes those whose document was not fetched for 90 days, or an administrator does. Clients accepted only by oauth2.clientIdMetadataAnyPublisher may fill three quarters of it, and are removed after 30 days. |
+| `oauth2.clientIdMetadataUnlistedPerMinute` | `STS_OAUTH2_CLIENT_ID_METADATA_UNLISTED_PER_MINUTE` | `600` | yes | How many Client ID Metadata Documents of clients accepted only by oauth2.clientIdMetadataAnyPublisher this realm fetches in a minute, every host and every caller counted together, beside the limits on one host and on one caller. One more is refused, and the client is told to try again. Documents an administrator listed are not counted. |
+| `oauth2.clientIdMetadataInternalAddresses` | `STS_OAUTH2_CLIENT_ID_METADATA_INTERNAL_ADDRESSES` | `false` | yes | Whether a document, its jwks_uri or its logo may be fetched from a loopback, private, link-local or reserved address. Off, the default. The draft allows it only for development and testing. On, security.outboundAllowedHosts still decides. It has no effect while oauth2.clientIdMetadataAnyPublisher is on. |
 | `oauth2.clientIdMetadataSameOriginRedirects` | `STS_OAUTH2_CLIENT_ID_METADATA_SAME_ORIGIN_REDIRECTS` | `false` | yes | On, a Client ID Metadata Document is refused when one of its redirect_uris is not on the origin of its client_id. A document this service publishes itself (oauth2.clientIdMetadataService) is exempt, so a developer can still use localhost. |
 | `oauth2.clientIdMetadataRevokeOnRefusal` | `STS_OAUTH2_CLIENT_ID_METADATA_REVOKE_ON_REFUSAL` | `false` | yes | On, a client whose document is fetched again and refused for any lasting reason loses its access and refresh tokens. Off, the default, that happens only when the document names another client_id or its key was replaced; otherwise the client is refused until its document is valid again. A host that cannot be reached never revokes. |
 | `oauth2.clientIdMetadataReviewed` | `STS_OAUTH2_CLIENT_ID_METADATA_REVIEWED` | *(empty)* | yes | Whose clients are shown without a warning, comma-separated: an exact client_id URL, an origin, or every host under a domain (https://*.example.com). Anybody else's client is shown with its host name, a warning that its name was not checked, and no logo. This list accepts nothing; oauth2.clientIdMetadataAllowed does. |

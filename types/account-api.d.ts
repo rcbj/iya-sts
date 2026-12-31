@@ -28,6 +28,9 @@ export interface AccountCaller {
   // Whether the token was issued through a delegation (#3028): it carries an
   // `act`, a relationship or an agent, so somebody else may be holding it.
   delegated: boolean;
+  // Whether the token says its issuer did not verify its subject
+  // (`sts_unverified_subject`): it approves nothing.
+  unverified: boolean;
   // Every other party the token names (`Agents.partiesOf()`).
   parties: (string | { issuer: string, subject: string })[];
   scopes: string[];

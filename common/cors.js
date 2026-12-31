@@ -47,8 +47,23 @@
 //      only permits the request to be SENT; the answer to the real request is
 //      judged by rule 3 when it names a client.
 //
+//   5. **A CLIENT THAT DESCRIBES ITSELF BRINGS ITS OWN ORIGIN** (#3716), only
+//      in a realm that accepts Client ID Metadata Documents
+//      (`oauth2.clientIdMetadataDocuments`, off). Nobody registers such a
+//      client, so nobody could have listed where its page is served, and a
+//      Model Context Protocol client in a browser could not start. Three
+//      things are added there and nothing is taken away from rules 1 to 4:
+//      any origin may read the documents that are public anyway (the
+//      authorization server's, OpenID Connect's and a protected resource's
+//      metadata, and the JWK Set); any origin's PREFLIGHT for an endpoint
+//      such a client calls is answered, which permits the request to be sent;
+//      and the answer to a request naming one may be read by the origin of its
+//      client_id and by the origins its own document sends people to. A
+//      client the realm does not accept adds nothing.
+//
 // An empty `appCorsOrigin` everywhere therefore allows no third-party origin
-// at all, in BOTH modes. That is not mode-gated, and deliberately: this is not
+// at all, in BOTH modes, while documents are off.
+// That is not mode-gated, and deliberately: this is not
 // a refusal a client under test learns from, it is which pages a browser lets
 // read the answer.
 //
@@ -115,6 +130,9 @@ const errorCodes = require('./error_codes');
 const applications = require('./applications');
 // For RFC 9700 section 2.6 only; see rule 1 above.
 const bcp = require('../oauth-oidc/oauth2_bcp');
+const realms = require('./realms');
+// Both already loaded by `applications` or asked lazily; see rule 5.
+const ClientIdUrl = require('../oauth-oidc/client_id_url');
 
 // The response headers a page on an allowed origin may READ beyond the
 // CORS-safelisted ones. Each is one a browser client of a protocol here has to
@@ -476,6 +494,59 @@ function namedClients(req) {
 // THE DECISION
 // ---------------------------------------------------------------------------
 
+// Rule 5's paths. The realm prefix is off a request's path already, except in
+// a well-known path that has the realm after it (RFC 8414 section 3.1).
+const PUBLIC_DOCUMENT = new RegExp('^(?:/[^/]+)?/\\.well-known/' +
+  '(?:oauth-authorization-server|openid-configuration|' +
+  'oauth-protected-resource)(?:/|$)|^(?:/[^/]+)?/oauth2/jwks$');
+const DOCUMENT_CLIENT_ENDPOINT =
+  /^(?:\/[^/]+)?\/oauth2\/(?:token|par|revoke|userinfo)$/;
+const REALM_AFTER_WELL_KNOWN =
+  /^\/\.well-known\/[^/]+\/realm\/([^/]+)(?:\/|$)/;
+
+/**
+ * Whether any origin may send a preflight for this path, or read it, because
+ * the realm it is in accepts clients that describe themselves (rule 5).
+ *
+ * @param req - the request
+ * @param preflight - whether it is a preflight
+ * @returns true when any origin may
+ */
+function openToAnyOrigin(req, preflight) {
+  log.debug("Entering openToAnyOrigin().");
+  const path = String(req.path || '');
+  if (!PUBLIC_DOCUMENT.test(path) &&
+      !(preflight && DOCUMENT_CLIENT_ENDPOINT.test(path))) {
+    log.debug("Leaving openToAnyOrigin(). Not such a path.");
+    return false;
+  }
+  const named = REALM_AFTER_WELL_KNOWN.exec(path);
+  const realm = (named && realms.get(named[1])) || realms.current();
+  const out = realms.run(realm, function () {
+    return ClientIdUrl.enabled();
+  });
+  log.debug("Leaving openToAnyOrigin(). " + out);
+  return out;
+}
+
+/**
+ * What a client named by a `client_id` allows beyond its `appCorsOrigin`: the
+ * origins of one that describes itself (rule 5).
+ *
+ * @param one - a name of `namedClients()`
+ * @returns `corsOriginsForClient()`'s answer, with them added
+ */
+function originsForNamed(one) {
+  log.debug("Entering originsForNamed().");
+  const found = applications.corsOriginsForClient(one.name, one.attributes);
+  const own = one.attributes.indexOf('oauthClientId') >= 0 &&
+    ClientIdUrl.looksLike(one.name)
+    ? require('../oauth-oidc/client_id_metadata').originsOf(one.name) : [];
+  log.debug("Leaving originsForNamed(). " + own.length);
+  return own.length ? { known: true, identifier: found.identifier || one.name,
+                        origins: found.origins.concat(own) } : found;
+}
+
 // `{ allowed, origin, code, why }`. `code` is set on a withheld decision about
 // a cross-origin request, and is what the log line carries.
 /**
@@ -516,10 +587,14 @@ function decide(req, options) {
     return { allowed: true, origin: origin, code: '',
              why: 'this service\'s own origin' };
   }
+  if (openToAnyOrigin(req, !!opts.preflight)) {
+    log.debug("Leaving decide(). Open to any origin.");
+    return { allowed: true, origin: origin, code: '',
+             why: 'the realm accepts clients that describe themselves' };
+  }
   const names = opts.preflight ? [] : namedClients(req);
   const resolved = names.map(function (one) {
-    return Object.assign({ found: applications.corsOriginsForClient(
-        one.name, one.attributes) }, one);
+    return Object.assign({ found: originsForNamed(one) }, one);
   }).filter(function (one) {
     return one.found.known || !one.optional;
   });

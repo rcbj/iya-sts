@@ -24,7 +24,12 @@
 //      from one, by the RFC 7523 and RFC 7522 grants and by an exchange, and
 //      UMA reads no requesting party from one;
 //   6. a realm that federates with the first signs nobody in on one;
-//   7. a credential issued on such an access token signs nobody in.
+//   7. a credential issued on such an access token signs nobody in;
+//   8. what the SAML 1.1 responder signs for whoever asks without
+//      authenticating says so, for each query and again by its id, and the
+//      second realm gives no ID Token and no session on it; the SAML 2.0
+//      attribute authority says so too, both artifact resolvers sign nothing
+//      for them, and an answer to a party that authenticated is as before.
 // Each beside the same act on a verified person, which goes on.
 // ===========================================================================
 
@@ -466,6 +471,131 @@ function childMain() {
          kept.subjectFromToken(Object.assign({}, about, { [MARK]: true }),
                                true, ['usd-credential']) === '',
          '7. a credential signs in only whoever a verified token named');
+
+    // --- What a responder signs about whoever a request names ----------------
+    const ONE = 'urn:oasis:names:tc:SAML:1.0:';
+    const TWO = 'urn:oasis:names:tc:SAML:2.0:';
+    const NOW = 'IssueInstant="' + new Date().toISOString() + '"';
+    const soap = async function (path, body) {
+      const r = await fetch(base + path, { method: 'POST',
+        headers: { 'content-type': 'text/xml' },
+        body: '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/' +
+          'envelope/"><s:Body>' + body + '</s:Body></s:Envelope>' });
+      const text = await r.text();
+      return { text: text, assertion: (/<([a-z0-9]+:)?Assertion[ >][\s\S]*<\/([a-z0-9]+:)?Assertion>/
+        .exec(text) || [''])[0] };
+    };
+    const ask11 = function (inner) {
+      return soap('/saml11/responder', '<p:Request xmlns:p="' + ONE +
+        'protocol" xmlns:a="' + ONE + 'assertion" MajorVersion="1" ' +
+        'MinorVersion="1" RequestID="_u' + Math.random().toString(36)
+        .slice(2) + '" ' + NOW + '>' + inner + '</p:Request>');
+    };
+    const query11 = function (kind, to) {
+      return ask11('<p:' + kind + (kind === 'AttributeQuery' ? ' Resource="' +
+        to + '"' : '') + '><a:Subject><a:NameIdentifier>usd-alice' +
+        '</a:NameIdentifier></a:Subject></p:' + kind + '>');
+    };
+    const signsIn = async function (token) {
+      const r = await fetch(acs, { method: 'POST', redirect: 'manual',
+        body: new URLSearchParams({ wa: 'wsignin1.0', wresult:
+          '<t:RequestSecurityTokenResponse xmlns:t="http://schemas.xmlsoap.' +
+          'org/ws/2005/02/trust"><t:RequestedSecurityToken>' + token +
+          '</t:RequestedSecurityToken></t:RequestSecurityTokenResponse>' }) });
+      await r.text();
+      return !!r.headers.get('set-cookie');
+    };
+    const marksIt = function (assertion) {
+      return assertion.indexOf('"' + MARK + '"') > 0;
+    };
+    const about8 = await query11('AttributeQuery', there.token_endpoint);
+    note(about8.assertion && marksIt(about8.assertion), '8. an AttributeQuery ' +
+         'from nobody: the answer says so', about8.text.slice(0, 1500));
+    const told = await exchange(b64u(about8.assertion), 'saml1',
+                                { scope: 'openid' }, RECEIVER);
+    note(!!about8.assertion && !('id_token' in told.json) &&
+         (told.status !== HttpStatus.OK ||
+          claimsOf(told.json.access_token)[MARK] === true), '8. and it ' +
+         'brings no ID Token in the second realm', told.text.slice(0, 400));
+    const forFed = await query11('AttributeQuery', entityId);
+    note(!!forFed.assertion && !(await signsIn(forFed.assertion)),
+         '8. nor a session', forFed.text.slice(0, 400));
+    const authentication = await query11('AuthenticationQuery', '');
+    note(/AuthenticationStatement/.test(authentication.assertion) &&
+         marksIt(authentication.assertion), '8. an AuthenticationQuery from ' +
+         'nobody: the answer says so', authentication.text.slice(0, 1500));
+    const byId = await ask11('<a:AssertionIDReference>' +
+      (/AssertionID="([^"]+)"/.exec(about8.assertion) || [])[1] +
+      '</a:AssertionIDReference>');
+    note(!!byId.assertion && marksIt(byId.assertion), '8. and it says so ' +
+         'when it is asked for by its id', byId.text.slice(0, 600));
+    const artifact = await ask11('<p:AssertionArtifact>' + Buffer.concat([
+      Buffer.from([0, 1]), Buffer.alloc(40, 7)]).toString('base64') +
+      '</p:AssertionArtifact>');
+    note(!artifact.assertion, '8. an artifact nobody was given: nothing is ' +
+         'signed', artifact.text.slice(0, 600));
+
+    // The SAML 2.0 attribute authority, about a person signed in to the party
+    // that is named.
+    const authn = require(ROOT + '/authn/authn');
+    const PARTY = 'urn:usd:party';
+    applications.createApplication({ identifier: PARTY,
+      protocols: ['saml2', 'saml11'], fields: { samlEntityId: [PARTY] } });
+    const session = authn.sessionsOf('usd-alice')[0];
+    session.saml2ServiceProviders = { [PARTY]: { acs: 'https://usd.example/a',
+      idpEntityId: 'urn:x', at: Date.now(), nameId: 'usd-alice',
+      nameIdFormat: '' } };
+    session.saml11RelyingParties = { [PARTY]: { nameId: 'usd-alice',
+                                                at: Date.now() } };
+    authn.noteSessionChanged(session);
+    const query2 = function () {
+      return soap('/saml2/aa', '<p:AttributeQuery xmlns:p="' + TWO +
+        'protocol" xmlns:a="' + TWO + 'assertion" ID="_u' +
+        Math.random().toString(36).slice(2) + '" Version="2.0" ' + NOW +
+        '><a:Issuer>' + PARTY + '</a:Issuer><a:Subject><a:NameID>usd-alice' +
+        '</a:NameID></a:Subject></p:AttributeQuery>');
+    };
+    const anonymous = await query2();
+    note(marksIt(anonymous.assertion), '8. the SAML 2.0 attribute authority ' +
+         'says so to a caller that does not authenticate',
+         anonymous.text.slice(-1500));
+    const resolved = await soap('/saml2/ars', '<p:ArtifactResolve xmlns:p="' +
+      TWO + 'protocol" xmlns:a="' + TWO + 'assertion" ID="_uar" ' +
+      'Version="2.0" ' + NOW + '><a:Issuer>' + PARTY + '</a:Issuer>' +
+      '<p:Artifact>' + Buffer.concat([Buffer.from([0, 4, 0, 0]),
+        Buffer.alloc(40, 7)]).toString('base64') +
+      '</p:Artifact></p:ArtifactResolve>');
+    note(!resolved.assertion, '8. nor does its artifact resolver',
+         resolved.text.slice(0, 600));
+    const caller = require(ROOT + '/saml/request_signature');
+    const judge = caller.authenticateSoapCaller;
+    caller.authenticateSoapCaller = function () {
+      return { refuse: false, via: 'test' };
+    };
+    const mode = require(ROOT + '/common/mode');
+    const open = mode.opensTestControls;
+    const known = await query2();
+    mode.opensTestControls = function () {
+      return false;
+    };
+    const known11 = await query11('AttributeQuery', PARTY);
+    mode.opensTestControls = open;
+    caller.authenticateSoapCaller = judge;
+    note([known, known11].every(function (one) {
+      return one.assertion && !marksIt(one.assertion);
+    }), '8. a party that authenticated is answered about its session as ' +
+        'before', (known.assertion ? '' : known.text) + known11.text);
+    realms.run(realms.get('usd-b'), function () {
+      config.setOverride('global.mode', 'product');
+    });
+    const inProduct = await soap(RECEIVER + '/saml11/responder',
+      '<p:Request xmlns:p="' + ONE + 'protocol" xmlns:a="' + ONE +
+      'assertion" MajorVersion="1" MinorVersion="1" RequestID="_uq" ' + NOW +
+      '><p:AttributeQuery Resource="' + PARTY + '"><a:Subject>' +
+      '<a:NameIdentifier>usd-alice</a:NameIdentifier></a:Subject>' +
+      '</p:AttributeQuery></p:Request>');
+    note(!inProduct.assertion, '8. in product nobody is answered without ' +
+         'authenticating', inProduct.text.slice(0, 900));
   })().catch(function (e) {
     note(false, 'the child ran to its end', (e && e.stack) || e);
   }).then(function () {
@@ -497,7 +627,7 @@ function run(t) {
   findings.forEach(function (one) {
     t.check(one.ok, one.what, one.detail);
   });
-  t.check(findings.length >= 150, 'every assertion ran', findings.length +
+  t.check(findings.length >= 170, 'every assertion ran', findings.length +
           ' ' + String(result.stderr || '').slice(-1500));
   log.debug("Leaving run().");
 }

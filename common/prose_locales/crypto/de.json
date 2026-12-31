@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "Verschlüsselung des Refresh-Tokens (an die eigenen Schlüssel dieses Vertrauensbereichs)"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "Das Access Token, das ein Client einem MCP-Server vorlegt, sowie ID Token, Refresh Token und Identity Assertion (ID-JAG) daneben: die von OAuth 2.0 / OIDC oben, mit denselben Schlüsseln und denselben Einstellungen."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "Eine Client-Assertion mit dem Schlüssel aus dem Metadatendokument oder der Registrierung des Clients, einen DPoP-Proof und eine Identity Assertion, die an einem Resource Authorization Server eingelöst wird."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "Das Refresh Token, wie OAuth 2.0 / OIDC es tut."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "Das Refresh Token."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`, SHA-256 über den Verifier."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "Es signiert, liest und befördert keine MCP-Nachricht. Ein MCP-Server prüft das Access Token selbst, mit dem JWK Set dieses Realms."
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "Client-Assertion"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "DPoP-Proof"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "Die SAML-2.0-`<AuthnRequest>`, die es an einen fremden Identitätsanbieter sendet, umhüllt, RSA-SHA256 über exklusives c14n — derselbe Signierer, durch den hier jedes andere Dokument geht — und die `<LogoutRequest>`, die einen Partner über eine Abmeldung hier informiert, umhüllt oder als abgelöste Query-Signatur des Redirect-Bindings."

@@ -510,17 +510,24 @@ class Consent {
   // the requested scope if it has not been previously authorized".
   /**
    * Says whether consent is asked for: `oauth2.consentRequired` (on by
-   * default), or a FAPI profile, which requires it whatever the setting says.
+   * default), a FAPI profile, which requires it whatever the setting says, or
+   * a client the realm accepts from any publisher (#3716), about which the
+   * person's answer is the only decision anybody makes.
    *
+   * @param clientId - the client asking, where there is one
    * @returns true when the authorization endpoint must ask
    */
-  required() {
-    const { log, config, fapi } = this.deps;
+  required(clientId?: unknown): boolean {
+    const { log, config, fapi, applications } = this.deps;
     log.debug("Entering Consent.required().");
     log.debug("Leaving Consent.required().");
     // FAPI 1.0 item 12 only; FAPI 2.0 leaves consent to the ordinary rules
-    // (rcbj, #140).
-    return !!config.value('oauth2.consentRequired') || fapi.requiresConsent();
+    // (rcbj, #140). A client admitted from a document nobody listed, and no
+    // other client whose client_id is an https URL (#3716).
+    return !!config.value('oauth2.consentRequired') ||
+      fapi.requiresConsent() ||
+      (typeof clientId === 'string' &&
+       applications.unlistedDocumentClient(clientId));
   }
 
   // ---------------------------------------------------------------------------

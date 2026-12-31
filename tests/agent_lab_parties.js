@@ -211,6 +211,18 @@ async function refusals(t, w) {
   '2f. where a person has to approve, it says so, and does nothing',
   due.text);
   w.realm.reset();
+  const names = [];
+  for (const more of [{}, { application: 'files-app' }]) {
+    await setup(w, { services: [Object.assign({ asks: true }, SERVICES[0],
+                                              more)] });
+    w.realm.questions.length = 0;
+    await rpc(w, good, { method: 'tools/list' });
+    names.push(w.realm.questions[0].asked.context.application);
+  }
+  t.check(names[0] && names[0] !== 'files-app' && names[1] === 'files-app',
+          '2g. it asks as its own application where it is given one, and as ' +
+          'the gateway\'s otherwise', names.join(' '));
+  w.realm.reset();
   await w.at('/_fault', { party: 'service:files', fault: 'down' });
   const gone = await call(w, good, 'find').catch(function (e) {
     log.debug('Caught in refusals(): ' + ((e && e.message) || e));
@@ -680,8 +692,14 @@ async function bound(t, w) {
   direct.tools[0] = { name: 'files', url: lab + '/services/files/mcp/',
     access: { audience: lab + '/services/files/mcp/', scope: 'lab.read' } };
   const service = await w.at('/agents/worker/task', direct);
-  t.check(!/a red one/.test(service.text),
-    '11d. nor where nobody can check the proof', service.text);
+  t.check(/a red one/.test(service.text),
+    '11d. a service it calls directly checks the proof itself', service.text);
+  for (const proof of ['none', 'other', 'same']) {
+    const no = await w.at('/agents/worker/task', Object.assign({}, direct,
+      { proof: proof }));
+    t.check(!/a red one/.test(no.text), '11d. and there it is not let in ' +
+      'with the proof ' + proof, no.text);
+  }
   w.realm.reset();
 
   const key = new AgentKey();
@@ -716,6 +734,25 @@ async function bound(t, w) {
   }
   t.equal(late, 'bad-proof', '11g. an old one is not good again when its id ' +
     'is forgotten');
+
+  // A token a person approved takes the place of the one before it, and the
+  // proof has to name the new one.
+  const sent = [];
+  const assistant = Object.create(AgentAssistant.prototype);
+  assistant.dial = async function (to, options) {
+    log.debug('Entering dial().');
+    sent.push(options.headers);
+    log.debug('Leaving dial().');
+    return {};
+  };
+  const run = { asked: {}, key: key };
+  const client = { headers: { Authorization: 'DPoP tok' }, access: {},
+                   send: assistant.proving(run, 'tok') };
+  assistant.present(run, { client: client }, 'approved');
+  await client.send(url, { method: 'POST', headers: client.headers });
+  t.equal(sent[0].Authorization + ' ' + check.refusal('approved', jkt,
+    shown(sent[0].DPoP)), 'DPoP approved ', '11h. an approved token goes in ' +
+    'with a proof of its own');
   log.debug('Leaving bound().');
 }
 

@@ -138,6 +138,10 @@ but not for this:
    session it was issued on still live (`0008`) — the management API's three
    checks (#36, #446). A token the registry forgot (it is capped) answers no
    session and is honoured until it expires, for that API's reason;
+   in product, not a token that says `sts_unverified_subject` (`0104`): every
+   operation acts as the person it names. In development one approves nothing
+   (`0105`, `common/approving_acts.ts`), asked in `run()` once the body has
+   validated;
 5. RFC 8705's certificate binding (`0009`); RFC 9449's DPoP binding — never as
    Bearer (`0010`), the proof checked with a nonce asked for where the service
    wants one (`0011`); and `sender_constraints.js`'s rule that the portal's

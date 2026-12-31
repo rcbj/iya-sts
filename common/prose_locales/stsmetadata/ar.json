@@ -372,12 +372,12 @@
     "text": "full: يسجّل عميلًا، ويعيد بيانات اعتماده ورمز وصول للتسجيل؛ ويُتحقق من بيان برمجي (القسم 2.3) مقابل مفتاح نطاق الثقة هذا أو مفتاح ناشر مصرَّح به، وتُقدَّم مطالباته ويُعاد من دون تعديل، ويُعاد كلا خطأي البيان في القسم 3.2.2، وتصدر وحدة التحكم و/admin-api البيانات بوصفها نطاق الثقة هذا. نطاق الصلاحية المسجّل (القسم 2) هو القائمة التي يجوز إصدارها للعميل (oauthAllowedScope) ويُعاد؛ ولا يجوز للتسجيل أن يصرّح بنطاقات الصلاحية المحمية الخاصة بهذه الخدمة. تُطبَّق افتراضيات القسم 2 وتُخزَّن وتُعاد (client_secret_basic وauthorization_code وcode)، ويُفحص grant_types وresponse_types كل منهما مقابل الآخر ويُفرَضان في نقطتي نهاية الرمز والتفويض، ويُرفض وجود jwks وjwks_uri معًا، ويُجلب jwks_uri بموجب السياسة الصادرة ويُخزَّن مؤقتًا (#120). لا يُصدر رمز وصول أوّلي (القسم 3)؛ والبيان البرمجي الموثوق هو جواب هذه الخدمة عن نقطة نهاية مغلقة."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial: مُستهلَك، لا منشور. يقرأ /admin/applications/new وثيقة البيانات الوصفية لمورد محمي — ملصقة أو مرفوعة أو مجلوبة من URL — ويتحقق من كل عضو في القسم 2 ومن تطابق المورد في القسم 3.3، وينشئ تطبيقًا منها. لا تنشر هذه الخدمة بيانات وصفية لمورد محمي خاص بها، ولا تقرأ معامل resource_metadata في WWW-Authenticate (القسم 5)، ولا تتحقق من signed_metadata."
+    "en": "e832dab8e214eb64",
+    "text": "partial: مستهلَك، ومنشور لواجهات API الخاصة بهذه الخدمة ولمورد أعده مسؤول على Resource Authorization Server. تقرأ /admin/applications/new مستند البيانات الوصفية لمورد محمي — ملصقًا أو مرفوعًا أو مجلوبًا من عنوان URL — وتتحقق من كل عضو في القسم 2 ومن تطابق المورد في القسم 3.3، وتنشئ تطبيقًا منه. لا تنشر هذه الخدمة مستندًا لكل جمهور. واجهاتها هي الإدارة والحساب والتقارير وAuthZEN وPEP البعيد وحماية UMA، وتحمل تحديات Bearer وDPoP فيها resource_metadata (القسم 5.1). ينشر Resource Authorization Server مستندًا على /.well-known/oauth-protected-resource لمورد أُعد به، ويذكر تلك الموارد في protected_resources. وبصفته عميلًا لا يقرأ المعامل resource_metadata في WWW-Authenticate، ولا يتحقق من signed_metadata."
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full لخادم التفويض، ومتوقف افتراضيًا في كل نطاق (oauth2.clientIdMetadataDocuments). العميل الذي يكون client_id الخاص به عنوان URL من نوع https في قائمة المسؤول يُقرأ من المستند الموجود هناك: عند نقاط نهاية التفويض والتفويض المدفوع والرمز والجهاز والمصادقة عبر القناة الخلفية. للأجزاء الاختيارية إعدادات خاصة بها. أكثر صرامة من المسودة: يجب كتابة عنوان URL بصيغته المعيارية، ويجب أن يكون العنوان عامًا ما لم يكن oauth2.clientIdMetadataInternalAddresses مفعّلًا. وبصفته عميلًا، تنشر علاقة الاتحاد ذات ملف تعريف FAPI مستندها الخاص."
+    "en": "1bd205d0cd778d50",
+    "text": "full لخادم التفويض، وموقوف افتراضيًا في كل realm (oauth2.clientIdMetadataDocuments). العميل الذي يكون client_id الخاص به عنوان https في قائمة المسؤول يُقرأ من المستند هناك: في نقاط نهاية التفويض والتفويض المدفوع والرمز والجهاز والمصادقة عبر القناة الخلفية. مع تشغيل oauth2.clientIdMetadataAnyPublisher يُقرأ أيضًا عميل لم يدرجه أحد، لتدفق رمز التفويض فقط، ويُسأل الشخص في كل مرة. للأجزاء الاختيارية إعداداتها الخاصة. أشد صرامة من المسودة: يجب كتابة عنوان URL بصيغته العادية، ويجب أن يكون العنوان عامًا ما لم يكن oauth2.clientIdMetadataInternalAddresses قيد التشغيل. وبصفتها عميلًا، تنشر علاقة اتحاد ذات ملف FAPI مستندها الخاص."
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial: تُصدَر لوكيل عن نفسه، بتبادل رموز مع requested_token_type wag، لخادم تفويض يدرجه تطبيق عميله ولمدة خمس دقائق على الأكثر. وتُستبدل منحة منصة وكلاء مسجّلة (typ oauth-wag+jwt) بوصفها تأكيدًا وفق RFC 7523 في نقطة نهاية الرمز، صالحة مرة واحدة، لمورد واحد، ومربوطة بمفتاح DPoP أو مفتاح شهادة ما لم يكن تسجيلها لا يحتاج إلى مفتاح. لا رمز تحديث، ولا يعيش الرمز أطول من المنحة. لا يُدعم aud_tenant ولا نقطة نهاية الرمز بوصفها aud. إن لم تُسجَّل منصة، لا تُقبل أي منحة."
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal: لا تتحدث هذه الخدمة MCP بنفسها؛ بل تفعل ذلك بوابة أو أداة. إنها خادم التفويض والبيانات الوصفية للمورد المحمي اللذان يعتمد عليهما تفويض MCP ‏(RFC 8414، RFC 9728، RFC 8707)، ومخططات الطلب والاستجابة لعملية وكيل هي JSON Schema، كما هي inputSchema وoutputSchema في MCP."
+    "en": "3b95a58b96d87fdc",
+    "text": "full لخادم التفويض، وهو الدور الوحيد لهذه الخدمة: لا تتحدث MCP بنفسها؛ يفعل ذلك عميل أو خادم أو بوابة. OAuth 2.1 مع PKCE، واكتشاف البيانات الوصفية (RFC 8414 وOpenID Connect)، والمعامل iss (RFC 9207)، ومؤشرات الموارد (RFC 8707)، والبيانات الوصفية للموارد المحمية (RFC 9728) للموارد التي تستضيفها أو أُعدت بها، والطرق الثلاث جميعها لمعرفة العميل: مسجل من مسؤول، أو بواسطة Client ID Metadata Document الخاص به، أو بواسطة Dynamic Client Registration. الثانية موقوفة افتراضيًا، وكذلك قبول مستند من ناشر لم يدرجه أحد (oauth2.clientIdMetadataAnyPublisher). والثالثة مغلقة في وضع المنتج ما لم يكن oauth2.openRegistration قيد التشغيل. لا يشترط وضع التطوير PKCE وعناوين إعادة توجيه مطابقة تمامًا إلا حيث يكون oauth2.oauth21 أو oauth2.rfc9700 قيد التشغيل؛ أما وضع المنتج فيشترطها دائمًا."
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full لدوريه كخادم: موفر هوية المؤسسة الذي يصدر Identity Assertion JWT Authorization Grant (ID-JAG) بتبادل الرموز، وخادم التفويض الذي يستبدله، وهو هنا Resource Authorization Server أعده مسؤول."
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full لخادم التفويض: منحة client_credentials مع تأكيد private_key_jwt أو سر عميل، لعميل سجله مسؤول أو أدرجه. لا يجوز لعميل مقبول من أي ناشر استخدامها."
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "يضع القسم 3 من RFC 9728 المسار /.well-known/oauth-protected-resource قبل مسار المورد، شاملًا بادئة realm. العضو resource المُعاد هو ذلك المعرّف. يُقدَّم لواجهات API الخاصة بهذه الخدمة (/admin-api و/account-api و/report-api و/access/v1 و/xacml/pep و/uma، كل منها ما دامت تقبل رمزًا) ولمورد أعده مسؤول على Resource Authorization Server، في الـ realm الذي يذكره المسار. لا تختار سلسلة الاستعلام المستند. وعند غيابه يكون رد المسار 404."
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "خادم تفويض ومزوّد OpenID: المنح الخمسة كلها، وPKCE، وDPoP، والاستبطان، والإبطال، والتسجيل الديناميكي، وUserInfo، وتسجيل الخروج الذي يبدأه الطرف المعتمد، مع عدد من خوادم التفويض المسمّاة بقدر ما طُلب. يفعّل وضع RFC 9700 حالات رفض BCP، ويفعّل وضع OAuth 2.1 (draft-ietf-oauth-v2-1-16) تلك الحالات ويضيف ما يخصّه."
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "موفر الهوية وخادم التفويض لـ MCP. يسجل دخول الشخص، ويطلب موافقته، ويصدر رمز الوصول الذي يقدمه عميل MCP إلى خادم MCP، موجهًا إلى ذلك الخادم وحده. وهو أيضًا موفر هوية المؤسسة في الامتداد Enterprise-Managed Authorization. ليس عميل MCP ولا خادم MCP: تمر رسائل MCP بين هذين الاثنين، أو عبر بوابة، ولا تمر من هنا أبدًا."
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",

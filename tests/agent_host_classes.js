@@ -14,10 +14,13 @@
 // 2. A host that names one operation: that operation takes the host's class,
 //    a stricter one and a laxer one, and the others keep the realm's.
 // 3. A chain across two hosts, the strict one above and then below: either
-//    order needs an approval, and two lax hosts do not.
+//    order needs an approval at the issuance that makes the hop, and two lax
+//    hosts do not. A call made on the hop reads its own agent's hosts only
+//    (rcbj, 2026-12-30, #3689), so the strict host above does not ask there.
 // 4. An agent on no host, under a host above, and above one: the realm's
 //    class counts for it (`classesFor()`, the walk a door without a question
-//    asks).
+//    asks), at the issuance; a call on the hop below it is decided by the
+//    lax host it runs on (#3689).
 // 5. A host whose classes cannot be read refuses (STS-AGENT-1011), and so
 //    does one the store does not return.
 // 6. The register's checks: the shape (STS-AGENT-1010), a Security
@@ -107,6 +110,22 @@ function asked(k, urn, operation, over) {
            words: words, got: got };
 }
 
+// What the issuance that makes a hop says of one operation: the whole
+// stored chain, as every door that issues gathers it (#3689).
+function issued(k, urn, relationshipId, operation) {
+  log.debug('Entering issued(). ' + operation);
+  const verdicts = require('../xacml/agent_verdicts');
+  const about = question.gather({ agentId: urn,
+    relationshipId: relationshipId, door: 'oauth', grant: 'token-exchange' });
+  const got = verdicts.ask({ action: verdicts.ACTION.ISSUE, about: about,
+    questions: [{ operation: operation, resource: world.RESOURCE }] });
+  const words = about.ok === true
+    ? operations.wordsFor(about.facts.classes, operation).sort() : null;
+  log.debug('Leaving issued().');
+  return { permit: got.ok === true && !got.dropped.length,
+    reason: got.refused ? got.refused.reason : '', words: words };
+}
+
 function classes(k, hostId, list) {
   log.debug('Entering classes(). ' + hostId);
   world.must(k.hosts.update(SECURITY, hostId, { operationClasses: list }),
@@ -174,22 +193,28 @@ function oneOperation(t, k, w) {
 function acrossHosts(t, k) {
   log.debug('Entering acrossHosts().');
   t.log.info('=== 3. a chain across two hosts ===');
+  // [name, above, below, alone at the issuance, alone at a call]
   const orders = [
-    ['strict above, lax below', STRICT, LAX, false],
-    ['lax above, strict below', LAX, STRICT, false],
-    ['lax above and below', LAX, LAX, true]];
+    ['strict above, lax below', STRICT, LAX, false, true],
+    ['lax above, strict below', LAX, STRICT, false, false],
+    ['lax above and below', LAX, LAX, true, true]];
   orders.forEach(function (row, i) {
     const owner = world.person(k, 'hc-owner-' + i);
     const top = world.agent(k, owner);
     const below = world.agent(k, owner);
     classes(k, top.host, row[1]);
     classes(k, below.host, row[2]);
-    chain(k, owner, top, below);
+    const link = chain(k, owner, top, below);
+    const made = issued(k, below.urn, link.id, 'send');
+    const strict = made.words && made.words.indexOf('consequential') >= 0;
+    t.check(made.permit === row[3] && strict === !row[3],
+      '3. ' + row[0] + (row[3] ? ': the issuance runs it alone'
+        : ': the issuance needs an approval'), JSON.stringify(made));
     const send = asked(k, below.urn, 'send');
     const asks = send.words && send.words.indexOf('consequential') >= 0;
-    t.check(send.permit === row[3] && asks === !row[3],
-      '3. ' + row[0] + (row[3] ? ': runs alone' : ': needs an approval'),
-      JSON.stringify(send));
+    t.check(send.permit === row[4] && asks === !row[4],
+      '3. ' + row[0] + (row[4] ? ': a call on the hop runs alone'
+        : ': a call on the hop needs an approval'), JSON.stringify(send));
   });
   log.debug('Leaving acrossHosts().');
 }
@@ -220,9 +245,14 @@ function noHost(t, k) {
     t.check(!!above && words(above).indexOf('consequential') >= 0,
       '4. an agent on no host above a lax host: the realm\'s counts',
       JSON.stringify(above && words(above)));
+    const made = issued(k, hostedBelow.urn, over.id, 'send');
+    t.check(!made.permit && made.words.indexOf('consequential') >= 0,
+      '4. and the issuance that makes the hop asks a person',
+      JSON.stringify(made));
     const decided = asked(k, hostedBelow.urn, 'send');
-    t.check(!decided.permit && decided.words.indexOf('consequential') >= 0,
-      '4. and the decision asks a person', JSON.stringify(decided));
+    t.check(decided.permit && JSON.stringify(decided.words) === '["read"]',
+      '4. while a call on the hop has the lax host\'s class it runs on ' +
+      '(#3689)', JSON.stringify(decided));
     const alone = question.classesFor({ agentId: hostedBelow.urn });
     t.check(!!alone && JSON.stringify(words(alone)) === '["read"]',
       '4. the lax host alone is the host\'s class',

@@ -3885,7 +3885,10 @@ const REDACTED_QUERY_KEYS = ['code', 'id_token_hint', 'access_token', 'token',
                              // back-channel Logout Token (#2403's review).
                              'otp', 'h', 'pre-authorized_code', 'tx_code',
                              'subject_token', 'actor_token', 'device_code',
-                             'code_verifier', 'logout_token']
+                             'code_verifier', 'logout_token',
+                             // The consent screen's one-time answer tag
+                             // (#3716), which spends a person's answer.
+                             'consent_answer']
   .concat(REDACTED_CAPABILITIES);
 
 const CREDENTIAL_URL_VALUES = new RegExp('([?&#](?:' +

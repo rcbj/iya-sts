@@ -267,7 +267,7 @@ function childMain() {
     const admit = function (url, by) {
       return (by || one).admit({ headers: { host: 'sts.test' },
         protocol: 'https', query: {}, get: function () { return 'sts.test'; }
-      }, [url], { federation: false, credential: false });
+      }, [url], { federation: false, credential: false, signIn: true });
     };
     const metadata = async function () {
       return (await send('GET', '/.well-known/oauth-authorization-server'))
@@ -1101,6 +1101,358 @@ function childMain() {
          JSON.stringify(['x', byLdap]),
          'N13. and an LDIF import knows which client_ids it brings');
 
+    // --- O. Any publisher (#3716) -------------------------------------------
+    const cors = require(ROOT + '/common/cors');
+    const screen = require(ROOT + '/tests/tools/authn_screen');
+    const S = 'https://stranger.example/mcp.json';
+    const LOCAL = 'http://localhost:3000/cb';
+    const LOGOUT_TO = 'http://localhost:3000/out';
+    pages[S] = { body: document(S, { client_name: 'A tool',
+      redirect_uris: [LOCAL], post_logout_redirect_uris: [LOGOUT_TO],
+      response_types: ['code', 'token'],
+      grant_types: ['authorization_code', 'refresh_token',
+                    'client_credentials', 'implicit'] }) };
+    const originOf = function (id, origin) {
+      return cors.decide({ method: 'POST', path: '/oauth2/token', url:
+        '/oauth2/token', headers: { origin: origin, host: 'sts.test',
+          'content-type': 'application/x-www-form-urlencoded' },
+        query: {}, body: 'client_id=' + encodeURIComponent(id),
+        get: function (name) {
+          return this.headers[String(name).toLowerCase()];
+        } }).allowed;
+    };
+    r = await admit(S);
+    note(r && r.code === 'STS-OAUTH-1101' && dials(S) === 0 &&
+         consent.required(S) === (config.value('oauth2.consentRequired') ===
+                                  true) &&
+         originOf(S, 'https://stranger.example') === false,
+         'O1. off, a client nobody listed is refused unread, and allows no ' +
+         'origin', JSON.stringify(r));
+    set('clientIdMetadataAnyPublisher', 'true');
+    r = await admit(S);
+    const stranger = applications.clientConfigOf(S);
+    const flows = applications.declaredFlowsOf(S);
+    note(r === null && stranger.known && dials(S) === 1 &&
+         JSON.stringify([].concat(flows.grant_types).sort()) ===
+           '["authorization_code","refresh_token"]' &&
+         JSON.stringify([].concat(flows.response_types)) === '["code"]',
+         'O2. on, it is accepted, with the authorization code flow and no ' +
+         'other', JSON.stringify([r, flows]));
+    r = await send('POST', '/oauth2/token',
+                   { grant_type: 'client_credentials', client_id: S });
+    note(r.status >= HttpStatus.BAD_REQUEST && !r.json.access_token,
+         'O3. so it has no token of its own', r.status + ' ' + r.text);
+    r = await send('POST', '/oauth2/device_authorization',
+                   { client_id: S, scope: 'openid' });
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         r.json.error === 'invalid_client' && !/STS-/.test(r.text) &&
+         codes.indexOf('STS-OAUTH-1136') >= 0,
+         'O4. nor a device code', r.status + ' ' + r.text);
+    set('clientIdMetadataInternalAddresses', 'true');
+    pages['https://inside.example/s'] =
+      { body: document('https://inside.example/s') };
+    r = await admit('https://inside.example/s');
+    note(r && r.code === 'STS-OAUTH-1105' &&
+         dials('https://inside.example/s') === 0,
+         'O5. a private address is not dialled, whatever ' +
+         'clientIdMetadataInternalAddresses says', JSON.stringify(r));
+    set('clientIdMetadataInternalAddresses', 'false');
+    r = await admit('https://stranger.example/c?v=1');
+    note(r && r.code === 'STS-OAUTH-1101',
+         'O6. nor is an address with a query accepted', JSON.stringify(r));
+    shown = applications.clientDisplayOf(S);
+    drawn = Display.render(shown, { html: function (name) { return name; } },
+                           'consent');
+    note(shown.document.reviewed === false &&
+         shown.document.loopbackOnly === true &&
+         drawn.indexOf('consent.client.unchecked') >= 0 &&
+         drawn.indexOf('consent.client.loopback') >= 0 &&
+         applications.clientDisplayOf(at('plus')).document.loopbackOnly ===
+           false,
+         'O7. a person is told it is unchecked, and that it answers on ' +
+         'their own machine', drawn);
+    note(originOf(S, 'https://stranger.example') === true &&
+         originOf(S, 'http://localhost:3000') === true &&
+         originOf(S, 'https://elsewhere.example') === false,
+         'O8. its own origins may read its answers, and no other');
+
+    const jar = {};
+    const ask = function (state, extra, inJar) {
+      return screen.call({ port: port, jar: inJar || jar, method: 'GET',
+        path: '/oauth2/authorize?' + new URLSearchParams(Object.assign({
+          client_id: S, response_type: 'code', redirect_uri: LOCAL,
+          state: state, code_challenge_method: 'S256', code_challenge:
+            nodeCrypto.createHash('sha256').update('v'.repeat(43))
+              .digest('base64url') }, extra || {})).toString() });
+    };
+    const where = function (got) {
+      return String((got.headers || {}).location || '');
+    };
+    set('consentRequired', 'false');
+    r = await ask('s1');
+    const sent = await screen.submit({ port: port, jar: jar, at: where(r),
+      fields: { action: 'login', username: 'cimd-alice', password: 'x' } });
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(sent.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(/\/oauth2\/consent\?/.test(where(r)),
+         'O9. a request with no scope is asked about, with consent turned ' +
+         'off for the realm', r.status + ' ' + where(r));
+    const answered = await screen.answerConsent({ port: port, jar: jar,
+                                                   at: where(r) });
+    note(answered.view && answered.view.redirectHost === 'localhost:3000',
+         'O10. and the page names the host the answer goes to',
+         JSON.stringify(answered.view));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(answered.location).replace(/^https?:\/\/[^/]+/, '') });
+    const got = where(r).indexOf(LOCAL) === 0
+      ? new URL(where(r)).searchParams : new URLSearchParams();
+    note(!!got.get('code') && got.get('state') === 's1' && !!got.get('iss'),
+         'O11. Allow gives it a code, and names the issuer',
+         r.status + ' ' + where(r));
+    r = await send('POST', '/oauth2/token', { grant_type:
+      'authorization_code', client_id: S, code: got.get('code') || '',
+      redirect_uri: LOCAL, code_verifier: 'v'.repeat(43) },
+      { origin: 'http://localhost:3000' });
+    const strangerToken = r.json.access_token;
+    note(r.status === HttpStatus.OK && !!strangerToken &&
+         r.headers['access-control-allow-origin'] === 'http://localhost:3000',
+         'O12. which its page exchanges, and may read', r.status + r.text);
+    r = await ask('s2');
+    note(/\/oauth2\/consent\?/.test(where(r)),
+         'O13. the next request is asked about again', where(r));
+    // ITS ERRORS ARE SHOWN HERE UNTIL THE PERSON HAS ANSWERED THE CONSENT
+    // SCREEN FOR THE REQUEST: its redirect_uris are its own document's.
+    const onPage = function (got, error) {
+      return got.status === HttpStatus.BAD_REQUEST && !where(got) &&
+        /text\/html/.test(String(got.headers['content-type'] || '')) &&
+        got.text.indexOf(error) >= 0 && got.text.indexOf(LOCAL + '?') < 0;
+    };
+    r = await ask('s3', { prompt: 'none' });
+    note(onPage(r, 'consent_required'),
+         'O14. and prompt=none is shown consent_required on this service\'s ' +
+         'page, not sent to the client', r.status + ' ' + where(r));
+    r = await ask('s3b', { prompt: 'none' }, {});
+    note(onPage(r, 'login_required'),
+         'O14a. with nobody signed in, prompt=none is shown login_required ' +
+         'here too', r.status + ' ' + where(r));
+    r = await ask('s3c', { response_type: 'code id_token', nonce: 'n' });
+    note(onPage(r, 'invalid_scope') || onPage(r, 'unauthorized_client') ||
+         onPage(r, 'unsupported_response_type'),
+         'O14b. so is another error for a signed-in person, before they are ' +
+         'asked', r.status + ' ' + where(r));
+    r = await ask('s3d', { consent_error: 'access_denied' });
+    note(onPage(r, 'access_denied'),
+         'O14c. and a consent_error the person never gave', r.status + ' ' +
+         where(r));
+    r = await ask('s3e');
+    const denial = await screen.answerConsent({ port: port, jar: jar,
+      at: where(r), decision: 'deny' });
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(denial.location).replace(/^https?:\/\/[^/]+/, '') });
+    const deniedAt = where(r).indexOf(LOCAL) === 0
+      ? new URL(where(r)).searchParams : new URLSearchParams();
+    note(deniedAt.get('error') === 'access_denied' &&
+         deniedAt.get('state') === 's3e' && !deniedAt.get('code'),
+         'O14d. a Deny on the consent screen is sent to the client as ' +
+         'access_denied', r.status + ' ' + where(r));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(denial.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(onPage(r, 'access_denied'),
+         'O14e. once: the same answer again is shown here',
+         r.status + ' ' + where(r));
+
+    // And the realm's own ceiling on what it fetches for such clients, every
+    // host and caller together: past it, one more is not dialled.
+    set('clientIdMetadataUnlistedPerMinute', '1');
+    const C1 = 'https://ceiling-one.example/c';
+    const C2 = 'https://ceiling-two.example/c';
+    pages[C1] = { body: document(C1) };
+    pages[C2] = { body: document(C2) };
+    await admit(C1);
+    r = await admit(C2);
+    note(r && r.code === 'STS-OAUTH-1137' && r.transient === true &&
+         dials(C2) === 0,
+         'O14f. past the realm\'s ceiling a document is not fetched, and ' +
+         'the client may try again', JSON.stringify(r));
+    set('clientIdMetadataUnlistedPerMinute', '600');
+    r = await admit(C2);
+    note(r === null && dials(C2) === 1,
+         'O14g. under it, the same document is fetched', JSON.stringify(r));
+
+    // AN ANSWER IS ONE REQUEST'S: another request for the same scopes, with
+    // another state, has none to spend, a Deny or an Allow.
+    r = await ask('s5');
+    const deniedOnce = await screen.answerConsent({ port: port, jar: jar,
+      at: where(r), decision: 'deny' });
+    r = await ask('s5b', { consent_error: 'access_denied' });
+    note(onPage(r, 'access_denied'),
+         'O14h. a Deny is not spent by another request', r.status + ' ' +
+         where(r));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(deniedOnce.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(where(r).indexOf(LOCAL) === 0 &&
+         new URL(where(r)).searchParams.get('state') === 's5',
+         'O14i. and still reaches the request it answered', where(r));
+    r = await ask('s6');
+    const allowedOnce = await screen.answerConsent({ port: port, jar: jar,
+                                                    at: where(r) });
+    // What the Allow is recorded under is the tag's digest, never the tag.
+    const allowTag = new URL('http://x' + String(allowedOnce.location)
+      .replace(/^https?:\/\/[^/]+/, '')).searchParams.get('consent_answer') ||
+      '';
+    const consentedRows = JSON.stringify(require(ROOT + '/common/realms')
+      .handleFor('authorization_details.consented').dump('default'));
+    note(allowTag.length >= 16 && consentedRows.indexOf(allowTag) < 0 &&
+         consentedRows.indexOf(nodeCrypto.createHash('sha256')
+           .update(allowTag).digest('base64url')) >= 0,
+         'O14j0. an answer is recorded under its tag\'s digest, never the ' +
+         'tag', allowTag ? 'tag of ' + allowTag.length : 'no tag');
+    r = await ask('s6b');
+    note(/\/oauth2\/consent\?/.test(where(r)),
+         'O14j. nor is an Allow: the other request is asked', where(r));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(allowedOnce.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(where(r).indexOf(LOCAL) === 0 &&
+         !!new URL(where(r)).searchParams.get('code') &&
+         new URL(where(r)).searchParams.get('state') === 's6',
+         'O14k. which the request it answered spends', where(r));
+
+    // ONLY A CLIENT ADMITTED FROM SUCH A DOCUMENT: one an administrator
+    // registered, or OpenID Federation did, under an https client_id that
+    // nobody listed is answered as it always was.
+    const PRE = 'https://pre-registered.example/app';
+    const PRE_CB = 'http://localhost:3001/cb';
+    const preMade = applications.createApplication({ identifier:
+      'pre-registered-app', kinds: ['oauth2-client'], fields: {
+        oauthClientId: [PRE], oauthRedirectUri: [PRE_CB] }, actor: 'admin' });
+    const FED = 'https://federated-rp.example/rp';
+    const FED_CB = 'http://localhost:3002/cb';
+    const fedMade = applications.register(FED, { client_id: FED,
+      redirect_uris: [FED_CB], response_types: ['code'],
+      grant_types: ['authorization_code'] }, { federation: {
+        type: 'automatic', expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        trustAnchor: 'https://anchor.example' } });
+    const asOther = async function (id, cb) {
+      const got = await screen.call({ port: port, jar: jar, method: 'GET',
+        path: '/oauth2/authorize?' + new URLSearchParams({ client_id: id,
+          response_type: 'code id_token', nonce: 'n', redirect_uri: cb,
+          state: 'o1', code_challenge_method: 'S256', code_challenge:
+            nodeCrypto.createHash('sha256').update('v'.repeat(43))
+              .digest('base64url') }).toString() });
+      return [where(got).indexOf(cb) === 0 &&
+              /[?#&]error=/.test(where(got)),
+              !applications.unlistedDocumentClient(id) &&
+              consent.required(id) === false, got.status + ' ' + where(got)];
+    };
+    let otherAsk = await asOther(PRE, PRE_CB);
+    note(preMade.ok && otherAsk[0] && otherAsk[1],
+         'O14l. a client an administrator registered under an https ' +
+         'client_id is sent its error as before, and asked about as before',
+         JSON.stringify([preMade.errors, otherAsk[2]]));
+    otherAsk = await asOther(FED, FED_CB);
+    note(fedMade !== null && otherAsk[0] && otherAsk[1],
+         'O14m. and so is one OpenID Federation registered',
+         JSON.stringify([fedMade, otherAsk[2]]));
+
+    // ITS POST-LOGOUT ADDRESSES ARE ITS DOCUMENT'S TOO, and are not followed:
+    // with nobody signed in, with a valid id_token_hint, and as a POST.
+    r = await ask('s7', { scope: 'openid', nonce: 'n7' });
+    const forHint = await screen.answerConsent({ port: port, jar: jar,
+                                                at: where(r) });
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(forHint.location).replace(/^https?:\/\/[^/]+/, '') });
+    const hintCode = where(r).indexOf(LOCAL) === 0
+      ? new URL(where(r)).searchParams.get('code') || '' : '';
+    r = await send('POST', '/oauth2/token', { grant_type:
+      'authorization_code', client_id: S, code: hintCode,
+      redirect_uri: LOCAL, code_verifier: 'v'.repeat(43) });
+    const hint = String(r.json.id_token || '');
+    note(!!hint, 'O14n. (an ID Token to name the client by)', r.text);
+    const outOf = function (got) {
+      return String((got.headers || {}).location || '')
+        .indexOf(LOGOUT_TO) === 0;
+    };
+    const before1138 = codes.filter(function (c) {
+      return c === 'STS-OAUTH-1138';
+    }).length;
+    r = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+      client_id: S, post_logout_redirect_uri: LOGOUT_TO, state: 'l1' }));
+    const bare = r;
+    r = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+      id_token_hint: hint, post_logout_redirect_uri: LOGOUT_TO, state: 'l2' }));
+    const hinted = r;
+    r = await send('POST', '/oauth2/logout', { client_id: S,
+      post_logout_redirect_uri: LOGOUT_TO, state: 'l3' });
+    const posted = r;
+    note(!outOf(bare) && bare.status < HttpStatus.MULTIPLE_CHOICES &&
+         !outOf(hinted) && hinted.status < HttpStatus.MULTIPLE_CHOICES &&
+         !outOf(posted) && posted.status < HttpStatus.MULTIPLE_CHOICES &&
+         codes.filter(function (c) { return c === 'STS-OAUTH-1138'; })
+           .length - before1138 >= 3,
+         'O14o. a sign-out for it ends on this service\'s page, with nobody ' +
+         'signed in, with its id_token_hint, and posted',
+         [bare, hinted, posted].map(function (one) {
+           return one.status + ' ' + (one.headers.location || '');
+         }).join(' | '));
+
+    // AND SO ARE THEY UNDER ANOTHER SPELLING OF ITS client_id, which the
+    // directory files as the same client.
+    const spellings = ['https://STRANGER.example/mcp.json',
+      'https://stranger.example:443/mcp.json',
+      'https://stranger.example/./mcp.json',
+      'https://stranger.example/mcp.json#'];
+    const spelt = [];
+    for (const one of spellings) {
+      const out = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+        client_id: one, post_logout_redirect_uri: LOGOUT_TO, state: 'l5' }));
+      const asked = await ask('s8', { client_id: one, prompt: 'none' });
+      spelt.push([one, outOf(out), out.status, where(asked).indexOf(LOCAL)]);
+    }
+    note(spelt.every(function (row) {
+      return row[1] === false && row[2] < 300 && row[3] !== 0;
+    }), 'O14p. another spelling of its client_id is neither signed out to ' +
+         'its address nor sent an error', JSON.stringify(spelt));
+
+    const heldNow = require(ROOT + '/common/realms')
+      .handleFor('oauth2.clientIdDocuments');
+    const rowCount = heldNow ? heldNow.dump('default').length : 0;
+    note(rowCount > 4, 'O15. (the rows are found)', rowCount);
+    set('clientIdMetadataMaxClients', String(rowCount + 1));
+    const S2 = 'https://stranger2.example/c';
+    pages[S2] = { body: document(S2) };
+    pages[at('chosen')] = doc('chosen');
+    r = await admit(S2);
+    note(r && r.code === 'STS-OAUTH-1113' && dials(S2) === 0 &&
+         await admit(at('chosen')) === null,
+         'O16. they cannot take the room of the ones an administrator listed',
+         JSON.stringify(r));
+    set('clientIdMetadataMaxClients', '1000');
+    set('clientIdMetadataAllowed', 'https://app.example,' + S);
+    pages[S] = { body: document(S, { client_name: 'A tool',
+      redirect_uris: [LOCAL], post_logout_redirect_uris: [LOGOUT_TO],
+      response_types: ['code'],
+      grant_types: ['authorization_code', 'refresh_token',
+                    'client_credentials'] }) };
+    r = await admit(S);
+    note(r === null && dials(S) === 2 && [].concat(applications
+      .declaredFlowsOf(S).grant_types).indexOf('client_credentials') >= 0,
+         'O17. listed, it is read again and may use every grant it declares',
+         JSON.stringify([r, dials(S), applications.declaredFlowsOf(S)]));
+    r = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+      id_token_hint: hint, post_logout_redirect_uri: LOGOUT_TO, state: 'l4' }));
+    note(outOf(r), 'O17a. and listed, its sign-out goes to the address it ' +
+         'registered', r.status + ' ' + (r.headers.location || ''));
+    set('clientIdMetadataAllowed', 'https://app.example');
+    note(await admit(S) === null && dials(S) === 3 && [].concat(applications
+      .declaredFlowsOf(S).grant_types).indexOf('client_credentials') < 0,
+         'O18. and off the list, it is held to the code flow again',
+         JSON.stringify([dials(S), applications.declaredFlowsOf(S)]));
+    set('clientIdMetadataAnyPublisher', 'false');
+    note(!applications.clientConfigOf(S).known &&
+         await active(strangerToken) === false &&
+         originOf(S, 'https://stranger.example') === false,
+         'O19. off again, it is unknown and what it held is not good');
+
     // --- I. The clean-up ----------------------------------------------------
     set('clientIdMetadataAllowed', 'https://app.example,' +
         'https://q.example/c?v=1');
@@ -1154,6 +1506,7 @@ async function run(t) {
       maxBuffer: 64 * 1024 * 1024,
       env: Object.assign(clean, { CIMD_ROOT: ROOT, CIMD_OUT: out,
         LDAP_PORT: '0', LDAPS_PORT: '0',
+        STS_AUTHN_MULTIPLE_ACCOUNTS: 'false',
         LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal' }) });
   let findings = [];
   try {

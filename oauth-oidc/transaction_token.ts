@@ -61,6 +61,7 @@ import SelfSignedSubject = require('./self_signed_subject');
 import properties = require('./properties');
 import ActorProfile = require('./actor_profile');
 import TokenOrigins = require('./token_origins');
+import TokenStanding = require('../common/token_standing');
 
 type Json = any;
 
@@ -400,6 +401,9 @@ class TransactionToken {
       replacements: 0,
       // Undefined, and so absent, for work that began here.
       sts_origin: subject.sts_origin,
+      // As the token it is issued from: nobody verified its subject. Every
+      // replacement keeps it.
+      sts_unverified_subject: TokenStanding.unverified(subject) || undefined,
       act: acting.act,
       rctx: TransactionToken.known({
         client: rests.client, requested: context.rctx }),
@@ -486,8 +490,10 @@ class TransactionToken {
     const applications = this.deps.applications();
     const out = TransactionToken.words(scope).map(function (one): string {
       const found = applications.forPermission(one);
-      return found && audiences.indexOf(String(found.baseUri)) >= 0
-        ? String(found.name) : one;
+      return found && audiences.some(function (at): boolean {
+        return applications.permissionIsAt(found.identifier, found.baseUri,
+                                           at);
+      }) ? String(found.name) : one;
     });
     log.debug("Leaving TransactionToken.carried().");
     return Array.from(new Set(out));
@@ -789,7 +795,10 @@ class TransactionToken {
         : listed.filter(function (one): boolean {
           const found = applications.forPermission(one);
           return !!found && String(found.name) === scope &&
-            audiences.indexOf(String(found.baseUri)) >= 0;
+            audiences.some(function (at): boolean {
+              return applications.permissionIsAt(found.identifier,
+                                                 found.baseUri, at);
+            });
         })[0] || scope;
     });
     log.debug("Leaving TransactionToken.spelled().");

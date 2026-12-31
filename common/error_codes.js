@@ -14282,12 +14282,43 @@ const CODES = [
       'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
       'it was not redeemed.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint' },
+  { code: 'STS-OAUTH-1136',
+    summary: 'A client that this realm accepts only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside ' +
+      'the authorization code flow: device authorization, backchannel ' +
+      'authentication, introspection or the identity assertion issuer ' +
+      '(#3716). To let it, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: '401 invalid_client' },
+  { code: 'STS-OAUTH-1137',
+    summary: 'A Client ID Metadata Document of a client no administrator ' +
+      'listed was not fetched because this realm had fetched ' +
+      'oauth2.clientIdMetadataUnlistedPerMinute such documents in the last ' +
+      'minute, whatever their hosts and whoever asked (#3716). The client ' +
+      'is told to try again.',
+    spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1138',
+    summary: 'An RP-Initiated Logout request named a ' +
+      'post_logout_redirect_uri for a client accepted only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on, and the browser was not ' +
+      'sent there: such a client\'s addresses come from its own document. ' +
+      'The sign-out ends on this service\'s page (#3716). To have its ' +
+      'addresses followed, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: 'RP-Initiated Logout 1.0 section 3' },
   { code: 'STS-OAUTH-1139',
     summary: 'A token exchange asked for a Kerberos token from a ' +
       'subject_token that was not verified, or that was itself issued from ' +
       'one. A ticket cannot say so, and this service accepts one for its own ' +
       'service principal as a sign-in, so none is issued.',
     spec: 'invalid_request (RFC 8693 section 2.2.2)' },
+  { code: 'STS-OAUTH-1140',
+    summary: 'In product mode, an access token that says its issuer did not ' +
+      'verify its subject (sts_unverified_subject) was presented at an ' +
+      'endpoint that acts for the person it names: SCIM, Shared Signals, ' +
+      'grant management or OpenID4VCI issuance. The person signs in, and ' +
+      'the token that sign-in is answered with is accepted.',
+    spec: 'HTTP 401 invalid_token (RFC 6750 section 3.1)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -27260,7 +27291,7 @@ const CODES = [
     summary: 'A refresh token or a GNAP rotation of an agent\'s token was ' +
       'refused: its delegation requires an approval, names another agent, ' +
       'or could not be read, its client is now another agent\'s, or its ' +
-      'execution session was ended (#3028).',
+      'agent session was ended (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0353',
     summary: 'An assertion grant by an agent was refused because the ' +
@@ -27330,19 +27361,19 @@ const CODES = [
       'or restricted, or an agent above it is not (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0394',
-    summary: 'An issuance was refused because the execution session it ' +
+    summary: 'An issuance was refused because the agent session it ' +
       'named belongs to another agent, delegation or audience ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
-      'its delegation, its agent or its execution session has ended, or ' +
+      'its delegation, its agent or its agent session has ended, or ' +
       'the delegator has lost every scope, or an API, it is for; or a ' +
       'token that names no agent was presented, and its client has become ' +
       'an agent\'s since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
-    summary: 'A request named an execution session that is not a string, or ' +
+    summary: 'A request named an agent session that is not a string, or ' +
       'named one where no agent is a party to what it asks for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0397',
@@ -27605,7 +27636,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0502',
     summary: 'An approval of an agent\'s transaction was refused because ' +
-      'its delegation, its agent or its execution session has ' +
+      'its delegation, its agent or its agent session has ' +
       'ended (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0503',
@@ -27664,17 +27695,17 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0515',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
-      'execution session, which they may not end. The denial stands ' +
+      'agent session, which they may not end. The denial stands ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0516',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
-      'execution session, which could not be found or ended. The denial ' +
+      'agent session, which could not be found or ended. The denial ' +
       'stands (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0517',
     summary: 'An answer to an agent\'s transaction was refused because it ' +
-      'asked to end the execution session without denying (#3028).',
+      'asked to end the agent session without denying (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0518',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
@@ -32128,6 +32159,13 @@ const CODES = [
       'not; neither carries a stored choice into a token.',
     spec: '' },
   // ===== XPEP ==============================================================
+  { code: 'STS-XACML-0366',
+    summary: 'In product mode, a remote PEP asked about an access token or ' +
+      'a SAML assertion that says its issuer did not verify its subject ' +
+      '(sts_unverified_subject). It is answered as one that is not good, ' +
+      'and nothing about them is issued or forwarded.',
+    spec: 'HTTP 200 { active: false } or { valid: false }, and HTTP 403 ' +
+      '{ error: "access_denied" } from /xacml/pep/identity' },
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
       'or ../common/error_codes; the container starts anyway and ' +
@@ -34000,6 +34038,11 @@ const CODES = [
       'answered no, because it could not be read or recorded whether the ' +
       'approval was already answered with a yes.',
     spec: 'HTTP 200, decision false' },
+  { code: 'STS-AUTHZEN-0208',
+    summary: 'In product mode, the access token of a request a gateway ' +
+      'asked about says that its issuer did not verify its subject ' +
+      '(sts_unverified_subject).',
+    spec: 'the gateway answers its client 401 invalid_token' },
 
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
@@ -34573,6 +34616,11 @@ const CODES = [
     summary: 'A UMA owner action on an application\'s document was refused ' +
       'without a code of its own (#1195).',
     spec: 'HTTP 400 on the management API' },
+  { code: 'STS-UMA-0508',
+    summary: 'In product mode, a protection API token (PAT) was refused ' +
+      'because it says its issuer did not verify its subject, who would be ' +
+      'the resource owner (sts_unverified_subject).',
+    spec: 'HTTP 401 invalid_token' },
   { code: 'STS-ADMIN-0001',
     summary: 'The admin console could not start a sign-in: its OIDC client ' +
       'entry (sts-admin-console) is missing, or declares a client secret ' +
@@ -36898,6 +36946,18 @@ const CODES = [
       'agent works in its own realm only, whatever roles it holds ' +
       '(#3028). To have it work in this realm, register it here.',
     spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-API-0156',
+    summary: 'A management API request was refused because its access token ' +
+      'says its issuer did not verify its subject (sts_unverified_subject), ' +
+      'and the realm that issued it or the one the request is about is in ' +
+      'product mode.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-API-0157',
+    summary: 'An approval at the management API (a held act, a sign-in ' +
+      'request, an access request, a registration or a consent for ' +
+      'everybody) was refused, in any mode, because the access token says ' +
+      'its issuer did not verify its subject (sts_unverified_subject).',
+    spec: 'HTTP 403 { error: "forbidden" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -37646,6 +37706,18 @@ const CODES = [
       '(`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and ' +
       'the portal sends the person to sign in again.',
     spec: '' },
+  { code: 'STS-ACCOUNT-0104',
+    summary: 'In product mode, an /account-api request was refused because ' +
+      'its access token says its issuer did not verify its subject ' +
+      '(sts_unverified_subject). Every operation there acts as that person.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-ACCOUNT-0105',
+    summary: 'An approval at /account-api (a sign-in request, a device, a ' +
+      'share, an access request, a delegate, a consent or an agent\'s ' +
+      'request) was refused, in any mode, because the access token says its ' +
+      'issuer did not verify its subject (sts_unverified_subject). A denial ' +
+      'or a removal is not refused for it.',
+    spec: 'HTTP 403 { error: "forbidden" }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -39299,6 +39371,12 @@ const CODES = [
     summary: 'A report API request about one realm was refused because its ' +
       'access token was issued by another realm and names an agent there. ' +
       'An agent works in its own realm only (#3028). As STS-API-0155.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-REPORT-0066',
+    summary: 'A report API request was refused because its access token says ' +
+      'its issuer did not verify its subject (sts_unverified_subject), and ' +
+      'the realm that issued it or the one the request is about is in ' +
+      'product mode. As STS-API-0156.',
     spec: 'HTTP 401 { error: "invalid_token" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +

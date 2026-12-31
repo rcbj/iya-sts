@@ -21,6 +21,15 @@
 // character) is REFUSED rather than rewritten: two spellings of one address
 // would otherwise be two clients, or one client under a name nobody listed.
 //
+// **A REALM MAY ACCEPT ANY PUBLISHER** (`oauth2.clientIdMetadataAnyPublisher`,
+// off, #3716), which is what lets a Model Context Protocol client nobody here
+// has heard of start. A client accepted by that setting alone is UNLISTED
+// (`unlisted()`), and everything that treats it more strictly asks that one
+// question: it is asked about every time whatever the consent settings say,
+// may use the authorization code flow and nothing else, is counted against a
+// share of the realm's limit, and no document is fetched from an internal
+// address while the setting is on.
+//
 // A LEAF: `helpers`, `config`, the constants and `client_id_service.ts`.
 // `common/applications.js` requires it on `app.js`'s chain, so it may not
 // reach further.
@@ -35,6 +44,7 @@ const { log } = helpers;
 
 const ALLOWED = 'oauth2.clientIdMetadataAllowed';
 const REVIEWED = 'oauth2.clientIdMetadataReviewed';
+const ANY_PUBLISHER = 'oauth2.clientIdMetadataAnyPublisher';
 // A host name or an IP literal. The URL parser takes other characters, `*`
 // among them, and none of them is a host anybody publishes a document at.
 const HOST = /^([a-z0-9_-]+(\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])$/;
@@ -172,16 +182,61 @@ class ClientIdUrl {
 
   /**
    * Whether the ambient realm accepts one client_id: documents are on, the
-   * URL is a valid one, and the administrator's list names it or its origin.
-   * An empty list accepts none.
+   * URL is a valid one, and either the administrator's list names it or its
+   * origin, or the realm accepts any publisher. An empty list accepts none.
    *
    * @param id - the client_id
    * @returns true when it is accepted
    */
   static accepts(id: string): boolean {
     log.debug("Entering ClientIdUrl.accepts().");
+    const out = ClientIdUrl.named(id) || ClientIdUrl.unlisted(id);
+    log.debug("Leaving ClientIdUrl.accepts(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether the ambient realm accepts documents from publishers nobody
+   * listed.
+   *
+   * @returns true when documents are on and so is the setting
+   */
+  static anyPublisher(): boolean {
+    log.debug("Entering ClientIdUrl.anyPublisher().");
+    const on = ClientIdUrl.enabled() && config.value(ANY_PUBLISHER) === true;
+    log.debug("Leaving ClientIdUrl.anyPublisher(). " + on);
+    return on;
+  }
+
+  /**
+   * Whether a client_id is accepted ONLY because the realm accepts any
+   * publisher: no administrator named it, its origin, or published it.
+   *
+   * @param id - the client_id
+   * @returns true for such a client
+   */
+  static unlisted(id: string): boolean {
+    log.debug("Entering ClientIdUrl.unlisted().");
+    // A query is refused as it is for a listed origin, below.
+    const out = ClientIdUrl.anyPublisher() &&
+      ClientIdUrl.problem(id) === '' && id.indexOf('?') < 0 &&
+      !ClientIdUrl.named(id);
+    log.debug("Leaving ClientIdUrl.unlisted(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether an administrator named one client_id: documents are on, the URL
+   * is a valid one, and `oauth2.clientIdMetadataAllowed` names it or its
+   * origin, or this realm publishes its document.
+   *
+   * @param id - the client_id
+   * @returns true when it is named
+   */
+  static named(id: string): boolean {
+    log.debug("Entering ClientIdUrl.named().");
     if (!ClientIdUrl.enabled() || ClientIdUrl.problem(id) !== '') {
-      log.debug("Leaving ClientIdUrl.accepts(). Off, or not such a URL.");
+      log.debug("Leaving ClientIdUrl.named(). Off, or not such a URL.");
       return false;
     }
     const origin = new URL(id).origin;
@@ -193,7 +248,7 @@ class ClientIdUrl {
     // an administrator made it.
     const out = list.indexOf(id) >= 0 || !!ClientIdService.at(id) ||
       (id.indexOf('?') < 0 && list.indexOf(origin) >= 0);
-    log.debug("Leaving ClientIdUrl.accepts(). " + out);
+    log.debug("Leaving ClientIdUrl.named(). " + out);
     return out;
   }
 
@@ -257,21 +312,24 @@ class ClientIdUrl {
     log.debug("Entering ClientIdUrl.decidedBy().");
     const all = ([] as unknown[]).concat(keys || []);
     log.debug("Leaving ClientIdUrl.decidedBy().");
-    return all.indexOf(ALLOWED) >= 0 ||
+    return all.indexOf(ALLOWED) >= 0 || all.indexOf(ANY_PUBLISHER) >= 0 ||
       all.indexOf('oauth2.clientIdMetadataDocuments') >= 0;
   }
 
   /**
    * Whether an address a document names may only be a public one, asked at
    * every connection to it. The one reader of
-   * `oauth2.clientIdMetadataInternalAddresses`.
+   * `oauth2.clientIdMetadataInternalAddresses`, which counts for nothing
+   * while anybody at all may publish a document: a stranger would otherwise
+   * choose what this service connects to on its own network.
    *
    * @returns true unless the realm admits internal addresses
    */
   static publicOnly(): boolean {
     log.debug("Entering ClientIdUrl.publicOnly().");
     log.debug("Leaving ClientIdUrl.publicOnly().");
-    return config.value('oauth2.clientIdMetadataInternalAddresses') !== true;
+    return config.value('oauth2.clientIdMetadataInternalAddresses') !== true ||
+      ClientIdUrl.anyPublisher();
   }
 
   /**

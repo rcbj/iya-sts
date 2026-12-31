@@ -2904,7 +2904,11 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
 | `STS-OAUTH-1133` | Nothing was issued, UserInfo was not answered, or a Shared Signals event that only announces access was not sent, because the client's stored oauthSubjectType is not one of public, pairwise and ephemeral, so the sub it should be told cannot be said. What the client holds is not revoked, and a client_credentials token about the client itself is issued unless the client is an agent's. Events not sent are recorded once per stream and value held in each process. STS-REG-0396 names the application and the value. Correct or clear the attribute on the application's page, over /admin-api or over LDAP; pairwise and ephemeral change the sub the client is told. | unauthorized_client (HTTP 400, or the authorization response); invalid_token (HTTP 401) at UserInfo and the groups endpoint; GNAP request_denied (HTTP 403) or invalid_rotation; OpenID4VCI credential_request_denied (HTTP 400); none for an event |
 | `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
+| `STS-OAUTH-1136` | A client that this realm accepts only because oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside the authorization code flow: device authorization, backchannel authentication, introspection or the identity assertion issuer (#3716). To let it, list its client_id in oauth2.clientIdMetadataAllowed. | 401 invalid_client |
+| `STS-OAUTH-1137` | A Client ID Metadata Document of a client no administrator listed was not fetched because this realm had fetched oauth2.clientIdMetadataUnlistedPerMinute such documents in the last minute, whatever their hosts and whoever asked (#3716). The client is told to try again. | 503 temporarily_unavailable |
+| `STS-OAUTH-1138` | An RP-Initiated Logout request named a post_logout_redirect_uri for a client accepted only because oauth2.clientIdMetadataAnyPublisher is on, and the browser was not sent there: such a client's addresses come from its own document. The sign-out ends on this service's page (#3716). To have its addresses followed, list its client_id in oauth2.clientIdMetadataAllowed. | RP-Initiated Logout 1.0 section 3 |
 | `STS-OAUTH-1139` | A token exchange asked for a Kerberos token from a subject_token that was not verified, or that was itself issued from one. A ticket cannot say so, and this service accepts one for its own service principal as a sign-in, so none is issued. | invalid_request (RFC 8693 section 2.2.2) |
+| `STS-OAUTH-1140` | In product mode, an access token that says its issuer did not verify its subject (sts_unverified_subject) was presented at an endpoint that acts for the person it names: SCIM, Shared Signals, grant management or OpenID4VCI issuance. The person signs in, and the token that sign-in is answered with is accepted. | HTTP 401 invalid_token (RFC 6750 section 3.1) |
 
 ## STS-SAML
 
@@ -5648,7 +5652,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0331` | The delegator of a delegation is missing from the realm's directory, disabled, or its authority could not be read (#3028). | — |
 | `STS-AGENT-0350` | The agent register could not say which agent records an OAuth client, a SPIFFE ID or an attestation: there is no directory to ask, or an agent's stored records cannot be parsed and name it. The request is refused, never treated as an ordinary client's (#3028). | — |
 | `STS-AGENT-0351` | An OAuth client that is an agent's credential tried to authenticate and the credential has not been activated (#3028). | — |
-| `STS-AGENT-0352` | A refresh token or a GNAP rotation of an agent's token was refused: its delegation requires an approval, names another agent, or could not be read, its client is now another agent's, or its execution session was ended (#3028). | — |
+| `STS-AGENT-0352` | A refresh token or a GNAP rotation of an agent's token was refused: its delegation requires an approval, names another agent, or could not be read, its client is now another agent's, or its agent session was ended (#3028). | — |
 | `STS-AGENT-0353` | An assertion grant by an agent was refused because the delegation requires an approval, which the grant has nothing to carry (#3028). | — |
 | `STS-AGENT-0354` | An agent's token exchange was issued no refresh token, because an approval covers that exchange only, or the token is a workload grant or an identity assertion (#3028). | — |
 | `STS-AGENT-0355` | An agent's GNAP client asked for a token for a person on a user assertion, with nobody asked. It must derive from a token, on a delegation (#3028). | — |
@@ -5662,9 +5666,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0391` | An agent session was refused because the delegation it names was made to another agent (#3028). | — |
 | `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
 | `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
-| `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
-| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended, or the delegator has lost every scope, or an API, it is for; or a token that names no agent was presented, and its client has become an agent's since it was issued (#3028). | — |
-| `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
+| `STS-AGENT-0394` | An issuance was refused because the agent session it named belongs to another agent, delegation or audience (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its agent session has ended, or the delegator has lost every scope, or an API, it is for; or a token that names no agent was presented, and its client has become an agent's since it was issued (#3028). | — |
+| `STS-AGENT-0396` | A request named an agent session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
 | `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
 | `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
 | `STS-AGENT-0399` | An agent's own OAuth client asked the authorization endpoint for a token or an ID Token in the response itself (#3028). | — |
@@ -5722,7 +5726,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0499` | An answer to an agent's transaction was refused: no such request waits for the signed-in person, or they are no longer one of its approvers (#3028). | — |
 | `STS-AGENT-0500` | An answer to an agent's transaction was refused because it was already answered, at this node or another (#3028). | — |
 | `STS-AGENT-0501` | An answer to an agent's transaction could not be recorded because the claim store could not be asked (#3028). | — |
-| `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its agent session has ended (#3028). | — |
 | `STS-AGENT-0503` | An approval of an agent's transaction was refused because the session did not prove the authentication the delegation asks for, or not recently enough (#3028). | — |
 | `STS-AGENT-0504` | An answer to an agent's transaction was refused because the access token was issued to an agent's own OAuth client, or the register could not say (#3028). | — |
 | `STS-AGENT-0505` | An agent's token request was refused because the transaction it names is an operation or a resource the delegation does not list (#3028). | — |
@@ -5735,9 +5739,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0512` *(retired)* | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy, to say what an agent nobody assessed counts as, or to take a compromise mark off one (#3028). | — |
-| `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its execution session, which they may not end. The denial stands (#3028). | — |
-| `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
-| `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
+| `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its agent session, which they may not end. The denial stands (#3028). | — |
+| `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its agent session, which could not be found or ended. The denial stands (#3028). | — |
+| `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the agent session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
 | `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory, or the register of agents, could not say who was asking. Nothing was changed, and the request can be sent again (#3028, #539). | HTTP 503 (500 over SCIM) |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
@@ -6676,6 +6680,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device, the application's protocols or the registration status. | the token is not issued |
 | `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
 | `STS-XACML-0365` | Whether dynamic roles are on for an application could not be read. Product still asks for a required role and development does not; neither carries a stored choice into a token. | — |
+| `STS-XACML-0366` | In product mode, a remote PEP asked about an access token or a SAML assertion that says its issuer did not verify its subject (sts_unverified_subject). It is answered as one that is not good, and nothing about them is issued or forwarded. | HTTP 200 { active: false } or { valid: false }, and HTTP 403 { error: "access_denied" } from /xacml/pep/identity |
 
 ## STS-XPEP
 
@@ -7016,6 +7021,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
 | `STS-AUTHZEN-0201` | A question about a call that a person had approved was answered no, because the approval was already answered with a yes once. The service received a token that a gateway exchanged for the approved one. | HTTP 200, decision false |
 | `STS-AUTHZEN-0202` | A question about a call that a person had approved was answered no, because it could not be read or recorded whether the approval was already answered with a yes. | HTTP 200, decision false |
+| `STS-AUTHZEN-0208` | In product mode, the access token of a request a gateway asked about says that its issuer did not verify its subject (sts_unverified_subject). | the gateway answers its client 401 invalid_token |
 
 ## STS-FGA
 
@@ -7144,6 +7150,7 @@ Raised from: uma/.
 | `STS-UMA-0505` | A UMA console action named an RPT that is not live (#1195). | HTTP 400 on the management API |
 | `STS-UMA-0506` | A UMA owner action named an application that does not own resources (umaOwnsResources) (#1195). | HTTP 400 on the management API |
 | `STS-UMA-0507` | A UMA owner action on an application's document was refused without a code of its own (#1195). | HTTP 400 on the management API |
+| `STS-UMA-0508` | In product mode, a protection API token (PAT) was refused because it says its issuer did not verify its subject, who would be the resource owner (sts_unverified_subject). | HTTP 401 invalid_token |
 
 ## STS-ADMIN
 
@@ -7629,6 +7636,8 @@ Raised from: mgmt-api/.
 | `STS-API-0153` | A management API WS-Federation action was refused (including an unknown action) and the action layer attached no more specific code (#2993). | HTTP 400 { ok: false, errors } |
 | `STS-API-0154` | A management API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read, or because the realm that issued the token is gone. Nothing was changed. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-API-0122), and a session that cannot be read as an ended one (STS-API-0126). | HTTP 503 { error: "temporarily_unavailable" } |
 | `STS-API-0155` | A management API request about one realm was refused because its access token was issued by another realm and names an agent there (its subject, its client or somebody in its actor chain). An agent works in its own realm only, whatever roles it holds (#3028). To have it work in this realm, register it here. | HTTP 401 { error: "invalid_token" } |
+| `STS-API-0156` | A management API request was refused because its access token says its issuer did not verify its subject (sts_unverified_subject), and the realm that issued it or the one the request is about is in product mode. | HTTP 401 { error: "invalid_token" } |
+| `STS-API-0157` | An approval at the management API (a held act, a sign-in request, an access request, a registration or a consent for everybody) was refused, in any mode, because the access token says its issuer did not verify its subject (sts_unverified_subject). | HTTP 403 { error: "forbidden" } |
 
 ## STS-PORTAL
 
@@ -7806,6 +7815,8 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0101` | A person's own localized-claims write was refused by the directory (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ACCOUNT-0102` | An /account-api request was refused because the token register, which says which sign-on session the access token was issued on, could not be read (#3219). The failed read is logged as STS-STORE-0084 or STS-STORE-0085. | HTTP 503 { error: "temporarily_unavailable" } |
 | `STS-ACCOUNT-0103` | An act on an agent at `/account-api` needs a sign-in more recent than the one the token stands on (`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and the portal sends the person to sign in again. | — |
+| `STS-ACCOUNT-0104` | In product mode, an /account-api request was refused because its access token says its issuer did not verify its subject (sts_unverified_subject). Every operation there acts as that person. | HTTP 401 { error: "invalid_token" } |
+| `STS-ACCOUNT-0105` | An approval at /account-api (a sign-in request, a device, a share, an access request, a delegate, a consent or an agent's request) was refused, in any mode, because the access token says its issuer did not verify its subject (sts_unverified_subject). A denial or a removal is not refused for it. | HTTP 403 { error: "forbidden" } |
 
 ## STS-LOGOUT
 
@@ -8178,6 +8189,7 @@ Raised from: report/.
 | `STS-REPORT-0063` | A report job was refused, or failed, on its owner's quota (ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with their jobs queued and running, already reach report.artifactsPerPerson, or the bytes those results hold reach report.artifactBytesPerPerson — or, before a result is stored, that result would pass it. A result is released when it expires (report.artifactRetentionS). | quota_exceeded (HTTP 429) at the submission; the job fails with quota_exceeded otherwise |
 | `STS-REPORT-0064` | A report API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-REPORT-0012), and a session that cannot be read as an ended one (STS-REPORT-0013). | HTTP 503 { error: "temporarily_unavailable" } |
 | `STS-REPORT-0065` | A report API request about one realm was refused because its access token was issued by another realm and names an agent there. An agent works in its own realm only (#3028). As STS-API-0155. | HTTP 401 { error: "invalid_token" } |
+| `STS-REPORT-0066` | A report API request was refused because its access token says its issuer did not verify its subject (sts_unverified_subject), and the realm that issued it or the one the request is about is in product mode. As STS-API-0156. | HTTP 401 { error: "invalid_token" } |
 
 ## STS-AUDIT
 

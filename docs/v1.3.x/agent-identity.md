@@ -29,8 +29,11 @@ This works with both
 [tested gateways](agent-gateways.md#tested-gateways), unmodified. They differ
 in one place: agentgateway asks for the decision itself, and with ContextForge
 the tool asks. Both exchange the assistant's token for the tool's. With both,
-Alice delegates to the assistant alone, and the
-gateway is an application, not an agent.
+Alice delegates to the assistant alone. agentgateway is an application of the
+realm. ContextForge is registered as an agent as well: it sends a token about
+itself as the actor token, and acts on a delegation the assistant hands it
+below Alice's
+([a gateway also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)).
 
 Each arrow that crosses between parties is an open specification:
 
@@ -70,6 +73,7 @@ was given. The gateway holds nothing either way.
 | [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
+| [Model Context Protocol (MCP) authorization](mcp.md) | Iya-STS as the identity provider and authorization server for MCP clients and servers |
 | [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
 | [Governance of agents](agent-governance.md) | Who answers for an agent, what it never does, reviews, drills, and what can be shown afterwards |
 
@@ -197,7 +201,8 @@ These checks are made in development mode and in product mode alike.
 | Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
 | Issuing an ID-JAG, and Resource Authorization Servers that redeem one | In place. A Resource Authorization Server is a named authorization server with `resource_authorization` set |
 | An application mapped to one authorization server (`oauthResourceAuthorizationServer`) | In place. Empty is the realm's default authorization server |
-| RFC 9728 protected resource metadata | In place, for the resources an administrator configures on a Resource Authorization Server |
+| RFC 9728 protected resource metadata | In place, for this service's own APIs and for the resources an administrator configures on a Resource Authorization Server |
+| [MCP authorization](mcp.md) (2026-07-28), as the identity provider and authorization server | In place. Clients that describe themselves are off by default |
 | Transaction Tokens | In place |
 | Quarantine, start dates, reviews, shutdown drills and the accountability record | In place |
 

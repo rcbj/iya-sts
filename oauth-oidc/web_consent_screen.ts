@@ -192,6 +192,12 @@ class WebConsentScreen {
                                  { client: askedName }) +
       (askedName === client.id ? ''
         : '<br><code>' + esc(client.id) + '</code>') + '</p>' +
+      // Above what is asked for, and in the page's own size rather than in
+      // the small print, which carries the whole address (#3716).
+      (v.redirectHost
+        ? '<p class="app" id="consent-redirect">' +
+          t.html('consent.redirect', { host: String(v.redirectHost) }) +
+          '</p>' : '') +
       '<ul class="scopes">' + scopes.map(function (one: Json): string {
         return WebConsentScreen.scopeRow(one, t);
       }).join('') + details.map(function (one: Json): string {

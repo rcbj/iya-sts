@@ -268,10 +268,26 @@ class OauthOidcProperties {
   // The same file: how many documents one host may be asked for in a minute
   // by one realm, every node counted together.
   static readonly CLIENT_DOCUMENT_HOST_LIMIT = 60;
+  // The same file, for clients no administrator listed (#3716): how many
+  // documents one caller's address may have fetched in a minute, and how much
+  // of oauth2.clientIdMetadataMaxClients they may fill between them.
+  static readonly CLIENT_DOCUMENT_UNLISTED_LIMIT = 120;
+  static readonly CLIENT_DOCUMENT_UNLISTED_SHARE = 0.75;
+  // What a person's Deny on the consent screen is recorded under, before the
+  // scopes' digest (#3716), so that the authorization endpoint can tell a
+  // refusal the person gave from a `consent_error` a link carried. A digest
+  // is base64url after `scope:`, and neither holds this prefix's `!`.
+  static readonly CONSENT_REFUSED_PREFIX = 'refused!';
+  // The bits of the one-time tag a consent screen's round trip carries
+  // (`consent_answer`, #3716), which an Allow or a Deny is recorded under
+  // beside the scopes' digest, so that only the request that showed the
+  // screen spends it.
+  static readonly CONSENT_ANSWER_BITS = 128;
   // The same file: how long a client registered from a document is kept
   // after its document was last fetched, how often the clean-up job looks,
   // and how many it removes between two turns of the event loop.
   static readonly CLIENT_DOCUMENT_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
+  static readonly CLIENT_DOCUMENT_UNLISTED_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
   static readonly CLIENT_DOCUMENT_CLEANUP_MS = 6 * 60 * 60 * 1000;
   static readonly CLIENT_DOCUMENT_REMOVE_SLICE = 20;
   // The same file: the largest logo it copies, and its longest side.

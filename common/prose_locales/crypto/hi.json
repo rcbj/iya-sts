@@ -1051,6 +1051,38 @@
     "en": "66653d219c100db3",
     "text": "रिफ्रेश टोकन एन्क्रिप्शन (इस विश्वास क्षेत्र की अपनी कुंजियों के लिए)"
   },
+  "crypto.families.model-context-protocol-mcp-authorization.signs": {
+    "en": "0acadd2713cb2345",
+    "text": "वह access token जिसे क्लाइंट MCP सर्वर को दिखाता है, और उसके साथ का ID Token, refresh token और identity assertion (ID-JAG): ऊपर OAuth 2.0 / OIDC वाले ही, उन्हीं कुंजियों और उन्हीं सेटिंग के साथ।"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.verifies": {
+    "en": "fa55e58eb0812960",
+    "text": "क्लाइंट के मेटाडेटा दस्तावेज़ या पंजीकरण की कुंजी से client assertion, एक DPoP proof, और Resource Authorization Server पर भुनाया गया identity assertion।"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.encrypts": {
+    "en": "629f1789d64f5ca9",
+    "text": "Refresh token, जैसा OAuth 2.0 / OIDC करता है।"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.decrypts": {
+    "en": "728d2a948e7fbf1b",
+    "text": "Refresh token।"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.hashes": {
+    "en": "0bd10d39e9109218",
+    "text": "PKCE `S256`, verifier पर SHA-256।"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.whatItDoesNot": {
+    "en": "274e290e9ecbc044",
+    "text": "यह किसी MCP संदेश पर हस्ताक्षर नहीं करता, उसे पढ़ता नहीं और ले नहीं जाता। MCP सर्वर इस realm के JWK Set से access token को स्वयं सत्यापित करता है।"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.0.what": {
+    "en": "ba753c9e11eb8f43",
+    "text": "क्लाइंट assertion"
+  },
+  "crypto.families.model-context-protocol-mcp-authorization.algorithms.1.what": {
+    "en": "4f2f583388edb490",
+    "text": "DPoP प्रमाण"
+  },
   "crypto.families.federation.signs": {
     "en": "4f58817f19139f26",
     "text": "वह SAML 2.0 `<AuthnRequest>` जिसे यह किसी बाहरी पहचान प्रदाता को भेजता है, एनवेलप्ड, एक्सक्लूसिव c14n पर RSA-SHA256 — वही हस्ताक्षरकर्ता जिससे यहाँ का प्रत्येक अन्य दस्तावेज़ गुजरता है — तथा वह `<LogoutRequest>` जो किसी भागीदार को यहाँ हुए साइन-आउट की सूचना देता है, एनवेलप्ड अथवा Redirect बाइंडिंग के वियुक्त क्वेरी हस्ताक्षर के रूप में।"

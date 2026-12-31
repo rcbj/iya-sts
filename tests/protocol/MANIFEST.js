@@ -466,6 +466,11 @@ const JOBS = [
   // listener of the job's (OUTBOUND_TEST_HOST); its product half needs
   // OUTBOUND_TEST_CA_DIR. `local: true`: written here.
   { file: 'sts_client_id_metadata.js',   browser: false, local: true },
+  // MODEL CONTEXT PROTOCOL AUTHORIZATION (#3716), this service as the
+  // authorization server: a client that starts with an MCP server's address
+  // alone, two MCP servers, the refusals, both extensions and product mode
+  // (mcp_kit.js, LOCAL_HELPERS). `local: true`: written here.
+  { file: 'sts_mcp_authorization.js',    browser: false, local: true },
   // AN ID-JAG IS REDEEMED AT THE RESOURCE AUTHORIZATION SERVER WHOSE
   // ISSUER IS ITS AUDIENCE (#3028, 2026-12-26). The default server issues
   // and does not decide the API. Two Resource Authorization Servers in
@@ -496,6 +501,7 @@ const JOBS = [
   // In a realm each. `local: true`: the lab is ours. They skip where
   // STS_COMPANION_URL is unset, which is an AWS target's case.
   { file: 'sts_agent_mcp.js',            browser: false, local: true },
+  { file: 'sts_agent_gateway_approval.js', browser: false, local: true },
   { file: 'sts_agent_audit.js',          browser: false, local: true },
   // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
   // only the realm's policy, is changed and each door must answer alike. In a
@@ -2185,6 +2191,10 @@ const JOBS = [
   // making every decision. `agentGateway` is the exclusion `samlPeer` is,
   // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
   { file: 'sts_agent_gateway_agentgateway.js', browser: false, local: true,
+    agentGateway: 'agentgateway', timeoutMs: 600000 },
+  // The same product as a protected MCP server: Model Context Protocol
+  // authorization with this service as its authorization server (#3716).
+  { file: 'sts_mcp_agentgateway.js', browser: false, local: true,
     agentGateway: 'agentgateway', timeoutMs: 600000 },
   { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
     agentGateway: 'contextforge', timeoutMs: 900000 },
@@ -4185,6 +4195,8 @@ const LOCAL_HELPERS = [
   // servers behind it.
   'agent_gateway_kit.js',
   'agent_gateway_tools.js',
+  // An MCP server and an MCP client written from the specification (#3716).
+  'mcp_kit.js',
   // THE USE CASES' KIT (#3028): one scenario over every gateway and the check
   // that page, token, tool and audit log agree; the gateways and what each
   // cannot do; the realm with its people, agents and services; a person on
