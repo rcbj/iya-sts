@@ -10,8 +10,9 @@ nav_order: 1
 > The current release line is 1.2.x; choose it in the version list of the page.
 >
 > **New in 1.3.0: identities for AI agents.** An agent gets an identity of its
-> own, a person passes it a limited authority, and a gateway asks Iya-STS
-> about each call. Start with [Agent identity](agent-identity.md), then
+> own, a person passes it a limited authority, and whoever acts on that
+> authority downstream, a product in front of tools or another agent, asks
+> Iya-STS about each call. Start with [Agent identity](agent-identity.md), then
 > [Downstream delegation actors](downstream-delegation-actors.md) and
 > [Envoy external authorization](external-authorization.md).
 
@@ -430,7 +431,7 @@ This table is the same ground by protocol family.
 | AuthZEN Access Request and Approval Profile 1.0 (draft) — a denial the policy marks as requestable, a task an approver decides, and an approval the same policy reads on the next evaluation | `/access/v1/access-requests` | [authzen](authzen.md#access-requests-and-approvals) |
 | AuthZEN Callback Notifications Profile 1.0 (draft) — a notification to a URL registered on the calling application when a task finishes. A network error or an HTTP 5xx is tried again; the task status is unchanged | the application's registered callback | [authzen](authzen.md#callbacks) |
 | Application-scoped fine-grained authorization — a policy each application owns for the details of its own `authorization_details` types, created with it and retired with it, enforced at issuance and at AuthZEN access evaluations once the application switches it on | `/admin/applications` (Fine-grained authorization tab), `/admin/xacml` | [fga](fga.md) |
-| **AI agent identity** — an agent registered with an owner and a sponsor, a person's delegation to it, a token exchanged per call (RFC 8693) through a gateway, an approval of one transaction, holds and revocation, the Identity Assertion and Workload Authorization grants (drafts), and an audit trail export (draft) | `/admin/agents`, `/portal/agent-delegations`, the token endpoint, `/access/v1/*` | [agent-identity](agent-identity.md) |
+| **AI agent identity** — an agent registered with an owner and a sponsor, a person's delegation to it, a token exchanged per call (RFC 8693) by a downstream delegation actor, an approval of one transaction, holds and revocation, the Identity Assertion and Workload Authorization grants (drafts), and an audit trail export (draft) | `/admin/agents`, `/portal/agent-delegations`, the token endpoint, `/access/v1/*` | [agent-identity](agent-identity.md) |
 | Model Context Protocol (MCP) authorization, 2026-07-28 — the identity provider and authorization server for MCP clients and servers, with the Enterprise-Managed Authorization and OAuth Client Credentials extensions | `/oauth2/*`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/*` | [mcp](mcp.md) |
 | GNAP (RFC 9635) with RFC 9767 resource server connections | `/gnap/*`, `/admin/gnap` | [gnap](gnap.md) |
 | User-Managed Access 2.0 — a resource owner's own XACML policy per person, the protection API, the `uma-ticket` grant; off until a realm turns it on | `/uma/*`, `/.well-known/uma2-configuration`, `/portal/shared` | [uma](uma.md) |

@@ -159,7 +159,7 @@ With each of them:
 **A person's approval belongs to the agent's delegation, not to the
 downstream delegation actor.** The agent asks for it: it asks the realm for a token that carries
 the one transaction, and calls through the gateway with that token once the
-person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
+person has approved ([Agent approvals](agent-approvals.md#through-a-downstream-delegation-actor)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
 the Resource Authorization Server.

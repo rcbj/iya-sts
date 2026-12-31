@@ -133,7 +133,7 @@ tests/agent-gateways/agentgateway-demo.sh down
 ## Related
 
 * [The agentgateway tutorial videos](agentgateway-tutorial-video.md)
-* [Downstream delegation actors](downstream-delegation-actors.md): what a gateway asks, and how it is configured
+* [Downstream delegation actors](downstream-delegation-actors.md): what a downstream delegation actor asks, and how agentgateway is configured
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
 * [Agents](agents.md): registration, hosts and restriction holds
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS

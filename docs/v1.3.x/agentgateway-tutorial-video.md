@@ -60,7 +60,7 @@ The tools, and how the recording, the narration and the captions were put togeth
 
 * [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md): a live environment on your own machine, step by step
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS
-* [Downstream delegation actors](downstream-delegation-actors.md): what a gateway asks, and how it is configured
+* [Downstream delegation actors](downstream-delegation-actors.md): what a downstream delegation actor asks, and how agentgateway is configured
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
 * [Agents](agents.md): registration, hosts and restriction holds
 * [Envoy external authorization](external-authorization.md): the protocol agentgateway asks with

@@ -9,7 +9,7 @@ title: "Agent use cases"
 
 Each section below is one thing a person or an operator wants an AI agent to
 do, and what Iya-STS issues, decides and refuses for it. Each one is run end
-to end against the service, with a gateway in front of the tools. The pages
+to end against the service, with an MCP gateway in front of the tools. The pages
 in the right-hand column explain each part in full.
 
 | Use case | What it shows | Page that explains it |
@@ -28,15 +28,20 @@ in the right-hand column explain each part in full.
 
 In every section the examples are Alice, a person in the realm, and her
 assistant, an agent registered with Alice as its owner and sponsor. An MCP
-gateway stands between the agent and the tools. **The gateway is an
-application, not an agent.** Alice delegates to the agent, never to the
-gateway. The gateway's token exchange is an ordinary
-[RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) exchange, decided on the
-agent's delegation. A scope that names an operation is that operation:
+gateway stands between the agent and the tools: it is the
+[downstream delegation actor](downstream-delegation-actors.md) of these
+examples, the party the agent's delegation is presented through. **Here it is
+registered as an application, not an agent.** A downstream delegation actor
+may as well be another agent, as the specialist is in
+[Handing part of the work on](#handing-part-of-the-work-on). Alice delegates
+to the agent, never to the gateway. The gateway's token exchange is an
+ordinary [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) exchange, decided
+on the agent's delegation. A scope that names an operation is that operation:
 `payroll.read` reads payroll, and `payroll.pay` pays.
 
-What every gateway needs in the realm is the same in every section, and is in
-[What every gateway needs in the realm](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm).
+What every downstream delegation actor needs in the realm is the same in every
+section, and is in
+[What every downstream delegation actor needs in the realm](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm).
 
 ## An agent that only reads
 
@@ -109,7 +114,7 @@ server, the user portal and Iya-STS.
 
 Over agentgateway the assistant asks for an identity assertion that carries
 the transaction instead, and redeems it at the Resource Authorization Server
-([Through a gateway](agent-approvals.md#through-a-gateway)).
+([Through a downstream delegation actor](agent-approvals.md#through-a-downstream-delegation-actor)).
 
 **What is refused.**
 
@@ -206,7 +211,7 @@ permits or refuses a listing as a whole.
 anomalies in the payroll. The specialist may read, and nothing more.
 
 **Who takes part.** Alice, her assistant, a specialist agent, a helper agent
-Alice lets nobody use, an agent gateway (A2A), the MCP gateway, the payroll
+Alice lets nobody use, a gateway in front of the agents (A2A), the MCP gateway, the payroll
 tool server and Iya-STS.
 
 **What Iya-STS issues and decides.**
@@ -218,7 +223,8 @@ tool server and Iya-STS.
    delegation as its `parent`: reading, and no paying. Alice sees it on the
    page of her delegation.
 3. The assistant exchanges Alice's token for one addressed to the specialist
-   (RFC 8693). Iya-STS checks that her delegation lets it ask that agent.
+   (RFC 8693). Iya-STS checks that her delegation lets it ask that agent. The
+   specialist is a downstream delegation actor that is itself an agent.
 4. The specialist calls the payroll tool through the MCP gateway. The gateway
    asks Iya-STS (AuthZEN), and exchanges the specialist's token for one for
    payroll (RFC 8693). It names Alice as `sub`, and every agent of the chain
@@ -239,7 +245,7 @@ tool server and Iya-STS.
 
 **What it needs.** `agents.personDelegationDepth`, the most agents in a row a
 person may allow in the portal. It is 2 by default, enough for one hand-off.
-A gateway adds no agent to the chain
+An MCP gateway registered as an application adds no agent to the chain
 ([An agent that hands on part of its task](downstream-delegation-actors.md#an-agent-that-hands-on-part-of-its-task)).
 
 ## Reaching an older system
@@ -472,7 +478,7 @@ its template with `evidenceClasses` set. It is `none` at first
 ## Related
 
 - [Agent identity](agent-identity.md): how the parts work together.
-- [Downstream delegation actors](downstream-delegation-actors.md): the tested gateways and what each needs.
+- [Downstream delegation actors](downstream-delegation-actors.md): what every downstream delegation actor needs, and the tested products.
 - [Video: agentgateway, end to end](agentgateway-tutorial-video.md) and
   [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md);
   [Videos: ContextForge registered as an agent](contextforge-videos.md) and
