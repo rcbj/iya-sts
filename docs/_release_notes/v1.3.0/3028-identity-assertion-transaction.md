@@ -13,5 +13,5 @@ answers `authorization_pending` until they approve, and then issues one token
 for that operation alone, with no refresh token, and spends the approval once
 (`STS-AGENT-0912` for a claim that is not one transaction). The agentgateway
 tutorial now follows the draft's flow: the assistant redeems its identity
-assertion at the payroll Resource Authorization Server for its token to the
-gateway.
+assertion at the payroll Resource Authorization Server for its token to
+agentgateway, its downstream delegation actor.
