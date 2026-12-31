@@ -333,8 +333,8 @@ function childMain() {
                                   description: 'trusts the first' });
     const there = await metadata(RECEIVER);
     const FED = 'usd-fed';
-    // An hour is what /sts issues for.
-    config.setOverride('oauth2.saml2BearerMaxLifetimeS', 3600);
+    // /sts issues for an hour, which reads a second longer across a boundary.
+    config.setOverride('oauth2.saml2BearerMaxLifetimeS', 3660);
     const ready = realms.run(realms.get('usd-b'), function () {
       directory.createUser('usd-alice', { invent: false });
       const out = [clientOf(), applications.createApplication({
