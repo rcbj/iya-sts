@@ -428,6 +428,14 @@ function childMain() {
     note(d.status === HttpStatus.OK && subOf(d) === aliceSub,
          '10c. DEVELOPMENT: a declared SAML 1.1 assertion is exchanged',
          show(d));
+    // Vouched for, with no entry until this exchange made one (#3711).
+    d = await exchange('tea-client', saml1About('tea-newcomer'), T.saml1,
+                       { scope: 'openid' });
+    const newcomer = helpers.subjectForName('tea-newcomer');
+    note(d.status === HttpStatus.OK && newcomer &&
+         claimsOf(d.json.id_token || '.e30').sub === newcomer,
+         '10d. and one about somebody new here comes with an ID Token about ' +
+         'them', show(d));
     server.close();
   })().catch(function (e) {
     note(false, 'the child ran to the end', e && e.stack);

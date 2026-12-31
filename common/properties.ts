@@ -81,12 +81,16 @@ class CommonProperties {
   // token is still taken to be one issued before (#3426), the margin
   // `oauth-oidc/properties.ts`'s CHANGE_MARGIN_MS is for the same reason.
   static readonly TOKEN_END_MARGIN_MS = 60 * 1000;
+  // common/pki.js (ASVS 5.0.0 11.4.3)
+  static readonly RSA_MIN_BITS = 2048;
   // common/app_passwords.ts
   static readonly ID_LENGTH = 4;
   // common/app_passwords.ts
-  static readonly LENGTH = 24;
+  static readonly LENGTH = 30;
+  // common/app_passwords.ts: an app password made before 1.3.0
+  static readonly EARLIER_LENGTH = 24;
   // common/app_passwords.ts
-  static readonly GROUP = 4;
+  static readonly GROUP = 5;
   // common/app_passwords.ts
   static readonly MAX_NAME = 64;
   // common/applications.js
@@ -332,6 +336,8 @@ class CommonProperties {
   static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
   // common/agents.ts: named operators stored on one agent
   static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agents.ts: the agent hosts one agent names (#3695)
+  static readonly AGENT_HOST_MAX = 16;
   // common/agent_schemas.ts: the values of each of an agent's two schema
   // attributes and their characters together, when a warning of either is
   // given, one schema a caller registers, and how deep and how many members
@@ -1005,5 +1011,7 @@ class CommonProperties {
   static readonly PUBLIC_SUFFIX_OLDEST_MS = 30 * 24 * 60 * 60 * 1000;
   static readonly PUBLIC_SUFFIX_RETRY_MS = 5 * 60 * 1000;
   static readonly PUBLIC_SUFFIX_BYTES = 4 * 1024 * 1024;
+  // common/applications.js: the applications and values one process names
+  static readonly MAX_SUBJECT_TYPE_WARNINGS = 1000;
 }
 export = CommonProperties;

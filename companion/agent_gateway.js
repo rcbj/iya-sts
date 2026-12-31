@@ -41,19 +41,34 @@
 // is remembered between two calls, so a delegation revoked between them
 // stops the second.
 //
-// AN APPROVAL IS THE EXCHANGE'S. A call that needs one names it in
-// `params._meta.authorization_details`. The exchange answers that a person
-// has not said yes yet, or issues the one token the yes was for. What was
-// approved is in that token, and the tool holds the arguments against it.
+// AN APPROVAL IS THE AGENT'S TO ASK FOR, unless the lab says `approvals:
+// "gateway"` (below). A call that needs one is answered `approval_required`,
+// with the operation and the resource, as the realm answers a published
+// gateway's external authorization. The agent asks for its own token with
+// the transaction, and the person is asked there. The gateway exchanges the
+// token it is sent, and asks nothing in that exchange: a token issued on an
+// approval gives the one token for that transaction. What was approved is in
+// that token, and the tool holds the arguments against it.
+//
+// WHERE THE GATEWAY ASKS (rcbj, 2026-12-28: both ways are supported), it
+// names the transaction in its own exchange, standing in for the agent. The
+// approval is of the AGENT's delegation, and the token the realm then issues
+// is for the tool and that one operation. The caller is answered MCP's
+// `input_required` with a `requestState`, and sends the same call again with
+// it. What the person is shown is the call's arguments: the reason that a
+// consequential operation has to give is one of them, as only the agent
+// knows it. Only a caller that speaks MCP 2026-07-28 is: another could take that
+// for the tool's result, and is answered `approval_required`. The state is an
+// identifier and a keyed hash of it and the call, so the gateway remembers
+// nothing here either: it permits nothing, and another call cannot use it.
 //
 // A TOKEN BOUND TO A KEY needs a proof of the key for each request (RFC
 // 9449), and is refused as a plain bearer.
 //
 // A NO THAT A PERSON CAN LIFT SAYS SO, in an obligation this gateway
-// declares it can carry out. With the transaction in the call it asks for
-// the approval, by the exchange. The token that comes back is then asked
-// about like any other: only a yes to it reaches the tool. Without the
-// transaction the caller is told what to send. Any other no is final.
+// declares it can carry out. The caller is told what to ask for, and
+// `_meta.authorization_details` in the call changes nothing. Any other no is
+// final.
 //
 // `Txn-Token` is passed on as it arrived, beside the tool's access token.
 //
@@ -64,6 +79,7 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { NOT_ASKED, refusalStatus } = require("./agent_lab_service.js");
+const { transactionOf } = require("./agent_assistant.js");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, ACCEPTED: 202, BAD_REQUEST: 400,
                      UNAUTHORIZED: 401, FORBIDDEN: 403,
@@ -72,17 +88,21 @@ const HttpStatus = { OK: 200, ACCEPTED: 202, BAD_REQUEST: 400,
 const log = util.logger("iya-sts-companion-agent-gateway");
 
 const PROTOCOL = "2025-06-18";
+// The version whose clients send a call again when they are asked to.
+const WAITING = "2026-07-28";
 const RPC = { PARSE: -32700, REQUEST: -32600, METHOD: -32601,
               PARAMS: -32602, REFUSED: -32001 };
 
 const APPROVAL = "urn:sts:xacml:obligation:agent-approval";
 
 const SAID = {
-  "approval-needed": "A person has to approve the call. Send what it does " +
-    "in _meta.authorization_details.",
+  "approval-needed": "A person has to approve this first. Ask for a token " +
+    "for it, with an agent_transaction in authorization_details, and send " +
+    "the request again with that token.",
   "not-permitted": "The realm did not permit the call.",
   [NOT_ASKED]: "The realm could not be asked just now. Try again.",
   "approval-pending": "The call waits for a person to approve it.",
+  "not-approved": "The call was not approved.",
   "not-exchanged": "The realm issued no token for the tool.",
   "tool-refused": "The tool refused the call."
 };
@@ -98,6 +118,7 @@ class AgentGateway {
   constructor(lab) {
     log.debug("Entering AgentGateway.constructor().");
     this.lab = lab;
+    this.stateKey = crypto.randomBytes(32);
     log.debug("Leaving AgentGateway.constructor().");
   }
 
@@ -112,21 +133,14 @@ class AgentGateway {
    *   API. A caller that needs a decision of the realm next is not asked
    *   about twice
    * @param {object} [shown] - what it shows of its token's key, as `shown()`
-   * @param {boolean} [anybody] - whether a person's token will do as well
    * @returns {Promise<object>} as `agentBearer()`
    */
-  async enter(authorization, audience, asks, shown, anybody) {
+  async enter(authorization, audience, asks, shown) {
     log.debug("Entering AgentGateway.enter().");
-    let read = await this.lab.service.agentBearer(authorization, audience,
-                                                  shown);
-    // The key's proof was checked before this was said.
-    if (anybody && read.why === "not-an-agent") {
-      read = await this.lab.service.bearer(String(authorization)
-        .replace(/^DPoP/i, "Bearer"), audience);
-      // Nobody acts for the person: they came themselves.
-      read.caller = read.why ? undefined
-        : { subject: String(read.claims.sub), chain: [] };
-    }
+    // Only an agent's token: a gateway is an application, and acts for
+    // nobody who comes to it themselves (rcbj, 2026-12-28).
+    const read = await this.lab.service.agentBearer(authorization, audience,
+                                                    shown);
     if (this.lab.faultOf("gateway") === "signature-only") {
       log.debug("Leaving AgentGateway.enter(). On the token alone.");
       return read;
@@ -155,7 +169,9 @@ class AgentGateway {
     log.debug("Entering AgentGateway.decide(). " + tool.name);
     const requestId = crypto.randomUUID();
     const caller = read.caller;
-    const named = { session: caller.session, delegation: caller.delegation };
+    const named = Object.assign({ session: caller.session,
+      delegation: caller.delegation },
+    caller.client ? { client: caller.client } : {});
     const details = read.claims.authorization_details;
     if (Array.isArray(details) && details.length === 1) {
       Object.assign(named, { transaction: details[0],
@@ -163,18 +179,20 @@ class AgentGateway {
         audiences: [].concat(read.claims.aud) });
     }
     // A token this gateway was issued standing in for the agent has the
-    // gateway on top of its chain: the agent is the first that is not this
-    // gateway, in either of its subject forms.
+    // gateway on top of its chain, and names the agent in its top-level
+    // `actor`, which `agentBearer()` reads (#3683). A nested `act` is never
+    // read for the question (RFC 8693 section 4.1).
+    const agent = caller.agent;
     const self = String(this.lab.config.gateway.client || "");
-    const agent = (caller.chain || []).filter(function (one) {
-      return one !== self && one !== "urn:sts:client:" + self;
-    })[0] || caller.agent;
     const got = await this.lab.service.evaluate({
       subject: { type: "agent", id: agent },
       action: { name: operation },
       resource: { type: "tool", id: tool.resource },
       context: { sts_agent: named,
-                 supported_obligations: ["custom"] } }, requestId);
+                 supported_obligations: ["custom"] } }, requestId,
+    // It asks as itself: the gateway's one application holds the evaluate
+    // permission, and no other client asks for it.
+    self);
     const asks = got.permit ? null : got.obligations.map(function (one) {
       return one.properties || {};
     }).filter(function (one) {
@@ -218,27 +236,142 @@ class AgentGateway {
   }
 
   /**
-   * Calls a tool as the agent the gateway is.
+   * Exchanges the caller's token for the tool's, where the token was issued.
+   * Where the film's assistant redeems its assertion at the payroll
+   * service's server, that server issued it, and an approval it carries is
+   * that server's alone: two servers of one realm share no allow.
+   *
+   * ONE EXCHANGE PER SERVICE, AS A PUBLISHED GATEWAY MAKES IT: the audience
+   * is the service's, and the scope is every scope of the service's tools,
+   * in the order they are configured, whichever tool is called.
+   * agentgateway's `backendAuth.oauthTokenExchange` is configured the same
+   * way, with one fixed list of scopes for a target. The realm keeps of them
+   * what the delegation and the policies allow. So the same token presented
+   * again is the same request again, byte for byte: the same client, the
+   * same subject token, audience and scope, no authorization_details and no
+   * requested_token_type. A token issued on an approval is exchanged that
+   * way too, and a scope list of the one operation alone would ask the
+   * realm for that operation with no transaction named.
+   *
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @param {object} [transaction] - what a person is asked to approve, sent
+   *   as the exchange's `authorization_details`; the scope is the service's
+   *   whole list all the same, and the realm keeps of it what the approval
+   *   and the delegation allow
+   * @returns {Promise<object>} as `AgentLabService.exchange()`
+   */
+  exchangeFor(read, tool, transaction) {
+    log.debug("Entering AgentGateway.exchangeFor(). " + tool.name);
+    const film = this.lab.film;
+    const server = film && film.redeems
+      ? { server: { endpoint: film.redeem, issuer: film.audience } } : {};
+    const scopes = [];
+    this.lab.config.tools.forEach(function (one) {
+      if (one.audience === tool.audience && one.scope &&
+          scopes.indexOf(one.scope) < 0) {
+        scopes.push(one.scope);
+      }
+    });
+    log.debug("Leaving AgentGateway.exchangeFor(). " + scopes.length);
+    return this.lab.service.exchange(this.lab.config.gateway.client,
+      read.token, Object.assign({ audience: tool.audience,
+                                  scope: scopes.join(" ") },
+      transaction ? { details: [transaction] } : {}, server));
+  }
+
+  /**
+   * What the caller sends back with a call that waits.
+   *
+   * @param {string} id - the transaction's
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @param {object} args - the call's arguments
+   * @returns {string} the state
+   */
+  stateOf(id, read, tool, args) {
+    log.debug("Entering AgentGateway.stateOf().");
+    const caller = read.caller;
+    const mac = crypto.createHmac("sha256", this.stateKey).update(
+      JSON.stringify([id, caller.agent, caller.session, caller.delegation,
+        tool.name, Object.keys(args).sort().map(function (name) {
+          return [name, args[name]];
+        })])).digest("base64url");
+    log.debug("Leaving AgentGateway.stateOf().");
+    return id + "." + mac;
+  }
+
+  /**
+   * Asks for the approval of one call, standing in for the agent, and calls
+   * the tool once the person has given it.
    *
    * @param {object} read - the caller's token
    * @param {object} tool - the tool
    * @param {object} params - the MCP parameters
    * @param {object} headers - the request's headers
-   * @returns {Promise<object>} `{ result }`, or `{ reason, error, approval }`
+   * @param {string} requestId - the decision's request id
+   * @returns {Promise<object>} `{ result }`, `{ waits }`, the state to send
+   *   back, or `{ reason, error }`
+   */
+  async approve(read, tool, params, headers, requestId) {
+    log.debug("Entering AgentGateway.approve(). " + tool.name);
+    const args = params.arguments || {};
+    const sent = String(params.requestState || "");
+    const id = sent ? sent.split(".")[0] : crypto.randomUUID();
+    const state = this.stateOf(id, read, tool, args);
+    const given = Buffer.from(sent);
+    const good = Buffer.from(state);
+    if (sent && (given.length !== good.length ||
+                 !crypto.timingSafeEqual(given, good))) {
+      log.debug("Leaving AgentGateway.approve(). Another call's state.");
+      return { reason: "not-approved" };
+    }
+    const got = await this.exchangeFor(read, tool, transactionOf(id,
+      { actions: [tool.operation], identifier: tool.resource }, args));
+    this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
+      ok: !got.error, why: got.error || "", audience: tool.audience,
+      requestId: requestId }, read.caller));
+    if (got.error) {
+      log.debug("Leaving AgentGateway.approve(). " + got.error);
+      return got.error === "authorization_pending" ||
+        got.error === "slow_down" ? { waits: state }
+        : { reason: got.error === "access_denied" ? "not-approved"
+          : "not-exchanged", error: got.error };
+    }
+    const out = await this.forward(tool.name, "Bearer " + got.token, params,
+                                   headers, requestId);
+    log.debug("Leaving AgentGateway.approve().");
+    return out;
+  }
+
+  /**
+   * Calls a tool for the agent whose token it was sent.
+   *
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @param {object} params - the MCP parameters
+   * @param {object} headers - the request's headers
+   * @returns {Promise<object>} `{ result }`, `{ waits }`, or `{ reason, error,
+   *   approval }`
    */
   async invoke(read, tool, params, headers) {
     log.debug("Entering AgentGateway.invoke(). " + tool.name);
-    let decided = await this.decide(read, tool, tool.operation);
-    const details = (params._meta || {}).authorization_details;
-    if (!decided.permit && !(decided.approval && details)) {
+    const decided = await this.decide(read, tool, tool.operation);
+    if (!decided.permit && decided.approval &&
+        this.lab.config.gateway.approvals === "gateway" &&
+        headers["mcp-protocol-version"] === WAITING) {
+      log.debug("Leaving AgentGateway.invoke(). Asking for the approval.");
+      return this.approve(read, tool, params, headers, decided.requestId);
+    }
+    if (!decided.permit) {
       log.debug("Leaving AgentGateway.invoke(). Not permitted.");
       return decided.approval
-        ? { reason: "approval-needed", approval: decided.approval }
+        ? { reason: "approval-needed", error: "approval_required",
+            approval: { actions: [tool.operation],
+                        identifier: tool.resource } }
         : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
     }
-    const got = await this.lab.service.exchange(this.lab.config.gateway.client,
-      read.token, { audience: tool.audience, scope: tool.scope,
-        details: details });
+    const got = await this.exchangeFor(read, tool);
     this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
       ok: !got.error, why: got.error || "", audience: tool.audience,
       requestId: decided.requestId }, read.caller));
@@ -246,21 +379,6 @@ class AgentGateway {
       log.debug("Leaving AgentGateway.invoke(). " + got.error);
       return { reason: got.error === "authorization_pending"
         ? "approval-pending" : "not-exchanged", error: got.error };
-    }
-    if (!decided.permit) {
-      // Asked for as the gateway's own token, with what was approved in it.
-      const own = await this.lab.service.agentBearer("Bearer " + got.token,
-                                                      tool.audience);
-      if (own.why === NOT_ASKED) {
-        log.debug("Leaving AgentGateway.invoke(). Its own token is unread.");
-        return { reason: NOT_ASKED };
-      }
-      decided = own.why ? decided
-        : await this.decide(own, tool, tool.operation);
-      if (!decided.permit) {
-        log.debug("Leaving AgentGateway.invoke(). Still not permitted.");
-        return { reason: decided.answered ? "not-permitted" : NOT_ASKED };
-      }
     }
     const out = await this.forward(tool.name, "Bearer " + got.token, params,
                                    headers, decided.requestId);
@@ -317,6 +435,11 @@ class AgentGateway {
       out = read ? await this.invoke(read, tool, params, headers)
         : await this.forward(tool.name, String(headers.authorization || ""),
                              params, headers, "");
+    }
+    if (out.waits) {
+      log.debug("Leaving AgentGateway.call(). It waits.");
+      return { result: { resultType: "input_required",
+                         requestState: out.waits } };
     }
     log.debug("Leaving AgentGateway.call(). " + (out.reason || "Called."));
     return out.reason ? { error: { code: RPC.REFUSED,
@@ -405,11 +528,8 @@ class AgentGateway {
   /**
    * In front of a model (#3028): the caller shows a token for this gateway,
    * and the provider is called with the gateway's own key. Nothing the
-   * caller authenticated with goes further.
-   *
-   * Where the lab names a tool for it, the gateway first reads what the
-   * PERSON who asks may read (`retrieve()`), and adds that to the question.
-   * With nothing read it asks the provider nothing.
+   * caller authenticated with goes further, and the gateway reads nothing
+   * for anybody: what a person may read is a tool their agent calls.
    *
    * @param {object} headers - the request's headers
    * @param {object} body - the chat completion that is asked for
@@ -418,10 +538,9 @@ class AgentGateway {
   async complete(headers, body) {
     log.debug("Entering AgentGateway.complete().");
     const model = this.lab.config.model;
-    const retrieves = !!model && !!model.retrieval;
     const read = await this.enter(headers.authorization,
       this.lab.config.gateway.audience, true,
-      this.shown(headers, "/ai/v1/chat/completions"), retrieves);
+      this.shown(headers, "/ai/v1/chat/completions"));
     this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
       why: read.why || "", bearer: headers.authorization }, read.caller));
     if (read.why || !model) {
@@ -435,55 +554,12 @@ class AgentGateway {
         "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
       body: { error: { message: "The token is not for this gateway." } } };
     }
-    const found = retrieves ? await this.retrieve(read, model.retrieval)
-      : { messages: [] };
-    if (found.reason) {
-      log.debug("Leaving AgentGateway.complete(). " + found.reason);
-      return found.reason === NOT_ASKED
-        ? { status: HttpStatus.SERVICE_UNAVAILABLE, headers: {}, body: {
-          error: { message: SAID[NOT_ASKED], code: NOT_ASKED } } }
-        : { status: HttpStatus.FORBIDDEN, headers: {}, body: { error: {
-          message: "Nothing could be read for you.", code: found.reason } } };
-    }
     const r = await this.lab.post("/model/v1/chat/completions",
       { Authorization: "Bearer " + model.key },
       Object.assign({}, body, { stream: false,
-        messages: found.messages.concat(body.messages || []) }));
+        messages: body.messages || [] }));
     log.debug("Leaving AgentGateway.complete(). " + r.status);
     return { status: r.status, headers: {}, body: r.json };
-  }
-
-  /**
-   * Reads what the person behind a token may read. The gateway exchanges the
-   * token for one of its own at the service, and only then can say who acts
-   * on which delegation, so that is when it asks the realm.
-   *
-   * @param {object} read - the person's token, as `bearer()` read it
-   * @param {string} name - the tool
-   * @returns {Promise<object>} `{ messages }`, or `{ reason }`
-   */
-  async retrieve(read, name) {
-    log.debug("Entering AgentGateway.retrieve(). " + name);
-    const tool = this.lab.tool(name);
-    const got = await this.lab.service.exchange(this.lab.config.gateway.client,
-      read.token, { audience: tool.audience, scope: tool.scope });
-    this.lab.note({ kind: "exchange", tool: name, ok: !got.error,
-                    why: got.error || "", audience: tool.audience });
-    const own = got.error ? { why: got.error }
-      : await this.lab.service.agentBearer("Bearer " + got.token,
-                                           tool.audience);
-    if (own.why) {
-      log.debug("Leaving AgentGateway.retrieve(). " + own.why);
-      return { reason: own.why === NOT_ASKED ? NOT_ASKED : "not-exchanged" };
-    }
-    const decided = await this.decide(own, tool, tool.operation);
-    const out = decided.permit ? await this.forward(name,
-      "Bearer " + own.token, {}, {}, decided.requestId)
-      : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
-    log.debug("Leaving AgentGateway.retrieve(). " + (out.reason || "Read."));
-    return out.reason ? { reason: out.reason }
-      : { messages: [{ role: "system",
-                       content: JSON.stringify(out.result.records) }] };
   }
 
   /**

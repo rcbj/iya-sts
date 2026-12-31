@@ -384,6 +384,252 @@ class AgentActChain {
   }
 
   /**
+   * Whether an issued subject is one `priorParties()` is for: not empty, not
+   * a client in its subject form, and not an agent (`subjectIsAgent()`). An
+   * agent's own token names who delegated to it, and holds no sign-in.
+   *
+   * @param subject - the issued subject
+   * @returns whether it is a person's token
+   */
+  forPerson(subject: unknown): boolean {
+    log.debug("Entering AgentActChain.forPerson().");
+    const text = this.text(subject);
+    const yes = !!text &&
+      text.toLowerCase().indexOf(CLIENT_PREFIX) !== 0 &&
+      !this.subjectIsAgent(text);
+    log.debug("Leaving AgentActChain.forPerson(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The entry naming the client a person signed in to, off a token of theirs
+   * that carries no chain yet (#443): its `client_id`, else its `azp`, in a
+   * client's one subject form as an actor (#471, `urn:sts:client:<id>` in
+   * RFC 9700 mode, the bare id otherwise), written by `iss`. Null where the
+   * token is not one this realm signed and verified, already carries `act`,
+   * or names no client: an assertion's `client_id` is another server's word,
+   * and an unverified one is the caller's.
+   *
+   * `OAuth2Server.originalClientAct()` asks this for the first exchange of a
+   * person's token, and `priorParties()` for the first agent token.
+   *
+   * @param subject - the claims of the token issued from
+   * @param own - whether this realm signed and verified it, and it is not an
+   *   assertion or a ticket
+   * @param namespaced - whether RFC 9700 mode is on
+   * @param iss - this authorization server's issuer
+   * @returns `{ sub, iss }`, or null
+   */
+  signInClient(subject: unknown, own: boolean, namespaced: boolean,
+      iss: string): Act | null {
+    log.debug("Entering AgentActChain.signInClient().");
+    const claims = this.record(subject);
+    if (!own || !claims ||
+        (claims.act !== undefined && claims.act !== null)) {
+      log.debug("Leaving AgentActChain.signInClient(). Not this realm's, " +
+                "or the chain is already there.");
+      return null;
+    }
+    const clientId = this.text(claims.client_id) || this.text(claims.azp);
+    if (!clientId) {
+      log.debug("Leaving AgentActChain.signInClient(). No client.");
+      return null;
+    }
+    const sub = namespaced ? CLIENT_PREFIX + clientId : clientId;
+    log.debug("Leaving AgentActChain.signInClient(). " + clientId);
+    return this.entry(sub, this.text(iss), null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE PARTIES BEFORE THE FIRST AGENT (rcbj, 2026-12-30).
+  //
+  // "That is a critical audit, troubleshooting, and application runtime
+  // decision making concept that MUST be preserved (applications, agents, a
+  // mix of the two)." The concept is #443's and #471's: a token issued for a
+  // person through one or more parties names the current actor outermost
+  // and, beneath it, every party the request passed through, back to and
+  // including the client the person signed in to, each with `iss`.
+  //
+  // An agent's token is not the exchange's chain carried down: it is the
+  // chain of the delegation it was issued on, read off the register
+  // (`onRelationship()`), and that has no place for a client. So where a
+  // person signed in to web application W and delegated to agent A, which has
+  // a client of its own, A's token named A alone, and W was in `client_id`
+  // and `sts_origin_clients` only; the gateway's and every later token
+  // likewise. `priorParties()` is what the subject token says came BEFORE
+  // the first agent, and `withPriorParties()` nests it beneath the agent
+  // chain, every agent path's one rule:
+  //
+  //   * off a token with no `act`, the client it was issued to
+  //     (`signInClient()`);
+  //   * off a token whose chain names an agent, what lies beneath the
+  //     innermost agent in it: the client this rule put there the first time,
+  //     or the applications that acted before any agent did;
+  //   * off a token whose chain names no agent, the whole chain;
+  //   * and nothing off a token this realm did not sign and verify (#443's
+  //     limit), or one issued before this rule, which had none.
+  //
+  // NOTHING IS ADDED TWICE: where the first of those parties is the innermost
+  // actor already, or is a client of that agent (one client, the person
+  // signed in to the agent itself), it is left out. And it is history, as
+  // every nested entry is: `may_act`, the delegation policy and the register
+  // read the outermost actor, which this never touches.
+  // ---------------------------------------------------------------------------
+  /**
+   * What the token a new one is issued from says came before any agent, to
+   * nest beneath the agent chain (`withPriorParties()`), or null.
+   *
+   * @param subject - the claims of the token issued from
+   * @param own - whether this realm signed and verified it, and it is not an
+   *   assertion or a ticket
+   * @param namespaced - whether RFC 9700 mode is on
+   * @param iss - this authorization server's issuer, given to a copied entry
+   *   that carries none
+   * @returns the chain of those parties, or null
+   */
+  priorParties(subject: unknown, own: boolean, namespaced: boolean,
+      iss: string): Act | null {
+    log.debug("Entering AgentActChain.priorParties().");
+    const claims = this.record(subject);
+    if (!own || !claims) {
+      log.debug("Leaving AgentActChain.priorParties(). Not this realm's.");
+      return null;
+    }
+    const held = this.record(claims.act);
+    if (!held) {
+      const first = this.signInClient(claims, own, namespaced, iss);
+      log.debug("Leaving AgentActChain.priorParties(). The sign-in client.");
+      return first;
+    }
+    // The entries, outermost first, as far as the bound.
+    const entries: Record<string, unknown>[] = [];
+    let at: Record<string, unknown> | null = held;
+    while (at && entries.length < AgentActChain.DEPTH_MAX) {
+      entries.push(at);
+      at = this.record(at.act);
+    }
+    let innermostAgent = -1;
+    entries.forEach((one, index) => {
+      if (this.subjectIsAgent(this.text(one.sub))) {
+        innermostAgent = index;
+      }
+    });
+    const below = entries.slice(innermostAgent + 1);
+    const out = below.length ? this.copied(below, this.text(iss)) : null;
+    log.debug("Leaving AgentActChain.priorParties(). " + below.length);
+    return out;
+  }
+
+  /**
+   * An agent chain with `prior` nested beneath its innermost entry: a new
+   * object, the chain given left as it was. The chain unchanged where there
+   * is nothing to nest, where it is not a chain, or where the result would
+   * pass the bound; and without the first of `prior` where that party is the
+   * innermost actor or one of that agent's clients.
+   *
+   * @param chain - the `act` an agent path wrote
+   * @param prior - `priorParties()`'s answer
+   * @returns the `act` to put on the token
+   */
+  withPriorParties(chain: unknown, prior: Act | null): unknown {
+    log.debug("Entering AgentActChain.withPriorParties().");
+    const top = this.record(chain);
+    if (!top || !prior) {
+      log.debug("Leaving AgentActChain.withPriorParties(). Nothing to do.");
+      return chain;
+    }
+    const entries: Record<string, unknown>[] = [];
+    let at: Record<string, unknown> | null = top;
+    while (at && entries.length <= AgentActChain.DEPTH_MAX) {
+      entries.push(at);
+      at = this.record(at.act);
+    }
+    let rest: Act | null = prior;
+    const innermost = this.text(entries[entries.length - 1].sub);
+    if (this.sameParty(this.text(prior.sub), innermost)) {
+      rest = prior.act || null;
+    }
+    let depth = 0;
+    for (let one: Act | null = rest; one; one = one.act || null) {
+      depth += 1;
+    }
+    if (!rest || entries.length + depth > AgentActChain.DEPTH_MAX) {
+      log.debug("Leaving AgentActChain.withPriorParties(). Kept.");
+      return chain;
+    }
+    let node: Act = rest;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const copy = Object.assign({}, entries[i]) as unknown as Act;
+      copy.act = node;
+      node = copy;
+    }
+    log.debug("Leaving AgentActChain.withPriorParties(). " + depth +
+              " nested.");
+    return node;
+  }
+
+  /**
+   * Whether a party before the first agent is that agent: the same subject,
+   * or a client the agent holds (`Agents.agentForOauthClient()`). A register
+   * that cannot say is not the same party, so the entry is kept.
+   *
+   * @param party - the prior party's subject
+   * @param actor - the innermost actor's subject
+   * @returns whether they are one party
+   */
+  private sameParty(party: string, actor: string): boolean {
+    log.debug("Entering AgentActChain.sameParty().");
+    const a = party.toLowerCase();
+    const b = actor.toLowerCase();
+    let yes = !!a && a === b;
+    if (!yes && a && b.indexOf(URN_PREFIX) === 0) {
+      const clientId = a.indexOf(CLIENT_PREFIX) === 0
+        ? party.slice(CLIENT_PREFIX.length) : party;
+      try {
+        const owner = require('../common/agents')
+          .agentForOauthClient(clientId);
+        yes = !!(owner && owner.ok === true && owner.agentId &&
+          String(owner.agentId).toLowerCase() === b);
+      } catch (e) {
+        log.debug("Caught in AgentActChain.sameParty(): " +
+          ((e && (e as Error).message) || e));
+        yes = false;
+      }
+    }
+    log.debug("Leaving AgentActChain.sameParty(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Entries copied off a verified chain of this realm's, nested in their
+   * order, each without an `iss` given this one (#471's copy rule). Their
+   * own nested `act` is not followed: the list is the chain.
+   *
+   * @param entries - the entries, outermost first
+   * @param iss - this issuer
+   * @returns the outermost copy
+   */
+  private copied(entries: Record<string, unknown>[], iss: string): Act {
+    log.debug("Entering AgentActChain.copied().");
+    let node: Act | null = null;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const copy = Object.assign({}, entries[i]) as unknown as Act;
+      delete copy.act;
+      if (typeof copy.iss !== 'string' || !copy.iss) {
+        if (iss) {
+          copy.iss = iss;
+        }
+      }
+      if (node) {
+        copy.act = node;
+      }
+      node = copy;
+    }
+    log.debug("Leaving AgentActChain.copied().");
+    return node as Act;
+  }
+
+  /**
    * A stored row and every row above it, by id. Nothing is listed. The
    * register refuses a cycle; the bound is what stops a damaged one.
    *

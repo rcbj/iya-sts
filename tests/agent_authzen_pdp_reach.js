@@ -118,6 +118,14 @@ async function run(t) {
     t.log.info('=== 7. the client a PEP names ===');
     const last = world.ready(k);
     const shown = { named: { client: second } };
+    // A PEP may name only the agent's own client or a gateway the agent's
+    // application names (#3683); this one is named, so its hosts are asked.
+    const names = function (agentClient) {
+      world.must(k.applications.updateApplication(agentClient, {
+        attribute: 'oauthAgentGateway', mode: 'add', value: second,
+        actor: 'the-admin' }), 'the gateway is named');
+    };
+    names(last.agent.client);
     says(t, world.ask(k, last.agent.urn, shown), '', '7. with no hold');
     const at = await hold(k, last.owner.dn, host);
     says(t, world.ask(k, last.agent.urn), '', '7. held where nobody said');
@@ -126,6 +134,7 @@ async function run(t) {
     world.must(await k.holds.restore({ holdId: at, hosts: [{ id: host }] },
       ADMIN), 'restore');
     const none = world.agent(k, last.owner, { host: false });
+    names(none.client);
     world.session(k, none.urn, world.grant(k, last.owner.dn, none.urn).id);
     const bare = world.ask(k, none.urn);
     const named = world.ask(k, none.urn, shown);

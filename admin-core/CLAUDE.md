@@ -851,7 +851,14 @@ file's header argues each point. What a maintainer needs quickly:
   saved unchanged is not.
 * **`REFUSED` is for an act that another, held one replaces**: a role's group
   is not created with members (`STS-ADMIN-1142`), because adding one is held.
-  It is not a row of `HELD`, whose operations the published
+  **The seven acts on an application's names on a host with rules of its own
+  are rows of it too (#3586, rcbj 2026-12-30)**: the held act that replaces
+  them is the host's own change (`updateAgentHost`), and each refusal says so
+  (`STS-AGENT-1047`; a row's `code`, `refusal` and `instead`). A row is
+  refused only where `refusesForSecond()` says a second approval would really
+  be needed: `!runsOnOneWord()` (#3670), so not in development mode nor
+  while nobody else could decide it.
+  None is a row of `HELD`, whose operations the published
   `DualControlRequest.operationId` lists: a new value there fails the
   openapi-breaking gate, as `authzen/CLAUDE.md` says of `verifiedBy`.
 * **The choke point is `mgmt-api/admin_api.ts`'s POST wrapper**
@@ -874,6 +881,37 @@ file's header argues each point. What a maintainer needs quickly:
   revoke leaving fewer than two holders is held. A Security Administrator
   counts as an approver only while also holding Admin Write, because the
   decision operation is a write at the gate. `/admin/mode` draws `state()`.
+* **Development mode asks nobody else** (#3670, rcbj 2026-12-30): `hold()`
+  runs the act first thing, before the single-administrator rule and the
+  `REFUSED` rows, when `mode.asksSecondAdministrator()` says no, audited as
+  `admin.dual-control.proceeded` with `STS-ADMIN-1161`. It is asked of every
+  realm the act touches (the holder, `realm` and `also`), and any one in
+  product holds it. `splitProblem()` asks it of the realm and the default
+  realm, and `state()` reads not in force (and says when the default
+  realm, in product, still holds what reaches it). LDAP's and SCIM's
+  refusals take the same answer (`waivedInDevelopment()` in
+  `ldap/ldap_server.js`), and the door that MAKES the write records it,
+  once, after it is stored (`recordRoleWaiver()`): `putEntry()` for every
+  door but an LDAP modify or rename, whose handlers record it at their
+  commit. Recorded when asked, a later refusal or a claim's retry would
+  have left a row for a write that never happened, or two.
+  **Leaving product mode is held**: a write of `global.mode` to anything
+  but `product`, or a reset of it (`settingWrite()`), its approver told so
+  (`leavesProductText()`), since otherwise one administrator's switch
+  would be the way round every held act. **A realm created with any
+  override `settingWrite()` would hold on an existing realm is REFUSED**
+  (`createsUnheld()`, `STS-ADMIN-1164`, rcbj 2026-12-30, a `REFUSED` row):
+  holding it as `createRealm` would add a value to
+  `DualControlRequest.operationId`, which oasdiff reports as breaking, and
+  made in product and then switched, the switch is held. A value the write
+  refuses anyway (`config.checkOverride()`) is never held
+  (`refusedValue()`).
+  `runsOnOneWord(spec, approvers)` is both halves as one answer, for a path
+  that refuses in place of a hold (`refusesForSecond()` is its
+  negation).
+  The default realm's fresh configuration, one administrator, is the
+  single-administrator rule's case, in either mode; another realm always
+  counts the service's administrators beside its own.
 * **The patterns are #1180's, not its module**: a `realms.map()` store
   declared here (`dualControl.requests`, GLOBAL tier, minted rows, so no
   table), the deadline at every read, the realm-scope

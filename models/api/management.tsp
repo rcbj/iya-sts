@@ -2056,8 +2056,8 @@ namespace IyaSts.Api.Management {
   @js(#{`description`:"The most agents present at one time. For a host session, of those registered in it."}) `peakPresent`: integer;
   @js(#{`description`:"Agents registered."}) `registered`: integer;
   @js(#{`description`:"Agents revoked or terminated, each once."}) `destroyed`: integer;
-  @js(#{`description`:"Execution sessions opened."}) `sessionsStarted`: integer;
-  @js(#{`description`:"Execution sessions ended."}) `sessionsEnded`: integer;
+  @js(#{`description`:"Agent sessions opened."}) `sessionsStarted`: integer;
+  @js(#{`description`:"Agent sessions ended."}) `sessionsEnded`: integer;
   @js(#{`description`:"Delegations with an agent on either side recorded."}) `delegationsRecorded`: integer;
   @js(#{`description`:"Such delegations revoked."}) `delegationsRevoked`: integer;
   @js(#{`description`:"Token requests answered with a token for an agent."}) `tokensIssued`: integer;
@@ -18819,7 +18819,7 @@ op `unlinkUserFederation`(@js(#{`description`:"Name the link either whole in `li
   #{
     `operationId`:"createUserAppPassword",
     `summary`:"Make an app password for somebody, returned once",
-    `description`:"Generates an APP PASSWORD for the person — twenty-four characters, printed in groups of four — names it, scopes it to one or more of the five password-only doors (`ldap`, `wstrust`, `scim`, `ssf`, `est`), stores a scrypt hash of it on their entry and **returns it ONCE** in `appPassword`. Nothing can show it again.\n\n**What it is for**: in product mode a person who holds a second factor, or of whom one is required, is refused their own password at those five doors, which cannot ask for the second factor; an app password scoped to a door is accepted there instead. It is ONE factor, it is accepted ONLY at the doors it names, and NEVER at the sign-in screen or any browser sign-in. A disabled account refuses it; a password reset leaves it alone.\n\n**Shared Signals**: a CAEP `credential-change` (`password`, `create`) with its name as `friendly_name`.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `description`:"Generates an APP PASSWORD for the person — thirty characters, printed in groups of five — names it, scopes it to one or more of the six password-only doors (`ldap`, `wstrust`, `scim`, `ssf`, `est`, `xacml-pep`), stores a scrypt hash of it on their entry and **returns it ONCE** in `appPassword`. Nothing can show it again.\n\n**What it is for**: in product mode a person who holds a second factor, or of whom one is required, is refused their own password at those six doors, which cannot ask for the second factor; an app password scoped to a door is accepted there instead. It is ONE factor, it is accepted ONLY at the doors it names, and NEVER at the sign-in screen or any browser sign-in. A disabled account refuses it; a password reset leaves it alone.\n\n**Shared Signals**: a CAEP `credential-change` (`password`, `create`) with its name as `friendly_name`.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -52445,8 +52445,8 @@ op `testMalwareScanning`(`responses/200/content/application~1json/schema`: WithO
   "post",
   #{
     `operationId`:"endAllSessions",
-    `summary`:"End every sign-on session in this realm",
-    `description`:"Every session started before now ends the next time it is read. The cost does not grow with the number of sessions. Issued tokens are not revoked: use /admin-api/tokens/revoke-all as well.",
+    `summary`:"End every sign-on session",
+    `description`:"Every session started before now ends the next time it is read: in this realm or, asked of the default realm, in every realm. The tokens issued on those sessions end with them, by the rule one sign-out has: refresh tokens, and access tokens too in product mode. A refresh token with `offline_access` stays, as it does after a sign-out; /admin-api/tokens/revoke-all revokes it. GNAP grants approved on those sessions end too, with their tokens. A token ended this way cannot be restored.",
     `tags`:#["Sessions"],
     `responses`:#{
       `200`:#{
@@ -53468,6 +53468,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `capabilities`: string[];
   @js(#{`description`:"The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list."})
   `operators`: string[];
+  @js(#{`description`:"The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own."})
+  `host`?: string[];
   @js(#{`description`:"The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority."})
   `approvalPolicy`: string | null;
   @js(#{`description`:"What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH or refuse. Null when the realm's agents.unassessedRisk applies."})
@@ -53578,7 +53580,7 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `liveDelegations`?: AgentLiveDelegation[] | null;
   @js(#{`description`:"With `agent`: the versions of its JSON Schemas, which its transactions and this service's answers to them are held to."})
   `schemas`?: AgentSchemasView;
-  @js(#{`description`:"With `agent`: its newest 50 execution sessions, ended ones included."})
+  @js(#{`description`:"With `agent`: its newest 50 agent sessions, ended ones included."})
   `sessions`?: AgentSessionView[];
   @js(#{`description`:"With `agent`: where it runs, by each OAuth client and each outside platform it has a credential of that is active or suspended. Null when that could not be read."})
   `hosts`?: AgentPlace[] | null
@@ -53717,6 +53719,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `capabilities`?: string[];
   @js(#{`description`:"The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list."})
   `operators`?: string[];
+  @js(#{`description`:"The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application.",`maxItems`:16})
+  `host`?: string[];
   @js(#{`description`:"When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry.",`maxLength`:64})
   `validFrom`?: string;
   @js(#{`description`:"`autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision.",`maxLength`:32})
@@ -54297,7 +54301,7 @@ op `reviewAgent`(`requestBody/content/application~1json/schema`: AgentReviewBody
   #{
     `operationId`:"runAgentDrill",
     `summary`:"Run a shutdown drill on an agent (#3028)",
-    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its agent sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The drill was run and the agent is as it was.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54686,14 +54690,20 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `state`?: string;
   @js(#{`description`:"One relationship: from the first of its chain to itself. Null when one above it cannot be found."})
   `chain`?: AgentDelegationSummary[] | null;
-  @js(#{`description`:"One relationship: the newest 50 its delegate passed on from it."})
+  @js(#{`description`:"One relationship: one page of those its delegate passed on from it, newest first; the newest 50 unless `onwardPage` or `per` asks another."})
   `onward`?: AgentDelegationSummary[];
   @js(#{`description`:"One relationship: how many were passed on from it."})
   `onwardTotal`?: integer;
-  @js(#{`description`:"One relationship: its execution sessions that have not ended, newest first."})
+  @js(#{`description`:"One relationship: the paging of `onward`, moved by `onwardPage`."})
+  `onwardPaging`?: AgentPaging;
+  @js(#{`description`:"One relationship: its agent sessions that have not ended, newest first. One page where `sessionsPage`, `waitingPage` or `per` was asked, and all of them otherwise."})
   `sessions`?: AgentSessionView[];
-  @js(#{`description`:"One relationship: the transactions a person has not answered yet, oldest first."})
+  @js(#{`description`:"One relationship: the paging of `sessions`, moved by `sessionsPage`. Only where it is a page."})
+  `sessionsPaging`?: AgentPaging;
+  @js(#{`description`:"One relationship: the transactions a person has not answered yet, oldest first. One page where `sessions` is."})
   `waiting`?: AgentDelegationWaiting[];
+  @js(#{`description`:"One relationship: the paging of `waiting`, moved by `waitingPage`. Only where it is a page."})
+  `waitingPaging`?: AgentPaging;
   @js(#{`description`:"One relationship: its newest 50 standing approvals."})
   `standing`?: AgentDelegationStanding[]
 }
@@ -54792,7 +54802,10 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
       #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too."},
       #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing."},
       #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
-      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300. With `relationship`, of each list of it that pages."},
+      #{`name`:"onwardPage",`in`:"query",`required`:false,`schema`:null,`description`:"With `relationship`: which page of those passed on from it. A page past the end returns the last one."},
+      #{`name`:"sessionsPage",`in`:"query",`required`:false,`schema`:null,`description`:"With `relationship`: which page of its open sessions. A page past the end returns the last one. Asked, or `waitingPage` or `per`, and its open sessions and the transactions waiting on it are each one page; asked none of the three, all of them."},
+      #{`name`:"waitingPage",`in`:"query",`required`:false,`schema`:null,`description`:"With `relationship`: which page of the transactions waiting on it. A page past the end returns the last one."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-delegations"
@@ -54805,6 +54818,9 @@ op `getAgentDelegation`(
   @js(#{`maxLength`:32}) `parameters/4/schema`: string,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/5/schema`: integer,
   @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/6/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/7/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/8/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/9/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentDelegationRead,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
@@ -54920,7 +54936,7 @@ op `completeAgentDelegation`(
   #{
     `operationId`:"revokeAgentDelegation",
     `summary`:"Revoke a delegation relationship (#3028)",
-    `description`:"Revokes the relationship named by `id` or `relationship`, and the relationships under it, and ends the execution sessions opened on any of them. An agent id is not that id. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `description`:"Revokes the relationship named by `id` or `relationship`, and the relationships under it, and ends the agent sessions opened on any of them. An agent id is not that id. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The relationship is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -55304,7 +55320,7 @@ op `removeAgentPlatform`(
   "get",
   #{
     `operationId`:"getAgentSessions",
-    `summary`:"Execution sessions this realm retains (#3028)",
+    `summary`:"Agent sessions this realm retains (#3028)",
     `description`:"The realm's sessions, ended ones included for 30 days. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.\n\n**Mirrors** `GET /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
@@ -55342,7 +55358,7 @@ op `getAgentSessions`(
   "post",
   #{
     `operationId`:"openAgentSession",
-    `summary`:"Open an execution session (#3028)",
+    `summary`:"Open an agent session (#3028)",
     `description`:"Opens one live session for `agentId`, `delegationId` and `audience`. The delegation has to be live, has to name that agent and that audience, and the agent has to be active or restricted. It does not end another session, and it does not change the delegation. `live` is not a member of the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
@@ -55366,7 +55382,7 @@ op `openAgentSession`(
   "post",
   #{
     `operationId`:"terminateAgentSession",
-    `summary`:"Terminate an execution session (#3028)",
+    `summary`:"Terminate an agent session (#3028)",
     `description`:"Ends the session named by `id`, and no other. The delegation stays. The ended row stays in the list. A session that is not live is refused. `live` is not applied from the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
@@ -55460,7 +55476,7 @@ op `terminateAgentSession`(
   #{
     `operationId`:"getAgentDecisions",
     `summary`:"Why agents were permitted or refused (#3028)",
-    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
+    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one agent session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -55483,7 +55499,7 @@ op `terminateAgentSession`(
     `parameters`:#[
       #{`name`:"id",`in`:"query",`required`:false,`schema`:null,`description`:"One decision, by its id."},
       #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent's decisions, by the id this service assigned."},
-      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session's decisions."}
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One agent session's decisions."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-decisions"
@@ -55553,7 +55569,7 @@ op `getAgentAccountability`(
   #{
     `operationId`:"exportAgentAuditTrail",
     `summary`:"The audit trail of an agent or a session (#3028)",
-    `description`:"What this realm holds about one agent, or about one execution session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
+    `description`:"What this realm holds about one agent, or about one agent session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -55583,7 +55599,7 @@ op `getAgentAccountability`(
     },
     `parameters`:#[
       #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent, by its id. Not with `session`."},
-      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session, by its id. Not with `agent`."},
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One agent session, by its id. Not with `agent`."},
       #{`name`:"from",`in`:"query",`required`:false,`schema`:null,`description`:"The first instant, ISO 8601."},
       #{`name`:"to",`in`:"query",`required`:false,`schema`:null,`description`:"The instant it ends before, ISO 8601."}
     ],
@@ -55912,7 +55928,7 @@ op `scheduleAgentStanding`(
   `reason`: string;
   @js(#{`description`:"The administrator, where one gave the score."})
   `by`: string;
-  @js(#{`description`:"The execution session that was opening, where there was one."})
+  @js(#{`description`:"The agent session that was opening, where there was one."})
   `sessionId`: string;
   @js(#{`description`:"Whether it still counts: it is the newest of its source, and no administrator has assessed the agent since."})
   `counts`: boolean
@@ -55950,8 +55966,10 @@ op `scheduleAgentStanding`(
   `ok`: boolean;
   @js(#{`description`:"How the named agent stands."})
   `risk`?: AgentRiskView;
-  @js(#{`description`:"With no agent named: the agents marked as compromised, the newest 200."})
-  `compromised`?: AgentRiskMark[]
+  @js(#{`description`:"With no agent named: the agents marked as compromised, newest first: the newest 200, or one page where `page` or `per` was asked."})
+  `compromised`?: AgentRiskMark[];
+  @js(#{`description`:"With no agent named, only when `page` or `per` was asked: the paging of `compromised`."})
+  `paging`?: AgentPaging
 }
 
 @hoisted model AgentRiskAssessBody {
@@ -55983,13 +56001,17 @@ op `scheduleAgentStanding`(
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `parameters`:#[
-      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The agent, by the id this service assigned."}
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The agent, by the id this service assigned. Without it, the agents marked as compromised."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Without `agent`: which page of the marked agents to return, clamped. Without `page` and `per` the answer is the newest marked, as many as it lists."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Without `agent`: rows per page. Defaults to 50 and is capped at 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-risk"
   })
 op `getAgentRisk`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/1/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/2/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentRiskAnswer,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -55999,7 +56021,7 @@ op `getAgentRisk`(
   #{
     `operationId`:"assessAgentRisk",
     `summary`:"Assess the risk of an agent (#3028)",
-    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its execution sessions.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
+    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its agent sessions.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It is recorded.",`content`:#{`application/json`:#{`schema`:null}}},

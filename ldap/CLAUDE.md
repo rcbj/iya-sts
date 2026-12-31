@@ -3431,6 +3431,88 @@ socket at all (`sts_global_logout`'s bind over 389, above, is another).
 
 ---
 
+## AN APPLICATION'S NAMES ARE ITS OWN (#3586, 2026-12-29)
+
+**An agent is found on its host by any name its application goes by**, its
+`appIdentifier`, a `gnapInstanceId` or an `oauthClientId`
+(`common/agent_hosts.ts`, `hostsOfClient()`). So a name that a second
+application also took would put that application's agents on the first one's
+host, under that host's holds and supervisors. It would also leave the name on
+two hosts, so `hostForClient()` answers `''`. **`writeApplication()`, the LDAP
+add, modify and modifyDN therefore refuse a name that another application in
+the realm answers to** (`applicationNameClash()`, STS-AGENT-1030; an
+unreadable register is STS-AGENT-1031). The check is two map lookups on the
+listing (`everyForName()`, `everyForClientId()`), never a walk. An
+application's client id may be its own identifier.
+
+**Two OAuth client ids of two applications are not compared** here. That is
+STS-REG-0026's warning, as it was. **In practice a shared client id is
+usually refused anyway**: the first application to hold one is usually named
+by it (an RFC 7591 or OpenID Federation registration, or a create from the
+console), so the second application meets that application's identifier. **A seed is not checked**: it runs while
+this module loads, before the register can answer (`byService`,
+`!moduleLoaded`). **Where several processes write one store, each door
+claims the names first** (`directory_create_claims.ts`'s scope
+`directory.application-name`, which `/admin-api/applications` takes too) and
+runs the write again inside the claim, the same way the roster's claim does.
+An OpenID Federation registration takes the same claim on its client_id
+(`oauth2.ts`, `registerFederatedClient()`, STS-AGENT-1033), because that
+client_id is the remote Entity Identifier, a name another writer could be
+giving another application at the same moment. So does a registration from a
+Client ID Metadata Document (#3618, `oauth-oidc/client_id_metadata.ts`,
+STS-OAUTH-1114). **Where a door also takes the claim on a client_id's document
+(`aloneForClientIds()` here), it takes that one first and keeps it until the
+write has answered**, so an add claims its names in `ldapAddNow()`, as a modify
+and a rename do, and only its DN and usernames in `claimingTheAdd()`.
+`writeApplication()` itself is
+synchronous and cannot wait for a claim, so its async callers take it.
+**What the values and the attributes' own names decide is refused before an
+add, a modify or a rename claims the names it brings** (`objectNameRefusal()`,
+`flagRefusal()`, `checkedValueRefusal()`; a rename asks the first only). An add
+claims the names it will store. A refusal inside a claim gives it back.
+
+**On an application that a host with Agent Supervisors or operation classes
+of its own names, a change of those names is a Security Administrator's**
+(`ownRuleHostsOf()`; the classes since #3589 merged). **Under two-person
+approval it is REFUSED, at the console and `/admin-api` as on this socket,
+never held** (rcbj, 2026-12-30): holding it would add its operations to
+`DualControlRequest.operationId`, the published list of the acts an approval
+can carry, and that list does not grow. The console's four `repointRow`s are
+rows of `admin-core/dual_control.ts`'s `REFUSED` (STS-AGENT-1047), and this
+socket refuses the change while `admin.dualControl` is on
+(`repointLdapRefusal()`, STS-AGENT-1032); `securityNeedOf()` asks for the role
+where writes are authorized. **An add of an application that such a host
+already names, and a delete of one it names, are treated the same way**, as
+are the console's create, import and forget (`arrivalRow()`). A host keeps
+naming an application after the application is forgotten, so without this a
+forget followed by a create of the same identifier would be a re-point that
+no Security Administrator approved. **The way through is the host**: take its
+Agent Supervisors and operation classes away, or name another application on
+it (`updateAgentHost`, a held act a second administrator approves), make the
+change, and give the host its rules back. **The hosts are asked of the entry as it is
+and as it will be** (`repointLdapRefusal()`'s `afterDn`, `securityNeedOf()`'s
+`movedFrom`), so a rename that moves an entry INTO ou=applications counts too.
+**And by the identifier the registry finds it by** (`entryApplicationIdentifier()`):
+its appIdentifier, else the cn of its RDN, because `applicationDn()` files an
+application as cn=<identifier> and `applicationEntry()` finds it there first.
+An add with no appIdentifier is therefore treated as the application of its
+cn, not refused as nameless: it is that application to every reader of the registry, and
+refusing it here alone would leave the console and LDAP disagreeing about
+what the entry is. **The collision check reads the same identifier**
+(`applicationNamesBrought()`'s `beforeDn` and `afterDn`), so an add or a move
+in with no appIdentifier is refused (STS-AGENT-1030) when its cn is a name
+another application answers to. **And an application is a direct child of
+ou=applications** (`nestedUnderApplications()`): every one of these checks
+asks of those children, while the registry reads the whole subtree. So an
+LDAP add, modify or rename that would put an appIdentifier, a GNAP instance
+identifier or an OAuth client id on an entry below an application is
+refused, namingViolation (64, STS-AGENT-1034). An entry below one that
+carries none of them is still allowed. It answers to no name and finds no
+host, and `tests/ldap_application_registration.js` R4 adds one on purpose.
+No seed or code path writes one. Both checks
+run after the role-holder refusal, whose text says where the change is made.
+`tests/agent_application_names.js` holds every door.
+
 ## THREE ATTRIBUTES UNDER `ou=applications` NOW MEAN SOMETHING ONLY IN PAIRS (2026-09-01)
 
 Every other attribute on an application entry describes the application it is
@@ -5321,6 +5403,25 @@ at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
 
+## The names taken for an attribute
+
+**An entry is an object with a member per attribute, so a name every object
+answers to is not taken for one** (`objectNameRefusal()`, `STS-LDAP-0313`,
+undefinedAttributeType, 17): an add, a modify and a rename are asked, before
+anything is stored, about every type they GIVE, the RDN's own included, in any
+case and with any option. `namesObjectMember()` asks `Object.prototype` and
+keeps no list; today it knows `constructor` and `__proto__`, since a type is
+held lower-cased. Taking one away is never refused, because a store may hold
+one, and `knownName()` keeps a custom attribute from being called by one.
+
+**A table looked up by a name a client chose has no prototype, or the lookup is
+of the object's own members**: `CANONICAL_NAMES`, `EQUALITY_INDEXED`,
+`matchable()`, `toSearchEntry()`, `attributeSnapshot()`, the compare handler
+and `persistence/directory_merge.js`. A new table of that kind is made the same
+way. Stored entries are NOT converted: a row read back from a store is a plain
+object, so a new lookup by a client's name asks `hasOwnProperty`.
+`tests/ldap_attribute_names.js` holds all of it.
+
 ## Two things a write or a policy says in its own words (2026-12-23)
 
 `pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
@@ -5329,13 +5430,24 @@ already there can be taken off. **`flagRefusal()` is the same pattern for an
 application's true-or-false attributes (#3619, `STS-REG-0394`, 19)**: it asks
 `applications.flagWriteProblem()`, the console's own grammar, of the values a
 write ADDS, so an entry holding a wrong one can still be changed, and a second
-value beside the held one is refused, an empty one counted, because the registry
-reads the first value as stored. Both are asked by the add and modify
-handlers and not by `putEntry()`, so no internal writer meets them. An
-application's OTHER checked attributes are still not asked over LDAP.
-`policyNames()` asks which groups a policy names
-of the parsed document, so an escaped or CDATA name is the name the PDP
-compares.
+value beside the held one is refused, an empty one counted.
+**`checkedValueRefusal()` is the same pattern for `oauthSubjectType`,
+`oauthStepUpAcrValues` and `oauthStepUpMaxAge` (`STS-REG-0395`, 19)**, through
+the same `singleValueWriteProblem()`:
+`applications.checkedValueWriteProblem()` runs the console's own check of each
+value a write ADDS and of a first value it changes,
+refuses a second value or a new order (an empty value counts as a value) and an
+attribute option (`;binary`), and leaves a held one alone; taking a value away
+is never refused. An add is asked about every value sent, a type named twice
+included (`ldapValuesByType()`), and stores nothing for a type sent with no
+values, so what is stored is what was asked about.
+It asks about the value and never about the entry: the sector rule needs the
+redirect URIs and the sector URI too, an LDIF writes them in any order, and
+`pairwise_subjects.ts` refuses such a client at issuance. All three
+are asked by the add and modify handlers and not by `putEntry()`, so no internal
+writer meets them. An application's OTHER checked attributes are still not asked
+over LDAP. `policyNames()` asks which groups a policy names of the parsed
+document, so an escaped or CDATA name is the name the PDP compares.
 
 ## Two-person approval: LDAP and SCIM give nobody an administrator role (#3279)
 

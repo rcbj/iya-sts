@@ -349,7 +349,11 @@ function stage(scenario, w, report, uncovered) {
     });
     s.check('the log says that ' + who + ' denied ' + transaction,
       function () {
-        assert.strictEqual(rows.length, 1, r.text.slice(0, 800));
+        assert.strictEqual(rows.length, 1, JSON.stringify(
+          r.json.events.map(function (row) {
+            return { actor: row.actor,
+                     transactionId: row.detail.transactionId };
+          })).slice(0, 1500));
         assert.strictEqual(rows[0].outcome, 'refused');
         assert.strictEqual(rows[0].actor, w.people[who].username);
         assert.strictEqual(rows[0].detail.answeredBy,
@@ -401,8 +405,14 @@ function stage(scenario, w, report, uncovered) {
   };
 
   /**
-   * Whose decision a call through this gateway was: the caller's where the
-   * gateway asks the realm, and the gateway's own where the service does.
+   * Whose decision a call through this gateway was: the agent's, in the
+   * session of the token the asker holds. Where the gateway asks the realm,
+   * that is the caller's token; where the service does, it asks about its
+   * own application, so the row names the service's client and the agent
+   * behind the gateway, in the session of the token that arrived there and
+   * on the delegation the gateway's exchange was decided on. A gateway
+   * registered as an agent (the agent form) is the agent its token names
+   * first, so the row is its own there.
    *
    * @param {string} agent - the agent behind the gateway
    * @param {object} said - what its task answered
@@ -415,8 +425,8 @@ function stage(scenario, w, report, uncovered) {
     const caller = gateway.can.asksAuthzen;
     const claims = caller ? own : (arrived || {}).claims;
     log.debug('Leaving decided().');
-    return { session: (claims || {}).sessionId,
-      agent: caller ? agent : 'gateway',
+    const named = caller || w.agents.gateway.standsIn ? agent : 'gateway';
+    return { session: (claims || {}).sessionId, agent: named,
       delegation: caller ? w.grants[agent].id : w.grants[agent].onward };
   };
 
@@ -438,6 +448,34 @@ function stage(scenario, w, report, uncovered) {
 
   // --- the witnesses -----------------------------------------------------
 
+  // THE AGENTS A CHAIN NAMES, AND BENEATH THEM THE CLIENT THE PERSON SIGNED
+  // IN TO (rcbj, 2026-12-30): a token for a person who signed in to the
+  // world's web application names it beneath the first agent, as
+  // `agent_act_chain.ts` nests it. Not a token about an agent (`subject`),
+  // and not one whose first agent's token came from another organization
+  // (`signedIn: false`). A client is compared by its client_id, whichever
+  // way the realm writes it.
+  function agentsAgree(facts, chain, told) {
+    log.debug('Entering agentsAgree().');
+    const want = facts.agents.map(function (name) {
+      return w.agents[name].urn;
+    });
+    // The realm names the client a person signed in to once: where that
+    // client is the innermost agent's own (one client, the agent signing the
+    // person in itself), the agent's entry is that party, and nothing is
+    // nested beneath it (`agent_act_chain.ts`, `sameParty()`).
+    const innermost = w.agents[facts.agents[facts.agents.length - 1]] || {};
+    if (facts.person && !facts.subject && facts.signedIn !== false &&
+        w.webClient && innermost.client !== w.webClient) {
+      want.push(w.webClient);
+    }
+    const bare = function (one) {
+      return String(one).replace(/^urn:sts:client:/, '');
+    };
+    assert.deepStrictEqual(chain.map(bare), want.map(bare), told);
+    log.debug('Leaving agentsAgree().');
+  }
+
   // What a token says, against the facts.
   function tokenAgrees(facts, claims, whose) {
     log.debug('Entering tokenAgrees(). ' + whose);
@@ -455,10 +493,7 @@ function stage(scenario, w, report, uncovered) {
       assert.strictEqual(claims.sub, w.agents[facts.subject].urn, told);
     }
     if (facts.agents) {
-      assert.deepStrictEqual(chainOf(claims), facts.agents.map(
-        function (name) {
-          return w.agents[name].urn;
-        }), told);
+      agentsAgree(facts, chainOf(claims), told);
     }
     if (facts.audience) {
       const party = w.services[facts.audience] || w.peers[facts.audience];
@@ -487,11 +522,10 @@ function stage(scenario, w, report, uncovered) {
       assert.strictEqual(claims.sub, kerberos ? username.replace(/@/g,
         '\\@') + '@' + w.kerberosRealm : username, told);
     }
-    if (facts.agents) {
-      assert.deepStrictEqual(chainOf(claims), kerberos ? []
-        : facts.agents.map(function (name) {
-          return w.agents[name].urn;
-        }), told);
+    if (facts.agents && kerberos) {
+      assert.deepStrictEqual(chainOf(claims), [], told);
+    } else if (facts.agents) {
+      agentsAgree(facts, chainOf(claims), told);
     }
     if (facts.audience) {
       const at = w.backends[facts.audience];
@@ -536,10 +570,26 @@ function stage(scenario, w, report, uncovered) {
     return { text: text, row: good[good.length - 1] || of[of.length - 1] };
   }
 
+  // The agent a step is about: the first of its token's that is not a
+  // gateway, or undefined. A gateway is an application, never an agent
+  // (rcbj, 2026-12-28), and has no delegation or session of its own.
+  function agentOf(facts) {
+    log.debug('Entering agentOf().');
+    log.debug('Leaving agentOf().');
+    return (facts.agents || []).filter(function (one) {
+      return !(w.agents[one] || {}).standsIn;
+    })[0];
+  }
+
   // The audit log's row for the step, and why the service decided it.
   async function auditAgrees(facts, asked) {
     log.debug('Entering auditAgrees(). ' + asked.action);
-    const agent = asked.agent || (facts.agents || [])[0];
+    // The agent the row is about. A gateway is an application, never an
+    // agent (rcbj, 2026-12-28): it has no session of its own, and its
+    // exchange is recorded on the agent behind it, whose delegation decided
+    // it. That the gateway acted is the token's `act`, which `facts.agents`
+    // holds the step to.
+    const agent = asked.agent || agentOf(facts);
     const query = Object.assign({ per: '200', action: asked.action },
       asked.session ? { session: asked.session } : {},
       asked.q ? { q: asked.q } : {});
@@ -644,7 +694,7 @@ function stage(scenario, w, report, uncovered) {
     if (asked.delegation) {
       // The page is held to the facts whether or not the step repeats them.
       want.push.apply(want, (facts.scopes || []).concat(
-        facts.agents ? [w.agents[facts.agents[0]].displayName] : []));
+        agentOf(facts) ? [w.agents[agentOf(facts)].displayName] : []));
     }
     want.forEach(function (one) {
       assert.ok(text.indexOf(one) >= 0, asked.who + '\'s page does not ' +
@@ -755,21 +805,35 @@ function stage(scenario, w, report, uncovered) {
   return s;
 }
 
-// One scenario over one gateway. Answers how many checks passed.
-async function once(scenario, gateway, uncovered) {
-  log.debug('Entering once(). ' + gateway.name);
+// How a run names a gateway form (rcbj, 2026-12-29): the gateway is always
+// an application, and in the agent form it is ALSO registered as an agent.
+function formed(name, form) {
+  log.debug('Entering formed().');
+  log.debug('Leaving formed().');
+  return name + (form === 'agent' ? ' also registered as an agent'
+    : ' as an application');
+}
+
+// One scenario over one gateway, in one of its forms (`worlds.GATEWAY_FORMS`).
+// Answers how many checks passed.
+async function once(scenario, gateway, uncovered, form) {
+  log.debug('Entering once(). ' + gateway.name + ' ' + form);
   const root = chain.serviceBase();
   const secrets = {};
+  // The application form's report keeps its place, which the films read.
   const report = reports.open({ scenario: scenario.name,
-    paper: scenario.paper, title: scenario.title, gateway: gateway.name,
-    gatewayTitle: gateway.title, version: await gateway.version(),
+    paper: scenario.paper, title: scenario.title, gateway: gateway.name +
+      (form === 'agent' ? '-as-agent' : ''),
+    gatewayTitle: gateway.title + (form === 'agent'
+      ? ' (also registered as an agent)' : ''),
+    version: await gateway.version(),
     limits: gateway.limits }, function () {
     return secrets;
   });
   // A world that is not the same behind every gateway is a function of it.
   const spec = Object.assign({ title: scenario.title },
     typeof scenario.world === 'function' ? scenario.world(gateway)
-      : scenario.world);
+      : scenario.world, { gatewayForm: form });
   const state = {};
   let failed = null;
   let s = null;
@@ -826,7 +890,8 @@ async function once(scenario, gateway, uncovered) {
     log.debug('Leaving once(). Failed.');
     throw failed;
   }
-  log.info('[' + gateway.name + '] ' + s.checks + ' checks passed; ' +
+  log.info('[' + formed(gateway.name, form) + '] ' + s.checks +
+           ' checks passed; ' +
            report.directory + '/index.html');
   log.debug('Leaving once().');
   return s.checks;
@@ -863,21 +928,37 @@ async function play(scenario) {
     let checks = 0;
     const failures = [];
     const uncovered = [];
-    for (const gateway of here) {
-      try {
-        checks += await once(scenario, gateway, uncovered);
-      } catch (e) {
-        log.error('[' + gateway.name + '] ' + ((e && e.stack) || e));
-        failures.push(gateway.name + ': ' + String((e && e.message) || e)
-          .slice(0, 400));
+    // EVERY SCENARIO RUNS IN BOTH FORMS OF THE GATEWAY (rcbj, 2026-12-29:
+    // "let's do every use case both ways"): as an application, the default
+    // and the documents' form, and as an application ALSO registered as an
+    // agent, below the caller's delegation; the gateway is always an
+    // application. `GW_FORM=application` or `GW_FORM=agent` runs one.
+    const forms = worlds.GATEWAY_FORMS.filter(function (one) {
+      return !process.env.GW_FORM || process.env.GW_FORM === one;
+    });
+    assert.ok(forms.length, 'GW_FORM is one of ' +
+      worlds.GATEWAY_FORMS.join(', '));
+    for (const form of forms) {
+      for (const gateway of here) {
+        const named = formed(gateway.name, form);
+        try {
+          checks += await once(scenario, gateway, uncovered, form);
+        } catch (e) {
+          log.error('[' + named + '] ' + ((e && e.stack) || e));
+          failures.push(named + ': ' + String((e && e.message) || e)
+            .slice(0, 400));
+        }
       }
     }
     assert.strictEqual(failures.length, 0, 'failed over ' +
       failures.join('\n'));
     log.info(checks + ' checks passed over ' + here.map(function (one) {
       return one.name;
-    }).join(', ') + (uncovered.length ? '; NOT COVERED: ' +
-      uncovered.join('; ') : '') + '. Test completed successfully.');
+    }).join(', ') + ', the gateway ' + forms.map(function (form) {
+      return formed('', form).trim();
+    }).join(' and ') +
+      (uncovered.length ? '; NOT COVERED: ' + uncovered.join('; ') : '') +
+      '. Test completed successfully.');
   } catch (e) {
     log.error((e && e.stack) || String(e));
     process.exitCode = 1;

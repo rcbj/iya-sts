@@ -244,7 +244,7 @@ function child() {
         }
         if (client === 'pwx-pairwise' && product) {
           await refused(P + client + ' 10. one that names nobody known',
-            'pwx-erin', 'STS-OAUTH-1131', 'invalid_grant', function () {
+            'pwx-erin', 'STS-OAUTH-1131', 'invalid_request', function () {
               return exchange(client, old);
             });
         } else {
@@ -406,7 +406,7 @@ function child() {
       return exchange('pwx-pairwise', tokens.product['pwx-pairwise pwx-dan']);
     });
     await refused('product: 17. and of one who was deleted', 'pwx-carol',
-      'STS-OAUTH-1131', 'invalid_grant', function () {
+      'STS-OAUTH-1131', 'invalid_request', function () {
         return exchange('pwx-pairwise',
                         tokens.product['pwx-pairwise pwx-carol']);
       });

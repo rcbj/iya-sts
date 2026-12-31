@@ -297,6 +297,65 @@ function emptyBeside(flag, index) {
   return wrong;
 }
 
+// F10: what the values of one attribute are, however the write spells it: an
+// add naming it twice, an attribute option, and a first value a replace
+// changes among several held.
+function oneAttribute(flag, index) {
+  log.debug("Entering oneAttribute(). " + flag);
+  const wrong = [];
+  const refused = function (what, r, dn, kept) {
+    if (r.ok !== false || r.errorName !== REFUSED ||
+        newestCodeOn(dn) !== CODE || !same(held(dn, flag), kept)) {
+      wrong.push(what + ': ' + JSON.stringify([r, held(dn, flag)]));
+    }
+  };
+  const bad = 'afg-twice-' + index + '-' + STAMP;
+  [[[flag, 'TRUE'], [flag, 'FALSE']],
+   [[flag, 'TRUE'], [flag.toUpperCase(), 'FALSE']],
+   [[flag + ';binary', 'TRUE']]].forEach(function (rows) {
+    refused('an add of ' + JSON.stringify(rows),
+            ldap.performOperation('add', { dn: appDn(bad), boundDn: adminDn,
+              channel: 'ldaps',
+              attributes: Object.entries(appEntry(bad)).concat(rows)
+                .map(function (one) {
+                  return { type: one[0], values: [].concat(one[1]) };
+                }) }), appDn(bad), null);
+  });
+  [[[flag, 'TRUE'], [flag, []]],
+   [[flag, 'TRUE'], [flag.toUpperCase(), []]]].forEach(function (rows, n) {
+    const twice = 'afg-empty-' + index + '-' + n + '-' + STAMP;
+    const r = ldap.performOperation('add', { dn: appDn(twice),
+      boundDn: adminDn, channel: 'ldaps',
+      attributes: Object.entries(appEntry(twice)).concat(rows)
+        .map(function (one) {
+          return { type: one[0], values: [].concat(one[1]) };
+        }) });
+    if (r.ok !== true || !same(held(appDn(twice), flag), ['TRUE'])) {
+      wrong.push('an add of ' + JSON.stringify(rows) + ': ' +
+                 JSON.stringify([r, held(appDn(twice), flag)]));
+    }
+  });
+  const name = 'afg-one-' + index + '-' + STAMP;
+  const dn = appDn(name);
+  add(dn, appEntry(name, { [flag]: 'TRUE' }));
+  refused('a replace under an option',
+          modify(dn, [['replace', flag + ';binary', 'FALSE']]), dn, ['TRUE']);
+  plant(name, flag, ['TRUE', WRONG]);
+  refused('a replace beginning with a held wrong value',
+          modify(dn, [['replace', flag, WRONG]]), dn, ['TRUE', WRONG]);
+  const long = modify(dn, [['replace', flag, 'x'.repeat(5000)]]);
+  refused('a long value', long, dn, ['TRUE', WRONG]);
+  if (String(long.error).length > 400) {
+    wrong.push('a long refusal: ' + String(long.error).length);
+  }
+  const r = modify(dn, [['delete', flag, 'TRUE']]);
+  if (r.ok !== true || !same(held(dn, flag), [WRONG])) {
+    wrong.push('a delete is taken: ' + JSON.stringify([r, held(dn, flag)]));
+  }
+  log.debug("Leaving oneAttribute(). " + wrong.length);
+  return wrong;
+}
+
 // F4: one value at a time, from no value, at each door.
 function agreement(flag, id, dn) {
   log.debug("Entering agreement(). " + flag);
@@ -417,6 +476,10 @@ function run(t) {
         t.check(!pairs.length, 'F9. ' + flag + ': an empty value beside ' +
                 'another is refused as a second one, a clear is taken, and ' +
                 'a held pair can be changed', pairs.join('; '));
+        const names = oneAttribute(flag, index);
+        t.check(!names.length, 'F10. ' + flag + ': named twice, under an ' +
+                'option, or with a held wrong value put first is refused, ' +
+                'and a delete is taken', names.join('; '));
         const doors = agreement(flag, name, appDn(name));
         t.check(!doors.length, 'F4. ' + flag + ': the console and LDAP ' +
                 'answer alike', JSON.stringify(doors));

@@ -1701,7 +1701,7 @@ Scope: `account:manage`.
 | `rows[].risk` | string |  |  |
 | `rows[].scopes` | list |  |  |
 | `rows[].scopes[]` | string |  |  |
-| `rows[].sessionId` | string |  | The agent's execution session. |
+| `rows[].sessionId` | string |  | The agent session. |
 | `rows[].state` | one of `pending`, `approved` |  | `approved` is an approval the agent has not used yet, which can be withdrawn. |
 | `rows[].subject` | string |  | Whom the agent acts for, as the delegation names them. |
 | `rows[].transactionId` | string |  | The agent's own id for the transaction. |
@@ -1808,7 +1808,7 @@ Scope: `account:manage`.
 
 **Approves or denies one agent transaction, or revokes a standing approval**
 
-`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the agent session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused. `region` is the row's own, for one another region holds: the answer is sent there once. A 503 says that nothing was recorded, or that the region did not say whether it was: read the list again before you answer again.
 
 The door of the portal's `POST /portal/agent-approvals`.
 
@@ -1828,7 +1828,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `action` | one of `approve`, `deny`, `revoke` | yes |  |
 | `days` | string |  | For how many days, where the person may choose. Left out, the policy's. |
-| `endSession` | one of `yes` |  | With `deny`: end the request's execution session too. |
+| `endSession` | one of `yes` |  | With `deny`: end the request's agent session too. |
 | `id` | string | yes | The request's id, or the standing approval's. |
 | `limits` | list, or string |  |  |
 | `limits[]` | string |  |  |
@@ -1842,7 +1842,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
-| `sessionEnded` | boolean |  | Only where `endSession` was asked: whether the execution session has ended. False means that it may still be running. |
+| `sessionEnded` | boolean |  | Only where `endSession` was asked: whether the agent session has ended. False means that it may still be running. |
 
 **400**: The request did not validate, no such request waits for this person, or it was answered or has ended.
 
@@ -6578,7 +6578,7 @@ Scope: `account:manage`.
 
 **Links or unlinks a Claims Provider**
 
-`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. With `leaving`, show the leaving notice first. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link.
+`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. With `leaving`, show the leaving notice first. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link. `link` needs a sign-in within `account.recentAuthMinutes`, and answers `stepUp` otherwise; `unlink` does not.
 
 The door of the portal's `POST /portal/claim-sources`.
 
@@ -6608,6 +6608,10 @@ Scope: `account:manage`.
 | `location` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
+| `stepUp` | object |  |  |
+| `stepUp.acrValues` | string |  |  |
+| `stepUp.maxAge` | number |  |  |
+| `stepUp.prompt` | string |  |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

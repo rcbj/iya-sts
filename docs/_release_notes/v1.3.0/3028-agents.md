@@ -169,7 +169,7 @@ directory holds. The person signs in to the portal at
 `/portal/agent-evidence` and writes the evidence, and the service stores its
 digest as `attestWorkload` does. The link works once, for fifteen minutes.
 
-An agent's token is issued in an execution session, which a request can name
+An agent's token is issued in an agent session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
 process at once. Introspection leaves out a scope the person has since lost.

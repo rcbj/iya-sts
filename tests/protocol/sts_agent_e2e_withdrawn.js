@@ -56,10 +56,11 @@ const SKEW_S = 60;
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'],
-  classes: ['read=read', 'pay=reversible'],
+  classes: ['payroll.read=read', 'pay=reversible'],
   services: [{ name: 'payroll', tools: [
     { name: TOOL, description: 'Reads payroll exceptions.',
-      scope: 'payroll.read', operation: 'read', collection: 'exceptions' },
+      scope: 'payroll.read', operation: 'payroll.read',
+      collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
       scope: 'payroll.read', operation: 'pay', effect: 'append',
       collection: 'payments' }],
@@ -91,7 +92,7 @@ function known(s) {
 async function grant(s) {
   log.debug('Entering grant().');
   const made = await s.grant('alice', 'assistant', { scopes: ['payroll.read'],
-    services: ['payroll'], operations: ['read'], days: 1 });
+    services: ['payroll'], operations: ['payroll.read'], days: 1 });
   await s.connect('alice', 'assistant');
   log.debug('Leaving grant().');
   return made;
@@ -458,7 +459,11 @@ async function account(s, action) {
 async function resumed(s, given) {
   log.debug('Entering resumed().');
   const out = [];
-  for (const one of Object.values(s.agents)) {
+  // The gateway is an application, never an agent (rcbj, 2026-12-28): there
+  // is nothing of its own to resume.
+  for (const one of Object.values(s.agents).filter(function (it) {
+    return !it.standsIn;
+  })) {
     const agent = (await kit.call('GET', s.base + '/admin-api/agents?agent=' +
       encodeURIComponent(one.id))).json.agent;
     log.info('agent ' + one.urn + ' is ' + agent.lifecycle);

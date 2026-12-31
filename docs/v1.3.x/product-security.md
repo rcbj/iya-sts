@@ -57,6 +57,7 @@ Level 2. Turn one on only for the clients that need it.
 | `oauth2.allowUndeclaredGrants` | Any grant and response type for a client that lists none (its response modes stay `code`'s unless `oauth2.emptyResponseModesMeanAny`) | Test stacks |
 | `oauth2.emptyResponseModesMeanAny` | Any response mode for a client that lists none | A client whose list is still being written |
 | `admin.allowDefaultUsername` | A bootstrap administrator named `admin`, `root`, `sa` or `administrator` | Test stacks |
+| `spiffe.allowWeakAttestation` | A SPIFFE node attestation signed over SHA-1 or with an RSA key under 2048 bits | A SPIRE agent whose host key is RSA and cannot be replaced |
 | `security.fileRoots` | Where a file an administrator names may be read from. Set only in the environment or appconfig file | Add the directory your certificates and tokens are mounted in |
 | `security.allowUnscopedPeople` | Any authenticated person at SCIM and Shared Signals, by a scheme with no scope | Test stacks; use OAuth scopes for real provisioning clients |
 | `authn.allowOptionalSecondFactor` | Signing in without a second factor where the authentication policy allows it | A deployment that accepts ASVS 6.3.3 not being met |

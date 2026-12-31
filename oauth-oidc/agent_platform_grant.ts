@@ -514,9 +514,7 @@ class AgentPlatformGrant {
     if (platform.unlisted && (input.clientAuthenticated !== true ||
         claims.client_id !== String(input.clientId || ''))) {
       log.debug("Leaving AgentPlatformGrant.trusted(). The client.");
-      throw new PlatformRefusal('STS-AGENT-0621', 'invalid_grant',
-        'The assertion was issued to another client than the one that ' +
-        'presents it, or that client did not authenticate.');
+      throw AgentPlatformGrant.clientRefusal(input);
     }
     const judged = await AssertionIssuerTrust.judge({ claims: claims,
       resourceAs: input.resourceAs, request: input.request,
@@ -954,6 +952,36 @@ class AgentPlatformGrant {
   }
 
   /**
+   * The refusal of an identity assertion's client (STS-AGENT-0621), in the
+   * error the draft names for it (#3682). A client that did not
+   * authenticate is `invalid_client` (401): section 4.4 says a request with
+   * neither client authentication nor a sender-constrained ID-JAG MUST be
+   * refused so, and this server takes none without authentication (the
+   * section's SHOULD), bound or not, so every such request is refused the
+   * same way. An authenticated client the assertion was not issued to is
+   * section 4.4.1's `invalid_grant`. In product mode the token endpoint
+   * refuses the unauthenticated client first (STS-OAUTH-0019), with the
+   * same `invalid_client`.
+   *
+   * @param input - `redeem()`'s
+   * @returns the refusal
+   */
+  private static clientRefusal(input: Json): PlatformRefusal {
+    log.debug("Entering AgentPlatformGrant.clientRefusal().");
+    if (input.clientAuthenticated !== true || !input.clientId) {
+      log.debug("Leaving AgentPlatformGrant.clientRefusal(). Not " +
+                "authenticated.");
+      return new PlatformRefusal('STS-AGENT-0621', 'invalid_client',
+        'The client that presents the assertion has to authenticate.',
+        HttpStatus.UNAUTHORIZED);
+    }
+    log.debug("Leaving AgentPlatformGrant.clientRefusal(). Another client.");
+    return new PlatformRefusal('STS-AGENT-0621', 'invalid_grant',
+      'The assertion was issued to another client than the one that ' +
+      'presents it.');
+  }
+
+  /**
    * Whom an identity assertion authorization grant is about: the one person
    * linked to its subject, and the agent whose client presents it. A
    * Resource Authorization Server resolves that person through the
@@ -973,9 +1001,7 @@ class AgentPlatformGrant {
     if (input.clientAuthenticated !== true || !clientId ||
         claims.client_id !== clientId) {
       log.debug("Leaving AgentPlatformGrant.identity(). The client.");
-      throw new PlatformRefusal('STS-AGENT-0621', 'invalid_grant',
-        'The assertion was issued to another client than the one that ' +
-        'presents it, or that client did not authenticate.');
+      throw AgentPlatformGrant.clientRefusal(input);
     }
     const agentId = AgentPlatformGrant.agentOf(clientId);
     const row = TrustedIssuers.row(input.resourceAs, platform.issuer);
@@ -1160,7 +1186,10 @@ class AgentPlatformGrant {
     // Before the assertion is spent. The token endpoint's plan asks the
     // same question again when it mints; this is the one that still holds
     // the assertion.
-    const mismatch = AgentPlatformGrant.resourceMapping(input, targets[0]);
+    const fromClaim = platform.profile === 'id-jag' && !named.length &&
+      !!said.audiences;
+    const mismatch = AgentPlatformGrant.resourceMapping(input, targets[0],
+      fromClaim);
     if (mismatch) {
       log.debug("Leaving AgentPlatformGrant.asked(). The mapping.");
       throw mismatch;
@@ -1240,24 +1269,46 @@ class AgentPlatformGrant {
    * The request's mark is the server. An unmarked request, including one
    * made in process with no request, is the realm's default server.
    *
+   * A RESOURCE THE ID-JAG ITSELF NAMES IS THIS SERVER'S, OR THE GRANT IS
+   * REFUSED (#3682). The draft's section 4.4.1: "each identifier MUST be a
+   * protected resource governed by this Resource Authorization Server", or
+   * the request is refused with `invalid_grant`, because the assertion was
+   * not issued for this server. So where the target came from the
+   * `resource` claim, a resource mapped to another server is `invalid_grant`
+   * (STS-AGENT-0905), and so is one that NO registered application maps
+   * (STS-AGENT-1053): "not another server's" is not "this server's".
+   * `resourceServerMismatch()` keeps its own contract, an unmapped target
+   * passing, for every other token this service issues. A `resource` the
+   * request sent is a target the client asked for, and stays
+   * `invalid_target` (RFC 8707 section 2).
+   *
    * @param input - `redeem()`'s
    * @param target - the one resource
+   * @param fromClaim - whether it is the ID-JAG's `resource` claim
    * @returns the refusal, or null when this server may issue it
    */
-  private static resourceMapping(input: Json, target: string):
-      PlatformRefusal | null {
+  private static resourceMapping(input: Json, target: string,
+      fromClaim: boolean = false): PlatformRefusal | null {
     log.debug("Entering AgentPlatformGrant.resourceMapping().");
     const applications = require('../common/applications');
     const servers = require('./authorization_servers');
     const marked = input.request && input.request.__asProfile;
     const here = String(marked || servers.DEFAULT_ID);
+    if (fromClaim && !applications.applicationForTarget(target)) {
+      log.debug("Leaving AgentPlatformGrant.resourceMapping(). Governed " +
+                "by nobody here.");
+      return new PlatformRefusal('STS-AGENT-1053', 'invalid_grant',
+        'The identity assertion names a resource this authorization ' +
+        'server does not govern.');
+    }
     const mismatch = applications.resourceServerMismatch(target, here);
     if (!mismatch) {
       log.debug("Leaving AgentPlatformGrant.resourceMapping(). The same.");
       return null;
     }
     log.debug("Leaving AgentPlatformGrant.resourceMapping(). Refused.");
-    return new PlatformRefusal('STS-AGENT-0905', 'invalid_target',
+    return new PlatformRefusal('STS-AGENT-0905',
+      fromClaim ? 'invalid_grant' : 'invalid_target',
       'This authorization server is "' + mismatch.here + '", and "' +
       mismatch.target + '" is mapped to "' + mismatch.mapped +
       '". Ask that authorization server.');

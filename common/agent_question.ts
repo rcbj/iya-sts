@@ -42,6 +42,21 @@
 // ones, refuses. `classesFor()` is the same walk for a door that has a
 // delegation and no question to ask.
 //
+// A USE DECIDES THE DELEGATION THE TOKEN WAS ISSUED ON, AND ASKS ONLY
+// WHETHER THE ONES ABOVE IT ARE LIVE (rcbj, 2026-12-30, #3689). Every hop
+// was decided in full when it was created, at the exchange or the issuance
+// that made it, and those doors still read the whole stored chain as they
+// always did. A door that takes a token somebody presents (`mayUse()`,
+// AuthZEN, Envoy's ext_authz, introspection) asks with `leafOnly`: the leaf
+// is put to the policies whole, with what its delegator holds where that is
+// a person, a group or an application; each link above it is passed on only
+// for its status, its dates, its sponsor, the standing of the party it is
+// from, the lifecycle of its agent and the holds and compromise marks at
+// that agent's hosts. Its lists, its never lists, its unattended flag, its
+// operation classes and its hosts' classes are not read again, so narrowing
+// an earlier delegation takes effect at the next exchange, while ending it,
+// holding it or suspending a party on it refuses the next call as before.
+//
 // FACTS, AND NO DECISION. A link is passed on with its status and its dates
 // and is never called live, and a value is never called covered: the policy
 // says both. What the request itself says is not a fact. A door passes the
@@ -127,6 +142,9 @@ interface AgentFacts {
   depth: number;
   // The leaf first.
   chain: Link[];
+  // Whether only the leaf is decided in full, and every link above it is
+  // asked only whether it is live (a use; rcbj, 2026-12-30).
+  leafOnly: boolean;
   holders: Holder[];
   parties: string[];
   standing: string[];
@@ -219,6 +237,9 @@ interface Asking {
   rows?: Json[];
   // `chain` stops at the delegation, `agent` at the agent and its chain.
   only?: 'chain' | 'agent';
+  // A use of a token issued on the delegation: the leaf is decided in full
+  // and the links above it only for whether they are live (#3689).
+  leafOnly?: boolean;
   // Whether it asks if the first row may be granted: how the agent that
   // delegates stands is read then, and at no other time.
   grants?: boolean;
@@ -401,7 +422,10 @@ class AgentQuestion {
 
   /**
    * The links, who is on them, and what the first delegator holds now of
-   * what the last link lists.
+   * what the last link lists. For a use (`leafOnly`) every link is passed on
+   * for whether it is live, and only the leaf for what it covers: above it,
+   * what the delegator holds is what the leaf lists, since the hop that
+   * granted it was decided then and is not decided again (#3689).
    *
    * @param rows - the stored rows, the leaf first
    * @param facts - filled in
@@ -440,6 +464,9 @@ class AgentQuestion {
         unattended: row.unattended === true || row.unattended === 'yes'
       };
     });
+    // The links decided in full: every one, or for a use the leaf alone.
+    const ruled = facts.leafOnly ? links.slice(0, 1) : links;
+    const whole = ruled.length === links.length;
     Object.assign(facts, { basis: 'delegation', chain: links,
       relationshipId: String(leaf.id), delegator: String(leaf.delegator),
       principal: first ? String(rows[rows.length - 1].delegator) : '',
@@ -449,7 +476,7 @@ class AgentQuestion {
           one.indexOf('agent:') === 0),
       approvalKind: links[0].approval,
       allowedSemantics: [].concat(leaf.semantics || []).map(String) });
-    if (links.some((one) => one.unattended)) {
+    if (ruled.some((one) => one.unattended)) {
       const top = links[links.length - 1].to.replace(/^agent:/, '');
       const held = this.deps.agents().one(top);
       facts.bySponsor = !!first && !!held &&
@@ -463,7 +490,9 @@ class AgentQuestion {
       if (!from || from.kind === 'agent') {
         return '';
       }
-      const last = i === rows.length - 1;
+      // Whether they stand is asked of everybody. What they hold is asked
+      // only of the first, where its link is decided.
+      const last = i === rows.length - 1 && whole;
       const got = last ? authority.holding(from, links[0].scopes,
         links[0].operations, { audiences: links[0].audiences,
                                resources: links[0].resources })
@@ -472,7 +501,12 @@ class AgentQuestion {
       return got && got.stands === true ? 'stands' : 'gone';
     }).filter(Boolean);
     this.homesAnswered();
-    facts.holders = (links as Holder[]).concat([{ id: 'held',
+    if (!whole) {
+      held = { scopes: links[0].scopes, audiences: links[0].audiences,
+               resources: links[0].resources,
+               operations: links[0].operations };
+    }
+    facts.holders = (ruled as Holder[]).concat([{ id: 'held',
       scopes: (held && held.scopes) || [],
       audiences: (held && held.audiences) || [],
       resources: (held && held.resources) || [],
@@ -511,7 +545,11 @@ class AgentQuestion {
     const forbidden = { operations: all.forbidden.operations.slice(),
                         resources: all.forbidden.resources.slice() };
     const classes: Json[] = [];
-    [facts.actor as string].concat(facts.parties || []).filter(
+    // For a use, those of the leaf's agent and of the leaf alone (#3689).
+    const ruled = (facts.chain || []).slice(0, facts.leafOnly ? 1 : undefined);
+    const named = facts.leafOnly ? ruled.map((one) => one.to)
+      .filter((one) => one.indexOf('agent:') === 0) : (facts.parties || []);
+    [facts.actor as string].concat(named).filter(
       (one, i, some) => some.indexOf(one) === i).forEach(function (party) {
       const held = agents.one(party.replace(/^agent:/, ''));
       // One that is not there is refused for its lifecycle.
@@ -526,7 +564,7 @@ class AgentQuestion {
         classes.push(...operations.classesOf(party, said.operationClasses));
       }
     });
-    (facts.chain || []).forEach(function (link) {
+    ruled.forEach(function (link) {
       classes.push(...operations.classesOf(link.id, link.operationClasses));
     });
     facts.forbidden = forbidden;
@@ -633,8 +671,13 @@ class AgentQuestion {
         rows.length ? this.partiesOf(rows) : []).filter((one, i, all) =>
         one.indexOf('agent:') === 0 && all.indexOf(one) === i);
       const seen: HostsRead = new Map();
-      const places = parties.map((party) => this.placeOf(
-        this.credentialsOf(party), [], party, seen));
+      // The hosts each was issued on only add (#3586), as at `hosts()`.
+      const places = parties.map((party) => {
+        const held = this.credentialsOf(party);
+        const urn = 'urn:uuid:' + party.slice('agent:'.length);
+        return this.placeOf(held, this.standing(this.issuedOn(urn, held),
+          seen), party, seen);
+      });
       // The door's hosts only add, as at `gather()` (`hosts()`): beside the
       // first agent's place, never a place of their own, which would be
       // the realm's layer and undo a host the agents are on.
@@ -863,8 +906,11 @@ class AgentQuestion {
     facts.holds = this.heldAt(agentId, ids(facts.hostIds.concat(issued)),
       String(facts.principal || ''), seen, issued);
     // The classes are those of the hosts there are: one the agent was
-    // issued on that is gone holds, and classes nothing (#3589).
-    const out = this.placeOf(credentials, facts.hostIds, agentId, seen);
+    // issued on that is gone holds, and classes nothing (#3589). One still
+    // there that the agent's names have left only adds, as a hold there
+    // still stops it (#3586).
+    const out = this.placeOf(credentials, facts.hostIds.concat(
+      this.standing(issued, seen)), agentId, seen);
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
     return out;
   }
@@ -895,7 +941,8 @@ class AgentQuestion {
       const urn = 'urn:uuid:' + party.slice('agent:'.length);
       const credentials = this.credentialsOf(party);
       const issued = this.issuedOn(urn, credentials);
-      places.push(this.placeOf(credentials, [], party, seen));
+      places.push(this.placeOf(credentials, this.standing(issued, seen),
+        party, seen));
       facts.holdsAbove += this.heldAt(urn, AgentQuestion.unique(
         this.clientHosts(credentials).concat(issued)),
       String(facts.principal || ''), seen, issued);
@@ -972,6 +1019,38 @@ class AgentQuestion {
         'could not be read');
     }
     log.debug("Leaving AgentQuestion.issuedOn(). " + out.length);
+    return out;
+  }
+
+  /**
+   * THE HOSTS AN AGENT WAS ISSUED ON THAT ARE STILL THERE (#3586), for their
+   * classes, which only add. An application's name that leaves it, or the
+   * application deleted (and made again), takes the agent off the host its
+   * credential found, and a hold there still stops it
+   * (`agent_bound_hosts.ts`); so a stricter class there still counts, and a
+   * laxer one relaxes nothing. A host since deleted classes nothing. A
+   * store that cannot be read throws, and the question refuses.
+   *
+   * @param ids - the hosts it was issued on
+   * @param seen - the hosts read for this question
+   * @returns those that exist
+   */
+  private standing(ids: string[], seen: HostsRead): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.standing().");
+    const hosts = this.deps.hosts();
+    const out = AgentQuestion.unique(ids).filter((id) => {
+      if (seen.has(id)) {
+        return true;
+      }
+      const got = hosts.get(id, false);
+      if (got && got.ok === true && got.host) {
+        seen.set(id, got);
+        return true;
+      }
+      return false;
+    });
+    log.debug("Leaving AgentQuestion.standing(). " + out.length);
     return out;
   }
 
@@ -1288,8 +1367,11 @@ class AgentQuestion {
     this.clients(asking, facts);
     const seen: HostsRead = new Map();
     const own = this.hosts(evidence.credentials, asking, facts, seen);
+    // The holds and the compromise marks above are asked for a use as well;
+    // the classes of those agents' hosts are not (#3689).
     const upper = this.above(facts, seen);
-    this.layered(facts, [own].concat(upper), realm, seen);
+    this.layered(facts, [own].concat(facts.leafOnly ? [] : upper), realm,
+                 seen);
     this.riskOf(facts);
     facts.approvedFor = asking.approval || null;
     facts.approval = facts.approvalKind === 'none' ? 'not-required'
@@ -1309,6 +1391,7 @@ class AgentQuestion {
     const facts: Partial<AgentFacts> = {
       delegatorLifecycle: '',
       agentId: String(asking.agentId || ''), basis: 'itself',
+      leafOnly: asking.leafOnly === true,
       door: String(asking.door || ''), grant: String(asking.grant || ''),
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],

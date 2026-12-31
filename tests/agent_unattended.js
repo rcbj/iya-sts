@@ -122,6 +122,22 @@ async function itself(t, w) {
   t.check(after.status === HttpStatus.OK &&
     after.claims.relationshipId === undefined,
     '1. and an ordinary delegation changes nothing', after.text);
+  // An ID Token is about a person, and nobody is present (#3705).
+  const bare = kit.agent(w.k, w.owner, { host: false });
+  const trusted = kit.agent(w.k, w.owner);
+  w.let(trusted);
+  const host = 'host-' + nodeCrypto.randomBytes(4).toString('hex');
+  kit.application(w.k, host);
+  kit.must(w.k.hosts.create({ administrator: true, name: 'the-admin' },
+    { displayName: 'a host', owners: [w.owner.dn], clientId: host }), host);
+  for (const [who, client] of [['an agent on a host', agent.client],
+    ['an agent on none', bare.client], ['an agent let', trusted.client],
+    ['a host\'s own client', host]]) {
+    const got = await w.alone({ client: client });
+    t.check(got.status === HttpStatus.OK && !!got.json.access_token &&
+      !('id_token' in got.json), '1. ' + who + ' asks for openid and is ' +
+      'issued no ID Token', got.text);
+  }
   // Who the token is about, as the delegation policy reads it when a gateway
   // exchanges it: product mode refuses a subject without the roles that the
   // applications require.
@@ -597,7 +613,7 @@ async function inside(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  ownProcess(t, __filename, 57);
+  ownProcess(t, __filename, 61);
   log.debug('Leaving run().');
 }
 

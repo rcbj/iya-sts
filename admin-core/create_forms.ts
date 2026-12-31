@@ -111,7 +111,10 @@ const FORMS: Record<string, CreateField[]> = {
     { name: 'description', required: false },
     { name: 'operators', required: false },
     { name: 'deputy', required: false },
-    { name: 'expiresAt', required: false }
+    { name: 'expiresAt', required: false },
+    // The agent hosts it runs on (#3695). Left empty, as the application
+    // is set on the host and not on the agent.
+    { name: 'host', required: false }
   ],
   // `AgentHosts.create()`: a host with no name is STS-AGENT-0245, one with
   // no owner STS-AGENT-0249, and one with no application STS-AGENT-0922

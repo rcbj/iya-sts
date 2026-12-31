@@ -197,6 +197,32 @@ function childMain() {
     JSON.stringify(old));
     record(null);
 
+    // --- 3b. The error each refusal is answered with (#3682): the draft's
+    // section 4.3.3 for the audience, and RFC 8693 section 2.2.2 for a
+    // subject_token refused for any reason. The codes are unchanged.
+    refused('3b. no audience', 'STS-AGENT-0901', 'invalid_request',
+      ask(plain, { audiences: [] }));
+    refused('3b. two audiences', 'STS-AGENT-0901', 'invalid_request',
+      ask(plain, { audiences: [RAS, 'https://another-' + w.stamp +
+        '.example'] }));
+    refused('3b. the same audience twice, which is two values',
+      'STS-AGENT-0901', 'invalid_request',
+      ask(plain, { audiences: [RAS, RAS] }));
+    refused('3b. a list in one audience value', 'STS-AGENT-0906',
+      'invalid_request', ask(plain, { audiences: [RAS + ',' + RAS] }));
+    refused('3b. an audience the client may not use stays', 'STS-AGENT-0908',
+      'invalid_target', ask(plain, { audiences: ['https://not-listed-' +
+        w.stamp + '.example'] }));
+    refused('3b. a refresh token this server did not issue',
+      'STS-OAUTH-0213', 'invalid_request', ask(plain, {
+        subjectToken: 'not-a-refresh-token',
+        subjectTokenType: T + 'refresh_token' }));
+    refused('3b. an ID Token whose sign-on session has ended',
+      'STS-OAUTH-0568', 'invalid_request', ask(plain, {
+        sessionLive: function () {
+          return false;
+        } }, { sid: 'ended-' + w.stamp }));
+
     // --- 4. An agent's client.
     const desk = w.agent('desk');
     refused('4. an agent nobody delegated to', 'STS-AGENT-0941',

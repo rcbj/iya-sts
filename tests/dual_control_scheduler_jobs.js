@@ -749,6 +749,9 @@ if (process.env[CHILD_FLAG]) {
   const recorder = { check: function (ok, what, detail) {
     rows.push({ ok: !!ok, what: what, detail: String(detail || '') });
   } };
+  // Asked as product asks it (#3670): development asks no second
+  // administrator, and this child is nobody else's, so it is not put back.
+  require('./dual_control_kit').asksAsProduct();
   checks(recorder).catch(function (e) {
     recorder.check(false, 'the checks threw', (e && e.stack) || e);
   }).then(function () {

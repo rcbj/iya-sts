@@ -124,7 +124,7 @@ model Approval {
 
 /**
  * What a question about an AI agent may name (#3028): which of the agent's
- * delegations, or which of its execution sessions, and the transaction an
+ * delegations, or which of its agent sessions, and the transaction an
  * approval is claimed for. Every one is looked up in this service's own
  * registers. Read only when the subject is an agent of the realm.
  */
@@ -146,8 +146,10 @@ model StsAgent {
   audiences?: string[];
 
   /**
-   * The client whose token the enforcement point was shown. A hold on a host
-   * it runs on refuses; it counts for nothing else.
+   * The client whose token the enforcement point was shown. It has to be
+   * one of the agent's own clients or a gateway the agent's application
+   * names (#3683), and a hold on a host it runs on refuses; it counts for
+   * nothing else.
    */
   @field(#{ maxLength: 1024, nonEmpty: true, cite: "this service's own (#3028)" })
   client?: string;

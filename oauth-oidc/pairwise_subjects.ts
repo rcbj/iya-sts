@@ -56,6 +56,8 @@ import applications = require('../common/applications');
 import clusterSecrets = require('../cluster/cluster_secrets');
 import fedHttp = require('../federation/federation_http');
 import config = require('../common/config');
+import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -107,7 +109,7 @@ class PairwiseSubjects {
   /**
    * The subject types a client may register.
    */
-  static readonly SUBJECT_TYPES = ['public', 'pairwise', 'ephemeral'];
+  static readonly SUBJECT_TYPES = applications.SUBJECT_TYPES;
   /**
    * The scheduler job id that removes expired ephemeral subject mappings.
    */
@@ -205,30 +207,94 @@ class PairwiseSubjects {
    * @param localSub - the person's public `sub`
    * @param sessionId - the session, which an ephemeral subject is bound to
    * @returns the client-facing `sub`
-   * @throws an Error with the sentence, for a pairwise client with no sector
+   * @throws an Error with the sentence, for a pairwise client with no sector,
+   *   and for one whose stored subject type is not known (STS-OAUTH-1133)
    */
   subjectFor(clientId: Json, localSub: Json, sessionId?: Json): string {
-    const { log, stsCrypto, realms, applications, clusterSecrets } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering PairwiseSubjects.subjectFor(). client=" + clientId);
+    const refused = localSub ? this.issuanceRefusal(clientId) : null;
+    if (refused) {
+      log.debug("Leaving PairwiseSubjects.subjectFor(). Type not known.");
+      throw errorCodes.mark(new Error(refused.description), refused.code);
+    }
+    log.debug("Leaving PairwiseSubjects.subjectFor().");
+    return this.toldSubject(clientId, localSub, sessionId);
+  }
+
+  // -------------------------------------------------------------------------
+  // A STORED SUBJECT TYPE THIS SERVICE DOES NOT KNOW. Which `sub` the client
+  // should be told cannot be said, so nothing about a person is issued to it
+  // until an administrator corrects the attribute — as nothing is for a
+  // pairwise client with no sector. (A token about the client itself is:
+  // `oauth2.ts`'s `untypedRefusal()`, `gnap_grants.ts`'s `aboutItself()`.) The
+  // doors ask this before anything is spent, and
+  // `subjectFor()` asks it behind them. The client is told only that its
+  // registration has to be corrected; the value is named to an administrator,
+  // in the log (STS-REG-0396) and on the console, which draws the held value
+  // marked beside the ones the attribute takes.
+  //
+  // WHAT ENDS ACCESS DOES NOT ASK: a Logout Token names the `sub` recorded at
+  // the sign-in, revocation reads no subject type, and a signal or a command
+  // that ends something is about a person the client already holds, so it goes
+  // out under `toldSubject()`.
+  // -------------------------------------------------------------------------
+  /**
+   * Whether anything may be issued to a client, as far as its stored subject
+   * type goes.
+   *
+   * @param clientId - the client
+   * @returns `{ code, status, error, description }`, or null where it may
+   */
+  issuanceRefusal(clientId: Json): Json {
+    const { log, applications } = this.deps;
+    log.debug("Entering PairwiseSubjects.issuanceRefusal().");
+    const id = String(clientId || '');
+    if (!id || applications.clientConfigOf(id).subject_type_known !== false) {
+      log.debug("Leaving PairwiseSubjects.issuanceRefusal(). None.");
+      return null;
+    }
+    log.debug("Leaving PairwiseSubjects.issuanceRefusal(). Not known.");
+    return { code: 'STS-OAUTH-1133', status: HttpStatus.BAD_REQUEST,
+             error: 'unauthorized_client',
+             description: 'The registration of client "' + id + '" has to ' +
+               'be corrected by an administrator before anything is issued ' +
+               'to it.' };
+  }
+
+  /**
+   * Returns the `sub` a client has been told for a person, without asking
+   * whether anything may be issued to it now: `subjectFor()`'s value, and for
+   * a client whose stored subject type is not known, the public one.
+   *
+   * @param clientId - the client being told
+   * @param localSub - the person's public `sub`
+   * @param sessionId - the session, which an ephemeral subject is bound to
+   * @returns the client-facing `sub`
+   * @throws an Error with the sentence, for a pairwise client with no sector
+   */
+  toldSubject(clientId: Json, localSub: Json, sessionId?: Json): string {
+    const { log, stsCrypto, realms, applications, clusterSecrets } = this.deps;
+    log.debug("Entering PairwiseSubjects.toldSubject(). client=" + clientId);
     const local = String(localSub || '');
     if (!local || !clientId) {
-      log.debug("Leaving PairwiseSubjects.subjectFor(). Nothing to map.");
+      log.debug("Leaving PairwiseSubjects.toldSubject(). Nothing to map.");
       return local;
     }
     const cfg = applications.clientConfigOf(String(clientId));
     if (cfg.subject_type === 'ephemeral') {
       const minted = this.ephemeralFor(String(clientId), local,
                                        String(sessionId || ''));
-      log.debug("Leaving PairwiseSubjects.subjectFor(). ephemeral.");
+      log.debug("Leaving PairwiseSubjects.toldSubject(). ephemeral.");
       return minted;
     }
     if (cfg.subject_type !== 'pairwise') {
-      log.debug("Leaving PairwiseSubjects.subjectFor(). public.");
+      log.debug("Leaving PairwiseSubjects.toldSubject(). public.");
       return local;
     }
     const sector = this.sectorOf(cfg);
     if (!sector) {
-      log.debug("Leaving PairwiseSubjects.subjectFor(). No sector.");
+      log.debug("Leaving PairwiseSubjects.toldSubject(). No sector.");
       throw new Error('client "' + clientId + '" is registered for pairwise ' +
         'subject identifiers and has no sector: its redirect URIs span ' +
         'several hosts and it names no sector_identifier_uri (OIDC Core ' +
@@ -237,7 +303,7 @@ class PairwiseSubjects {
     const derived = stsCrypto.deriveSharedCredential(
       clusterSecrets.text('oidc-pairwise'), LABEL, realms.currentId(), sector,
       local);
-    log.debug("Leaving PairwiseSubjects.subjectFor(). pairwise for " +
+    log.debug("Leaving PairwiseSubjects.toldSubject(). pairwise for " +
               sector + ".");
     return derived;
   }
@@ -621,6 +687,8 @@ export = {
   SUBJECT_TYPES: PairwiseSubjects.SUBJECT_TYPES,
   sectorOf: slot.forward('sectorOf'),
   subjectFor: slot.forward('subjectFor'),
+  toldSubject: slot.forward('toldSubject'),
+  issuanceRefusal: slot.forward('issuanceRefusal'),
   deviceIdFor: slot.forward('deviceIdFor'),
   gnapOpaqueFor: slot.forward('gnapOpaqueFor'),
   gnapSectorOf: slot.forward('gnapSectorOf'),

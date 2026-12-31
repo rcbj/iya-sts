@@ -15,6 +15,8 @@ attributes; they now check every one, with the same answer.
 still takes `yes`, `no`, `on`, `off`, `1` and `0`. A modify that adds a second
 value beside the one held is refused too, and so is an empty value beside
 another: use a `replace` with one value, or with none to clear it.
+An add that names one of these attributes twice, each with a value, is refused,
+and so is a value written under an attribute option such as `;binary`.
 
 **A script that writes these attributes over LDAP may need changing** if it
 writes another word, a space beside the value, or an `add` over a held value.

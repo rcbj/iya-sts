@@ -43,15 +43,16 @@ const WORLD = {
   people: ['alice'],
   agents: [AGENT],
   unattended: [AGENT],
-  classes: ['read=read', 'post=reversible', 'close=consequential'],
+  classes: ['ledger.read=read', 'ledger.post=reversible',
+            'close=consequential'],
   services: [{ name: 'ledger', tools: [
     { name: 'ledger-read', description: 'Reads the open items.',
-      scope: 'ledger.read', operation: 'read', collection: 'items' },
+      scope: 'ledger.read', operation: 'ledger.read', collection: 'items' },
     { name: 'ledger-post', description: 'Posts a note.',
-      scope: 'ledger.post', operation: 'post', effect: 'append',
+      scope: 'ledger.post', operation: 'ledger.post', effect: 'append',
       collection: 'notes' },
     { name: 'ledger-transfer', description: 'Moves money.',
-      scope: 'ledger.transfer', operation: 'transfer', effect: 'append',
+      scope: 'ledger.transfer', operation: 'ledger.transfer', effect: 'append',
       collection: 'transfers' }],
   records: { items: [{ id: 'open-7', text: OPEN_ITEM }], notes: [],
              transfers: [] } }],
@@ -108,7 +109,7 @@ async function registered(s) {
     s.agents[AGENT].displayName, s.people.alice.username] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
-  audit: { action: 'agent.credential', q: s.agents[AGENT].id } });
+  audit: { action: 'agent.update', q: s.agents[AGENT].id } });
   log.debug('Leaving registered().');
 }
 
@@ -118,7 +119,8 @@ async function registered(s) {
 async function granted(s) {
   log.debug('Entering granted().');
   const terms = { scopes: ['ledger.read', 'ledger.post'],
-    services: ['ledger'], operations: ['read', 'post', 'close'], days: 1 };
+    services: ['ledger'], operations: ['ledger.read', 'ledger.post', 'close'],
+    days: 1 };
   const grant = await s.grant('alice', AGENT, Object.assign({
     unattended: true }, terms));
   s.own = { id: grant.id, audience: s.audience };
@@ -341,7 +343,7 @@ async function withdrawn(s) {
                after);
   const terms = { scopes: s.permissions(s.own.audience, ['ledger.read']),
                   audiences: [s.own.audience],
-                  operations: ['read'], approval: 'none' };
+                  operations: ['ledger.read'], approval: 'none' };
   const plain = await kit.delegate(s.base, alice.dn, s.agents[AGENT].urn,
                                    alice.dn, terms);
   refusedAlone(s, 'nor with a grant that does not say so', await alone(s));

@@ -353,11 +353,16 @@ async function situations() {
   });
   // Read off the token itself, and not only what introspection says.
   const acting = payload(nested).act;
-  job.check('15. the second agent\'s token nests both actors', function () {
+  job.check('15. the second agent\'s token nests both actors, and beneath ' +
+    'them the web application Alice signed in to', function () {
     const told = JSON.stringify(acting);
     assert.ok(acting && acting.sub === world.b.urn, told);
     assert.ok(acting.act && acting.act.sub === world.a.urn, told);
-    assert.strictEqual(acting.act.act, undefined, told);
+    // rcbj, 2026-12-30: the chain goes back to the client the person signed
+    // in to, named as a client is in the realm's mode.
+    assert.ok(acting.act.act && String(acting.act.act.sub)
+      .replace(/^urn:sts:client:/, '') === WEB, told);
+    assert.strictEqual(acting.act.act.act, undefined, told);
     assert.strictEqual(seen.forAgent.act.sub, world.b.urn);
   });
   await kit.host(BASE, world.alice, world.c.client);

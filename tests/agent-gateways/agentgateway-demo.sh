@@ -207,7 +207,7 @@ $IN_GATEWAY_AGENTS 1025 389 636 88 " in
   docker run --rm "${RUN_ARGS[@]}" "${LABELS[@]}" --user "$(id -u):$(id -g)" \
     -v "$dir/mailtls:/out" --entrypoint openssl "$image" req -x509 \
     -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 7 \
-    -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+    -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \
     -keyout /out/mail.key -out /out/mail.crt 2>/dev/null
   # Read in the containers by users of their own; the directory goes at down.
   chmod 0644 "$dir/mailtls/mail.key" "$dir/mailtls/mail.crt"
@@ -291,7 +291,9 @@ $IN_GATEWAY_AGENTS 1025 389 636 88 " in
     "$COMPANION_IMAGE" >/dev/null
   # The relay needs TLS, as every relay this service sends through. Its page
   # listens on every address of the namespace, so that it can be published;
-  # the relay itself only on the loopback the service reaches it on.
+  # the relay itself only on the loopback the service reaches it on. The
+  # realm names it by address: `localhost` is ::1 first in the service, and
+  # the relay is on 127.0.0.1, which its certificate names too.
   local MAIL_KEY_FILE=/tls/mail.key
   docker run -d "${RUN_ARGS[@]}" "${LABELS[@]}" --name "$M" \
     --network "container:$N" -v "$dir/mailtls:/tls:ro" \
@@ -320,7 +322,7 @@ $IN_GATEWAY_AGENTS 1025 389 636 88 " in
     -e AGENT_GATEWAYS_DIR=/run/agent-gateways \
     -e AGENT_GATEWAY_AGENTGATEWAY_URL="http://localhost:$IN_GATEWAY" \
     -e MAILPIT_API_URL="http://localhost:$IN_MAILPIT" \
-    -e MAILPIT_SMTP_HOST=localhost -e MAILPIT_SMTP_PORT=1025 \
+    -e MAILPIT_SMTP_HOST=127.0.0.1 -e MAILPIT_SMTP_PORT=1025 \
     -e MAILPIT_CA_FILE=/mailtls/mail.crt \
     -e DEMO_ASSISTANT_URL="http://localhost:$ASSISTANT_PORT" \
     -e DEMO_ASSISTANT_INNER_PORT="$IN_ASSISTANT" \

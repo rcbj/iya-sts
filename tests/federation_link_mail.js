@@ -24,6 +24,7 @@
 //      the sign-in created is not.
 //   6. A self-issued key enrolled and removed, and a HOBA key registered.
 //   7. The message itself.
+//   8. A link withdrawn by its provider is told as the provider's act.
 // ===========================================================================
 delete process.env.CONFIG_FILE;
 
@@ -186,9 +187,9 @@ function childMain() {
 
       // What the person was sent, each message's text in order: the signals
       // reach the mail uses' own instance, which the recorder above is not on.
-      const texts = async function () {
+      const texts = async function (who) {
         const out = [];
-        for (const row of mail.list({ username: WHO })) {
+        for (const row of mail.list({ username: who || WHO })) {
           if (row.template === 'credential-changed') {
             // The text is shown once captured. The send makes an attempt of
             // its own, which may hold the claim, so that one is waited for.
@@ -204,8 +205,8 @@ function childMain() {
         }
         return out;
       };
-      const count = async function (pattern) {
-        return (await texts()).filter(function (text) {
+      const count = async function (pattern, who) {
+        return (await texts(who)).filter(function (text) {
           return pattern.test(text);
         }).length;
       };
@@ -231,6 +232,53 @@ function childMain() {
                                     kid: 'flm-kid' }).toString() });
       note(reg.ok && await count(/sign-in: HOBA key “flm-kid” added/) === 1,
            '6b. a HOBA key registered', S([reg.status, await texts()]));
+
+      // 8. BY THE PROVIDER: its own notification withdraws the link, in the
+      // process's own name, and the notice says who did it. Another person,
+      // since one change is one message a minute (`mail.dedupWindowS`).
+      const sp = require(ROOT + '/federation/federation_sp');
+      const partner = federation.get ? federation.get('flm-rel') : null;
+      ldap.createUser('flm-lee', { invent: false, attributes: {
+        cn: 'Lee', givenName: 'Lee', sn: 'Lee',
+        mail: 'flm-lee@example.test' } });
+      federation.writeFederationLink('flm-lee', value('s8'), true,
+                                     { notice: false });
+      lines();
+      const gone = audit.withSource({ actor: 'system' }, function () {
+        return sp.FederationSp.prototype.unlinkHere.call(
+          { deps: sp.FederationSp.defaultDeps() },
+          partner || { fedId: 'flm-rel', fedPeer: ISS }, 'account-delete',
+          's8');
+      });
+      got = lines();
+      note(gone.people === 1 && gone.unlinked === 1 && got.length === 1 &&
+           is(got[0], 'flm-lee', 'federation-link', 'removed', 'provider',
+              'Partner Works') &&
+           await count(/provider[^:]*: linked sign-in provider “Partner Works” removed/,
+                       'flm-lee') === 1,
+           '8. a link its provider withdraws is told as the provider\'s act',
+           S([gone, got, await texts('flm-lee')]));
+
+      // 9. One batch, two actors: a message each.
+      ldap.createUser('flm-ivo', { invent: false, attributes: {
+        cn: 'Ivo', givenName: 'Ivo', sn: 'Ivo',
+        mail: 'flm-ivo@example.test' } });
+      const uses = require(ROOT + '/common/mail_uses');
+      uses.batch(function () {
+        ['user', 'provider'].forEach(function (by, index) {
+          uses.credentialChanged({ username: 'flm-ivo', by: by,
+            kind: 'federation-link', change: 'removed',
+            label: 'Works ' + index });
+        });
+      });
+      note(await count(/“Works 0” removed/, 'flm-ivo') === 1 &&
+           await count(/provider[^:]*: linked sign-in provider “Works 1” removed/,
+                       'flm-ivo') === 1 &&
+           (await texts('flm-ivo')).every(function (text) {
+             return !(/Works 0/.test(text) && /Works 1/.test(text));
+           }),
+           '9. a provider\'s change and the person\'s own are two messages',
+           S(await texts('flm-ivo')));
 
       // 7.
       const all = await texts();

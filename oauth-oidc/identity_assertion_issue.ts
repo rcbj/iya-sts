@@ -237,17 +237,18 @@ class IdentityAssertionIssue {
              status: status };
   }
 
-  // Exactly one audience, or null.
+  // Exactly one audience, or null. The draft's section 4.3.3 counts the
+  // VALUES sent ("more than one audience value"), so the same value sent
+  // twice is two and is refused like any other two (#3682).
   private static oneAudience(values: unknown): string | null {
     log.debug("Entering IdentityAssertionIssue.oneAudience().");
     const list = [].concat(values === undefined ? [] : values as Json)
       .map(function (one: unknown): string {
         return String(one || '').trim();
       }).filter(Boolean);
-    const unique = Array.from(new Set(list));
     log.debug("Leaving IdentityAssertionIssue.oneAudience(). " +
-              unique.length);
-    return unique.length === 1 ? unique[0] : null;
+              list.length);
+    return list.length === 1 ? list[0] : null;
   }
 
   /**
@@ -273,8 +274,9 @@ class IdentityAssertionIssue {
     };
     if (/[\s,]/.test(audience)) {
       log.debug("Leaving IdentityAssertionIssue.targetRefusal(). A list.");
+      // A list is more than one value: section 4.3.3's invalid_request.
       return IdentityAssertionIssue.refusal('STS-AGENT-0906',
-        'invalid_target',
+        'invalid_request',
         'The audience of an identity assertion is one authorization ' +
         'server\'s issuer identifier, and this value is a list.');
     }
@@ -352,12 +354,18 @@ class IdentityAssertionIssue {
         'Token, a refresh token or a SAML 2.0 assertion. An access token ' +
         'is not an identity assertion.');
     }
+    // NO AUDIENCE, OR MORE THAN ONE, IS A REQUEST THAT IS NOT VALID
+    // (#3682): the draft's section 4.3.3 says `invalid_request` for more
+    // than one, section 4.3 makes audience REQUIRED, and RFC 8693 section
+    // 2.2.2 answers a request that is not valid with `invalid_request`. One
+    // value that names no server this client may use, or one that would not
+    // redeem it, is `targetRefusal()`'s `invalid_target`, below.
     const named = IdentityAssertionIssue.oneAudience(input.audiences);
     const audience = named ? Targets.issuerNamed(input.profileId, named) : '';
     if (!audience) {
       log.debug("Leaving IdentityAssertionIssue.prepare(). The audience.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0901',
-        'invalid_target',
+        'invalid_request',
         'Name the one authorization server the identity assertion is ' +
         'for, in audience.');
     }
@@ -385,7 +393,7 @@ class IdentityAssertionIssue {
         REFRESH_TYPE;
       return refresh
         ? IdentityAssertionIssue.refusal('STS-OAUTH-0213',
-          'invalid_grant',
+          'invalid_request',
           'The refresh token is expired, so no identity assertion is ' +
           'issued from it.')
         : IdentityAssertionIssue.refusal('STS-AGENT-0902',
@@ -441,7 +449,7 @@ class IdentityAssertionIssue {
         ? IdentityAssertionIssue.refusal('STS-AGENT-0962',
           'temporarily_unavailable', 'The request could not be judged. Try ' +
           'again.', HttpStatus.SERVICE_UNAVAILABLE)
-        : IdentityAssertionIssue.refusal('STS-AGENT-1013', 'invalid_grant',
+        : IdentityAssertionIssue.refusal('STS-AGENT-1013', 'invalid_request',
           'The subject_token is about nobody this authorization server ' +
           'holds now.');
     }
@@ -597,10 +605,27 @@ class IdentityAssertionIssue {
       return IdentityAssertionIssue.refusal(made.problem.code,
         made.problem.error, made.problem.sentence);
     }
-    log.debug("Leaving IdentityAssertionIssue.actorOf(). " + !!made.act);
+    // AN ACCESS TOKEN ANOTHER CLIENT WAS ISSUED (RFC 10092's subject) BEGINS
+    // THE CHAIN WITH THAT CLIENT (rcbj, 2026-12-30; #443): the person signed
+    // in to it, and the agent now acting is the next party, so the client is
+    // nested beneath the agent as every agent path nests it
+    // (`agent_act_chain.ts`, *The parties before the first agent*). Not
+    // where it is the agent's own client, nor where the chain would pass
+    // `oauth2.actorChainDepth`: a chain is carried whole or as it was.
+    let act = made.act;
+    if (act && inbound === undefined && claims.typ === 'Bearer') {
+      const chain = require('./agent_act_chain');
+      const longer = chain.withPriorParties(act, chain.signInClient(claims,
+        true, require('./oauth2_bcp').enabled(),
+        String(input.issuer || '')));
+      if (longer !== act && !ActorProfile.chainProblem(longer)) {
+        act = longer;
+      }
+    }
+    log.debug("Leaving IdentityAssertionIssue.actorOf(). " + !!act);
     return { ok: true, claims: Object.assign({ sub_profile: 'user' },
       agent.agentId ? { client_profile: 'ai_agent' } : {},
-      made.act ? { act: made.act } : {}) };
+      act ? { act: act } : {}) };
   }
 
   // The sign-in the target's record asks for (section 9.3). A stale or weak
@@ -1345,7 +1370,7 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). The " +
                 "session.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0568',
-        'invalid_grant',
+        'invalid_request',
         'This ID Token came from a sign-on session that has ended, so no ' +
         'identity assertion is issued from it.');
     }
@@ -1356,6 +1381,15 @@ class IdentityAssertionIssue {
   // The refresh token, opened and held to the same facts the refresh
   // grant holds it to. Scope and resource are compared only when audience
   // names this server: for any other server they are that server's words.
+  //
+  // THE SAME CHECKS, NOT THE SAME ERROR (#3682). The refresh grant answers
+  // `invalid_grant`; here the token is an RFC 8693 subject_token, and
+  // section 2.2.2 (repeated by the ID-JAG draft's section 4.3.4.3, which
+  // names "a Refresh Token is expired or revoked") makes every refusal of
+  // one `invalid_request`. Each keeps the refresh grant's STS code. A key
+  // binding refused by its proof stays `invalid_dpop_proof` (RFC 9449), and
+  // a grant that could not be read stays `temporarily_unavailable`: neither
+  // is a statement about the token.
   private static refreshClaims(input: Json, clientId: string,
       audience: string): Opened | Refused {
     log.debug("Entering IdentityAssertionIssue.refreshClaims().");
@@ -1374,7 +1408,7 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Not this server's.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0213',
-        'invalid_grant',
+        'invalid_request',
         'The refresh token could not be verified as one this ' +
         'authorization server issued.');
     }
@@ -1382,20 +1416,20 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Another client.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0141',
-        'invalid_grant',
+        'invalid_request',
         'The refresh token was issued to another client.');
     }
     if (!claims.jti || IdentityAssertionIssue.spent(String(claims.jti))) {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). Revoked.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0214',
-        'invalid_grant', 'The refresh token was revoked.');
+        'invalid_request', 'The refresh token was revoked.');
     }
     const bound = dpop.jktOf(claims);
     const proof = String(input.dpopJkt || '');
     if (bound && !proof) {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). No proof.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0215',
-        'invalid_grant',
+        'invalid_request',
         'This refresh token is bound to a DPoP key, so the request ' +
         'must carry a DPoP proof from that key.');
     }
@@ -1403,7 +1437,7 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Another key.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0216',
-        'invalid_grant',
+        'invalid_request',
         'This refresh token is bound to a different DPoP key than the ' +
         'proof.');
     }
@@ -1422,7 +1456,7 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "The session.");
       return IdentityAssertionIssue.refusal('STS-OAUTH-0568',
-        'invalid_grant',
+        'invalid_request',
         'This refresh token lasts only as long as the sign-on session ' +
         'it came from, and that session has ended.');
     }
@@ -1433,13 +1467,17 @@ class IdentityAssertionIssue {
     // checks; nothing here can say yes without it.
     const standing = typeof input.refreshStanding === 'function'
       ? input.refreshStanding(claims)
-      : { code: 'STS-OAUTH-0213', error: 'invalid_grant',
+      : { code: 'STS-OAUTH-0213', error: 'invalid_request',
           description: 'The refresh token\'s grant could not be read.' };
     if (standing) {
       log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
                 "Its grant.");
+      // The refresh grant's `invalid_grant` is this exchange's
+      // `invalid_request` (above); its other answers stand.
+      const said = String(standing.error) === 'invalid_grant'
+        ? 'invalid_request' : String(standing.error);
       return IdentityAssertionIssue.refusal(String(standing.code),
-        String(standing.error), String(standing.description),
+        said, String(standing.description),
         standing.error === 'temporarily_unavailable'
           ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST);
     }

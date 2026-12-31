@@ -36,6 +36,10 @@
 //      `sub` and `username` are two different people; each is refused
 //      under STS-AGENT-1024 or as the chain used as the grant
 //
+// Alice signs in to an ordinary web application, `plain`, and every chain
+// issued for her ends with it, beneath the first agent (rcbj, 2026-12-30;
+// `tests/act_chain_mixed.js`).
+//
 // The fixtures are this file's: the people, agents, clients, audiences and
 // delegations of `world()`, all named with a random tag.
 // ===========================================================================
@@ -289,18 +293,18 @@ async function tokensOf(t, server, w) {
   const own = await exchangeBy(server, w.assistant.client,
     await aliceToken(w), w.gatewayAt);
   issued(t, own, 'fixture: the assistant is issued a token for the gateway',
-    w.root.id, [w.assistant.urn]);
+    w.root.id, [w.assistant.urn, w.plain]);
   // The assistant sends the specialist a token addressed to it, which the
   // specialist exchanges for one for the gateway.
   const sent = await exchangeBy(server, w.assistant.client,
     await aliceToken(w), w.specialistAt);
   issued(t, sent, 'fixture: the assistant is issued a token for the ' +
-    'specialist', w.root.id, [w.assistant.urn]);
+    'specialist', w.root.id, [w.assistant.urn, w.plain]);
   const theirs = await exchangeBy(server, w.specialist.client,
     sent.json.access_token, w.gatewayAt);
   issued(t, theirs, 'fixture: the specialist is issued a token on the ' +
     'delegation the assistant handed on', w.handed.id,
-  [w.specialist.urn, w.assistant.urn]);
+  [w.specialist.urn, w.assistant.urn, w.plain]);
   log.debug('Leaving tokensOf().');
   return { own: own, sent: sent, theirs: theirs };
 }
@@ -312,12 +316,12 @@ async function handedOn(t, k, server, w) {
   const direct = await exchangeBy(server, w.gateway,
     tokens.own.json.access_token, w.bridgeAt);
   issued(t, direct, 'A. the gateway stands in for the assistant on Alice\'s ' +
-    'delegation, outside it', w.root.id, [w.gateway, w.assistant.urn]);
+    'delegation, outside it', w.root.id, [w.gateway, w.assistant.urn, w.plain]);
   const stood = await exchangeBy(server, w.gateway,
     tokens.theirs.json.access_token, API);
   issued(t, stood, 'B. the gateway stands in for the specialist on the ' +
     'delegation handed on to it, and names the whole chain, outermost first',
-  w.handed.id, [w.gateway, w.specialist.urn, w.assistant.urn]);
+  w.handed.id, [w.gateway, w.specialist.urn, w.assistant.urn, w.plain]);
   t.check(stood.claims.sub === tokens.theirs.claims.sub &&
     String(stood.claims.scope || '').split(' ').filter(Boolean)
       .every(function (one) {
@@ -402,7 +406,7 @@ async function refreshed(t, k, server, w, tokens) {
     subject_token_type: ACCESS, scope: 'openid', resource: w.bridgeAt,
     requested_token_type: REFRESH });
   issued(t, asked, 'D. a stand-in that asks for a refresh token is issued ' +
-    'its access token', w.root.id, [w.gateway, w.assistant.urn]);
+    'its access token', w.root.id, [w.gateway, w.assistant.urn, w.plain]);
   t.check(!asked.json.refresh_token,
     'D. and no refresh token beside it', Object.keys(asked.json).join());
   const bridged = await token(server, { grant_type: EXCHANGE,
@@ -410,7 +414,7 @@ async function refreshed(t, k, server, w, tokens) {
     subject_token: asked.json.access_token, subject_token_type: ACCESS,
     scope: 'openid', resource: API, requested_token_type: REFRESH });
   issued(t, bridged, 'D. the bridge goes on from the stand-in\'s token',
-    w.bridged.id, [w.bridge.urn, w.gateway, w.assistant.urn]);
+    w.bridged.id, [w.bridge.urn, w.gateway, w.assistant.urn, w.plain]);
   t.check(!!bridged.json.refresh_token,
     'fixture: the bridge is issued a refresh token',
     Object.keys(bridged.json).join());
@@ -419,7 +423,7 @@ async function refreshed(t, k, server, w, tokens) {
     refresh_token: bridged.json.refresh_token });
   issued(t, renewed, 'D. the bridge\'s renewed token names the gateway ' +
     'where it stood in', w.bridged.id,
-  [w.bridge.urn, w.gateway, w.assistant.urn]);
+  [w.bridge.urn, w.gateway, w.assistant.urn, w.plain]);
   const kept = renewed.claims.jti
     ? stats.restsOnOrThrow(renewed.claims.jti).standIns : [];
   t.check(kept.length === 1 && kept[0].relationshipId === w.root.id &&
@@ -447,7 +451,7 @@ async function paused(t, k, server, w) {
   const again = await exchangeBy(server, w.gateway,
     tokens.theirs.json.access_token, API);
   issued(t, again, 'B. resumed, the stand-in is issued again', w.handed.id,
-    [w.gateway, w.specialist.urn, w.assistant.urn]);
+    [w.gateway, w.specialist.urn, w.assistant.urn, w.plain]);
   log.debug('Leaving paused().');
   return tokens;
 }
@@ -468,7 +472,7 @@ async function onward(t, k, server, w, tokens) {
     tokens.direct.json.access_token, API);
   issued(t, bridge, 'D. the bridge\'s token names the gateway where it ' +
     'stood in, between the bridge and the assistant', w.bridged.id,
-  [w.bridge.urn, w.gateway, w.assistant.urn]);
+  [w.bridge.urn, w.gateway, w.assistant.urn, w.plain]);
   const carried = stats.restsOnOrThrow(bridge.claims.jti).standIns;
   t.check(carried.length === 1 && carried[0].relationshipId === w.root.id,
     'D. and its record carries the stand-in on', JSON.stringify(carried));
@@ -519,6 +523,8 @@ async function nobodyPresent(t, k, server, w) {
   t.check(stood.claims.sub === w.nightly.urn &&
     JSON.stringify(stood.claims).indexOf(w.owner.name) < 0,
   'C. the token is about the agent, and no person is in it', brief(stood));
+  t.check(!('id_token' in own.json) && !('id_token' in stood.json),
+    'C. so neither comes with an ID Token (#3705)', brief(stood));
   // The actor of a token with nobody present is its sponsor or nobody, as on
   // the agent's own token; the gateway is neither, and is only in `act`.
   t.check(stood.claims.situation === 'agent-for-sponsor' &&

@@ -59,9 +59,6 @@ authentication-libraries.mp4:
 caep-and-risc-signals.mp4:
   id: "kHmhhIeleWc"
   title: "CAEP and RISC: the Shared Signals iya-sts sends"
-contextforge-diagram-film.mp4:
-  id: "G62RRMs6FIo"
-  title: "Iya-STS and ContextForge: an AI agent's delegation, call by call | iya-sts"
 delegation-1-configuration.mp4:
   id: "umRAsseOZdI"
   title: "Delegation 1 of 6: one configuration for every protocol | iya-sts"
@@ -98,6 +95,12 @@ federation-wsfed.mp4:
 https-listeners-tls.mp4:
   id: "kZjRQ_pdBC8"
   title: "Post-quantum TLS on the iya-sts HTTPS listeners"
+iya-sts-contextforge-as-agent-diagram-film-v2.mp4:
+  id: "r1MwDgkMCbI"
+  title: "Iya-STS and ContextForge as an agent: an AI agent's delegation, call by call | iya-sts"
+iya-sts-contextforge-as-agent-tutorial-v4.mp4:
+  id: "bR_AA0ikItY"
+  title: "Iya-STS and ContextForge, hands-on tutorial: the gateway registered as an agent | iya-sts"
 jwt-ml-dsa-code-flow.mp4:
   id: "iVkTCRbM_98"
   title: "Post-quantum JWT signatures: ML-DSA, verified on idptools.com | iya-sts"

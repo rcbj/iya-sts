@@ -588,6 +588,9 @@ model Agent {
   @fromAttr(#{attr: "stsAgentOperator"})
   operators?: string[];
 
+  @fromAttr(#{attr: "stsAgentHost"})
+  hosts?: string[];
+
   @fromAttr(#{attr: "stsAgentApprovalPolicy", transform: "first"})
   approvalPolicy?: string;
 

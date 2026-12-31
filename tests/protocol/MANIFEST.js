@@ -496,6 +496,7 @@ const JOBS = [
   // In a realm each. `local: true`: the lab is ours. They skip where
   // STS_COMPANION_URL is unset, which is an AWS target's case.
   { file: 'sts_agent_mcp.js',            browser: false, local: true },
+  { file: 'sts_agent_gateway_approval.js', browser: false, local: true },
   { file: 'sts_agent_audit.js',          browser: false, local: true },
   // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
   // only the realm's policy, is changed and each door must answer alike. In a
@@ -2505,6 +2506,9 @@ const JOBS = [
   // #3619: every true-or-false attribute of an application, written over
   // LDAP with a wrong value, in lower case, twice and cleared.
   { file: 'sts_ldap_application_flags.js', browser: false, local: true },
+  // An application's subject type and step-up requirement, written over LDAP
+  // with wrong and right values, twice and cleared.
+  { file: 'sts_ldap_application_values.js', browser: false, local: true },
   // #3279: with two-person approval on, LDAP and SCIM give nobody an
   // administrator role, in a development and a product realm.
   { file: 'sts_dual_control_directory.js', browser: false, local: true },

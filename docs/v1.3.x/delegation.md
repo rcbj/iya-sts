@@ -69,6 +69,13 @@ kind of act, with `curl` wherever the protocol is HTTP.
 | GNAP (RFC 9635) | trusted client (`gnapSkipInteraction`) with `user.assertions` | impersonation | an `id_token` or `saml2` assertion issued to that client | GNAP access tokens in the client's format | nowhere |
 | GNAP (RFC 9767) | `existing_access_token` | delegation | a GNAP access token issued for the deriving resource server | a derived GNAP access token, no wider than the original | `act`, in all five token formats |
 
+**Under impersonation, the outermost `act` is the subject token's, not the
+impersonating client's.** RFC 8693 section 1.1 says an impersonation token
+says nothing new about who acts, so Iya-STS adds no entry and keeps the history
+the subject token carried. A consumer that follows section 4.1 reads that
+`act` as the subject token's history, not as the party presenting the token
+now. Agents are refused impersonation, so no agent's token has this shape.
+
 Two more grants are recorded on Monitoring → Delegation as delegation,
 because a third party is asserting who the subject is: the
 [JWT bearer grant](jwt-assertions.md#it-is-recorded-as-a-delegation)
@@ -450,8 +457,12 @@ token of this service, bound to the same DPoP key or client certificate as
 the access token. `scope` names what the access token carries and is left out
 when it carries nothing; an `id_token` comes back only when `openid`
 survives, which it does not on a token for another resource server
-(RFC 9068 section 2.2.3). `token_type` is `DPoP` when the exchange was made
-with a DPoP proof and `Bearer` otherwise.
+(RFC 9068 section 2.2.3), and only when the token is about a person: a token
+a client got for itself is exchanged with no ID Token. Nor does an ID Token
+come with an exchange, or a refresh of one, whose subject is nobody the service
+knows: known is a person in the realm's directory, or one a declared issuer
+vouches for. `token_type` is `DPoP` when the exchange was made with a DPoP
+proof and `Bearer` otherwise.
 
 ### WS-Trust
 

@@ -1951,6 +1951,67 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // THE NAMES AN APPLICATIONS ACTION WOULD GIVE AN APPLICATION (#3586): its
+  // identifier on a create, and every OAuth client id, GNAP instance
+  // identifier and identifier the body writes. More than it gives is
+  // harmless — a claim only waits — and none is an action that names none.
+  // ---------------------------------------------------------------------------
+  /**
+   * The names an `/admin-api/applications` action would give an application,
+   * for its claim.
+   *
+   * @param action - the action
+   * @param body - the parsed body
+   * @returns the names, each once
+   */
+  applicationNamesIn(action, body) {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.applicationNamesIn(). " + action);
+    const given = body || {};
+    const attributes = ['appIdentifier', 'gnapInstanceId', 'oauthClientId'];
+    const out = [];
+    const take = function (values) {
+      [].concat(values === undefined || values === null ? [] : values)
+        .forEach(function (one) {
+          String(one).split(/\r?\n/).forEach(function (line) {
+            const name = line.trim();
+            if (name && out.indexOf(name) < 0) {
+              out.push(name);
+            }
+          });
+        });
+    };
+    if (action === 'create') {
+      take(given.identifier || given.application);
+    }
+    if (action === 'set' || action === 'add') {
+      if (attributes.some(function (one) {
+        return one.toLowerCase() ===
+          String(given.attribute || '').trim().toLowerCase();
+      })) {
+        take(given.value);
+      }
+    } else if (action === 'create' || action === 'update-fields') {
+      attributes.forEach(function (attribute) {
+        take(SecurityOperations.bodyValues(given, attribute));
+      });
+    } else if (action === 'import-ldif') {
+      const file = given.file && typeof given.file === 'object'
+        ? String(given.file.text || '') : String(given.file || given.ldif ||
+                                                 '');
+      file.split(/\r?\n/).forEach(function (line) {
+        const found = /^(appIdentifier|gnapInstanceId|oauthClientId):\s*(.*)$/i
+          .exec(line);
+        if (found) {
+          take(found[2]);
+        }
+      });
+    }
+    log.debug("Leaving AdminApi.applicationNamesIn(). " + out.length);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // RUN AN ACTION, CLAIMING ITS NAME FIRST WHEN THERE IS ONE TO CLAIM. `what`
   // is null for an action that creates nothing, and then — and wherever a
   // create cannot race (`createClaims.active()` false, which is every
@@ -2010,7 +2071,7 @@ class AdminApi {
         return;
       }
       try {
-        run(held);
+        return run(held);
       } catch (e) {
         held.settle(false);
         log.error(errorCodes.tag('STS-API-0113') + 'admin-api: a create that ' +
@@ -6587,13 +6648,21 @@ class AdminApi {
           // is the sentence in CAEP's `reason_admin`. Who ended it — `admin`
           // here — is stated by `sessionsAction()` itself since #242, rather
           // than read out of these words.
-          const result = adminActions.sessionsAction(self.withAction(req, body),
-            { by: 'the management API at /admin-api/sessions' });
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0031');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API sessions action endpoint.");
+          // Ending every one answers with a promise: the tokens they ended
+          // are revoked a page at a time.
+          return Promise.resolve(adminActions.sessionsAction(
+            self.withAction(req, body),
+            { by: 'the management API at /admin-api/sessions',
+              actor: self.callerNameOf(res) }))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                     'STS-API-0031');
+              }
+              self.sendJson(res, result.ok ? 200 : 400, result);
+              log.debug("Leaving the management API sessions action " +
+                        "endpoint.");
+            });
         },
         actions: [
           { action: 'revoke', operationId: 'revokeSession' },
@@ -8828,9 +8897,21 @@ class AdminApi {
               body['field.oauthResourceMetadata'] = stored;
             }
           }
-          const result = adminActions.applicationsAction(self.withAction(req,
-              body),
-                                                         protocols, {
+          // THE NAMES THE WRITE GIVES AN APPLICATION ARE CLAIMED FIRST
+          // (#3586), where several processes write one store, so two writes
+          // giving one name to two applications cannot both pass the
+          // directory's `applicationNameClash()`: see `runClaimed()`.
+          const named = self.applicationNamesIn(
+            String(req.params.action || body.action || ''), body);
+          // And inside the claim on the document of a client_id among them
+          // (#3516), the order every door takes the two in (#3618).
+          const asked = self.withAction(req, body);
+          const acted = adminActions.aloneForClientDocuments(asked,
+            function (alone) {
+          return self.runClaimed(res, named.length
+            ? { applicationNames: named } : null, function (held) {
+          const result = adminActions.applicationsAction(asked, protocols, {
+            alone: alone,
             authorizationServers: resourceMetadata.authorizationServersOf(req),
             // For `issue-software-statement`: the issuer a statement names is
             // the one published at the address this request arrived on.
@@ -8847,7 +8928,10 @@ class AdminApi {
           // action's comment in admin.js for why one promise is cheaper than
           // forty awaits.
           if (result && typeof result.then === 'function') {
-            result.then(function (answer) {
+            log.debug("Leaving handler().");
+            // Answered to the claims around it, which it is held under.
+            return result.then(function (answer) {
+              held.settle(!!answer.ok);
               if (!answer.ok) {
                 errorCodes.mark(res,
                                 errorCodes.codeOf(answer) || 'STS-API-0050');
@@ -8855,15 +8939,43 @@ class AdminApi {
               self.sendJson(res, answer.ok ? 200 : 400, answer);
               log.debug("Leaving the management API applications action " +
                         "endpoint. Fetched.");
+            }, function (e) {
+              log.debug("Caught in the management API applications action " +
+                        "endpoint: " + ((e && e.message) || e));
+              held.settle(false);
+              errorCodes.mark(res, 'STS-API-0050');
+              self.sendJson(res, 400, { ok: false,
+                errors: ['The action failed: ' + ((e && e.message) || e)] });
             });
-            log.debug("Leaving handler().");
-            return;
           }
+          held.settle(!!result.ok);
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0050');
           }
           self.sendJson(res, result.ok ? 200 : 400, result);
           log.debug("Leaving the management API applications action endpoint.");
+            });
+            });
+          if (!acted || typeof acted.then !== 'function') {
+            return acted;
+          }
+          return acted.then(function (answer) {
+            // The act answers for itself. What comes back here is the
+            // document's claim refused.
+            if (answer && answer.ok === false && !res.headersSent) {
+              errorCodes.mark(res, errorCodes.codeOf(answer) ||
+                                   'STS-API-0050');
+              self.sendJson(res, 400, answer);
+            }
+          }, function (e) {
+            log.debug("Caught in the management API applications action " +
+                      "endpoint: " + ((e && e.message) || e));
+            if (!res.headersSent) {
+              errorCodes.mark(res, 'STS-API-0050');
+              self.sendJson(res, 400, { ok: false,
+                errors: ['The action failed: ' + ((e && e.message) || e)] });
+            }
+          });
         },
         actions: [
           { action: 'create', operationId: 'createApplication' },
@@ -13413,6 +13525,26 @@ class AdminApi {
         log.debug("Entering changesStanding().");
         log.debug("Leaving changesStanding().");
         return adminActions.xacmlChangesStanding(given);
+      },
+      // The hosts an application is bound to that name rules of their own
+      // (#3586). Hosts that cannot be read count as such a host: the change
+      // is then a Security Administrator's, which fails closed.
+      // A create's or an import's client ids come as `clientIds`.
+      ownRuleHostsOf: function (identifier, clientIds) {
+        log.debug("Entering ownRuleHostsOf().");
+        const row = applications.get(identifier);
+        let out = [];
+        try {
+          out = require('../common/agent_hosts').ownRuleHostsOf(
+            row ? String(row.identifier) : String(identifier),
+            (row ? [].concat((row.fields || {}).oauthClientId || [])
+              .map(String) : []).concat(clientIds || []));
+        } catch (e) {
+          log.debug("Caught in ownRuleHostsOf(): " + ((e && e.message) || e));
+          out = ['(hosts that could not be read)'];
+        }
+        log.debug("Leaving ownRuleHostsOf(). " + out.length);
+        return out;
       },
       // A named realm's `reset-all` clears that realm's values only.
       resetAllClears: function (setting) {

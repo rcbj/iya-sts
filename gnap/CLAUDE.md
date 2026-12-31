@@ -654,6 +654,7 @@ its tokens rather than skipping it as finished. What reaches it:
 | A sign-out of one session | `endsWithSession` on that family | a grant approved on a session a `terminate()` ends ends with it, ticked or not; an ordinary per-session sign-out (`authn.dropSession()`) and an expiry do not — the grant was given to outlive the browser |
 | `/admin/sessions` | a fourth kind of live row, `GNAP grant` | Revoke is `terminate()` of that row |
 | A person disabled, on a node it has not reached | the check at use | `grantProblem()` / `tokenProblem()`: continuation (not a DELETE), rotation, derivation, presentation and introspection refuse (`0730`–`0735`); writes nothing |
+| Every session of the realm ended (`POST /admin-api/sessions/end-all`) | the check at use, on `signOn`: the session the grant was approved on, and when | `sessionProblem()` refuses (`0915`) where that is before the act; a JWT token also goes on the status list. An ordinary sign-out still ends no grant |
 | An application entry deleted | `applications.deleteApplication()` → `endForClient()` | found in `require.cache`, never required |
 | Its `gnapKey`, `gnapKeyIdentity` or `gnapKeyReference` removed or replaced | `updateApplication()` → `endForClientKeyChange()` | only grants whose key the entry no longer names; a REFERENCE the entry still names keeps its grants (every proof is checked against what it resolves to now) |
 | A key ROTATED | nothing | section 6.1.1 moves the token and the GRANT to the new key and never writes the entry, so the grant keeps the identities it was rotated from (`client.keyLineage`) and the checks accept any of them — `sts_gnap_core.js` section 9 was refused at use until it did; a mutual-TLS rotation at the authority writes `gnapKeyIdentity` through `seen()`, not the operator's door |
@@ -1855,6 +1856,34 @@ A register that cannot be read refuses, and never makes an agent a person.
 
 **Introspection returns the rights the delegation still passes on**,
 and `active: false` when there are none; the stored token is unchanged.
+
+## A client whose stored subject type is not known
+
+It is issued nothing about a person until an administrator corrects it
+(`pairwise_subjects.issuanceRefusal()`, STS-OAUTH-1133; `oauth-oidc/CLAUDE.md`),
+and what it holds is kept for that day. `untypedRefusal()` is the question.
+
+* **A grant about the client itself goes on** (`aboutItself()`): approved with
+  nobody asked (`skipVerdict()`), no resource owner, no subject information,
+  and not an agent's client. It is made, continued, narrowed and rotated. A
+  request with a `user`, a `subject`, an `existing_access_token` or a
+  `transaction` is not one, nor is a modification that would ask a person.
+* **`continueAccepted()` asks it before anything else about the grant**, after
+  the DELETE, which is never refused. `untypedHold()` answers `request_denied`
+  with a new continuation and changes nothing else: not the state, the
+  decision, the tokens, the polls or the interaction reference. An approval
+  waiting to be collected is collected after the correction.
+* **`modifyGrant()` asks it for the last time immediately before it revokes the
+  tokens held**, with nothing awaited between: it asks the home cells itself,
+  before that, and `release(…, true)` neither asks them nor the type again. A
+  value that changes later is the next request's. A new `await` between the
+  question and `revokeTokens()` breaks this.
+* **`refuseAgent()` keeps the grant** where the value changed after
+  `continueAccepted()` asked: a grant being collected keeps its decision and
+  stays pending, so the next continuation releases it.
+* A create and a rotation ask it through `agentRefusal()`, before the management
+  token is spent. Revoking a token or a grant does not ask it.
+* `tests/application_subject_type_doors.js`.
 
 ## What a proof, a location and a token are matched by
 

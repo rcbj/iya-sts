@@ -344,8 +344,8 @@
     "text": "Vor diesem Zeitpunkt begonnene Sitzungen sind beendet (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Gesetzt durch „Jede Sitzung beenden“ auf der Seite Sitzungen. Eine Anmeldesitzung, die vor diesem Zeitpunkt begonnen hat, in Millisekunden seit 1970, ist beendet. 0 bedeutet, dass keine beendet wurde."
+    "en": "38470416be07d650",
+    "text": "Gesetzt durch „Jede Sitzung beenden“ auf der Seite Sitzungen. Eine Anmeldesitzung, die vor diesem Zeitpunkt begonnen hat, in Millisekunden seit 1970, ist beendet. 0 bedeutet, dass keine beendet wurde. Der Wert des Standard-Vertrauensbereichs gilt in jedem Vertrauensbereich."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6256,8 +6256,8 @@
     "text": "Vier-Augen-Freigabe für risikoreiche Aktionen"
   },
   "admin.dualControl|description": {
-    "en": "f45748a3e6863b70",
-    "text": "Eingeschaltet wird eine risikoreiche Administratoraktion nicht ausgeführt, wenn der erste Administrator sie anfordert: einen Bereich löschen, eine Administratorrolle gewähren, eine CA neu verschlüsseln oder widerrufen, einen Vertrauensanker ersetzen, einen Signaturschlüssel rotieren, importieren oder stilllegen, den Schlüsselverschlüsselungsschlüssel rotieren und diese Einstellung ausschalten. Sie wird unter Ausstehende Freigaben zurückgehalten, bis ein zweiter, anderer Administrator mit derselben Berechtigung sie freigibt — dann läuft sie als Aktion des ersten — oder ablehnt. Wenn weniger als zwei Personen über eine Aktion entscheiden könnten, läuft sie sofort, und das Audit-Protokoll vermerkt, dass niemand sie freigegeben hat, damit ein Bereich nie ausgesperrt werden kann. Ausgeschaltet, die Voreinstellung, läuft jede Aktion, wenn ihr Administrator sie anfordert."
+    "en": "3260eed7d1667901",
+    "text": "Eingeschaltet wird eine risikoreiche Administratoraktion nicht ausgeführt, wenn der erste Administrator sie anfordert: einen Bereich löschen, eine Administratorrolle gewähren, eine CA neu verschlüsseln oder widerrufen, einen Vertrauensanker ersetzen, einen Signaturschlüssel rotieren, importieren oder stilllegen, den Schlüsselverschlüsselungsschlüssel rotieren, diese Einstellung ausschalten und einen Bereich aus dem Produktmodus nehmen, worauf der Freigebende hingewiesen wird. Sie wird unter Ausstehende Freigaben zurückgehalten, bis ein zweiter, anderer Administrator mit derselben Berechtigung sie freigibt — dann läuft sie als Aktion des ersten — oder ablehnt. Wenn weniger als zwei Personen über eine Aktion entscheiden könnten, läuft sie sofort, und das Audit-Protokoll vermerkt, dass niemand sie freigegeben hat, damit ein Bereich nie ausgesperrt werden kann. Einen Bereich außerhalb des Produktmodus, mit ausgeschalteter Einstellung oder geänderter Dauer anzulegen wird abgelehnt, solange der Standardbereich im Produktmodus ist: Legen Sie ihn ohne das an und setzen Sie es danach, was zurückgehalten wird. Im Entwicklungsmodus wird nichts zurückgehalten: Jede Aktion läuft, wenn ihr Administrator sie anfordert, und das Audit-Protokoll vermerkt, dass niemand sonst sie freigegeben hat. Ausgeschaltet, die Voreinstellung, läuft jede Aktion, wenn ihr Administrator sie anfordert."
   },
   "admin.dualControlLifetimeHours|label": {
     "en": "9ec729e89e186298",
@@ -11912,8 +11912,8 @@
     "text": "Erlaubte Wurzeln im Dateisystem"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absolute Verzeichnisse, unter denen ein Dateisystemziel schreiben darf, durch Kommas getrennt. Leer erlaubt jeden absoluten Pfad, den ein Administrator nennt. Ein relativer Pfad, ein Pfad, der aus seinem Verzeichnis herausklettert, und ein Pfad außerhalb dieser Wurzeln werden abgelehnt."
+    "en": "f9c6123240fb5c57",
+    "text": "Absolute Verzeichnisse, unter denen ein Dateisystemziel schreiben darf, durch Kommas getrennt. Leer erlaubt jeden absoluten Pfad, den ein Administrator nennt; das ist die Vorgabe im Entwicklungsmodus. Im Produktmodus sind /usr/src/sts/data/audit-export und /var/log vorgegeben; ein Ziel, das vor dieser Vorgabe mit einem anderen Pfad gespeichert wurde, funktioniert weiter. Ein relativer Pfad, ein Pfad, der aus seinem Verzeichnis herausklettert, und ein Pfad außerhalb dieser Wurzeln werden abgelehnt."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "SPIRIEs verify_client_ip: das Hostzertifikat muss eine kritische Option source-address tragen, und die Adresse des Agenten muss darin liegen."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "SHA-1 und kurze RSA-Schlüssel bei der Knotenattestierung akzeptieren"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Ob die Knotenattestoren sshpop und tpm_devid eine Signatur über SHA-1 und einen RSA-Schlüssel unter 2048 Bit akzeptieren. Ein SPIRE-Agent, dessen SSH-Hostschlüssel RSA ist, signiert über SHA-1; schalten Sie dies für ihn ein, oder geben Sie dem Host einen Hostschlüssel und ein Zertifikat mit ECDSA oder Ed25519. Die Vorgabe ist aus im Produktmodus und ein im Entwicklungsmodus."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

@@ -219,11 +219,24 @@ class AgentPlatformsPage {
    * @param rows - the registrations
    * @param c - the render context
    * @param state - the page's state after a search
+   * @param paging - optional; the answer's paging
    * @returns the HTML
    */
-  static list(t: Json, rows: Json[], c: Json, state?: Json): string {
+  static list(t: Json, rows: Json[], c: Json, state?: Json,
+              paging?: Json): string {
     const esc = WebKit.esc;
     const page = AgentPlatformsPage;
+    // A page at a time, the way the other tabs' lists are: the page row asks
+    // the first page when its address asks none (`defaults` in
+    // `web_pages.ts`), since the operation answers every registration to a
+    // caller who asks no page.
+    const pg = Object.assign({ pages: 1, param: 'page', noun: '' },
+                             paging || {});
+    const params: Json = pg.perPage ? { per: String(pg.perPage) } : {};
+    if (c.query && c.query.q) {
+      params.q = String(c.query.q);
+    }
+    const nav = WebKit.pageNavPair(PAGE, params, pg, t);
     const heads = ['name', 'profile', 'issuer', 'tenantValue', 'scopes',
       'audiences', 'firstUse', 'status'];
     const body = rows.map(function (p: Json): string {
@@ -244,7 +257,8 @@ class AgentPlatformsPage {
       }).join('') + '</tr></thead><tbody>' + (body || '<tr><td colspan="' +
         heads.length + '">' + t.html(NS + 'empty') + '</td></tr>') +
       '</tbody></table></div>';
-    return WebKit.frame(table) + (c.security ? WebKit.frame(page.form('',
+    return WebKit.frame(nav.head + table + nav.foot) +
+      (c.security ? WebKit.frame(page.form('',
       'register', page.fields(t, null, state), t.html(NS + 'register'))) : '');
   }
 
@@ -321,7 +335,8 @@ class AgentPlatformsPage {
                                                             view.state)
         : WebKit.note(t.html(NS + 'notFound')));
     }
-    return lead + AgentPlatformsPage.list(t, rows, c, (view || {}).state);
+    return lead + AgentPlatformsPage.list(t, rows, c, (view || {}).state,
+                                          (view || {}).paging);
   }
 }
 

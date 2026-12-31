@@ -344,8 +344,8 @@
     "text": "Natapos na ang mga session na nagsimula bago ang sandaling ito (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Itinatakda ng Tapusin ang bawat session sa pahina ng Sessions. Natapos na ang sign-on session na nagsimula bago ang sandaling ito, sa millisecond mula 1970. Ang 0 ay wala."
+    "en": "38470416be07d650",
+    "text": "Itinatakda ng Tapusin ang bawat session sa pahina ng Sessions. Natapos na ang sign-on session na nagsimula bago ang sandaling ito, sa millisecond mula 1970. Ang 0 ay wala. Ang halaga ng default na realm ay may bisa sa bawat realm."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6256,8 +6256,8 @@
     "text": "Pag-apruba ng dalawang tao para sa mga mataas-na-panganib na aksyon"
   },
   "admin.dualControl|description": {
-    "en": "f45748a3e6863b70",
-    "text": "Kapag naka-on, hindi ginagawa ang isang mataas-na-panganib na aksyon ng administrator kapag hiniling ito ng unang administrator: pagbura ng realm, pagbibigay ng tungkulin ng administrator, pagpapalit ng key o pagbawi ng isang CA, pagpapalit ng trust anchor, pag-rotate, pag-import o pagretiro ng signing key, pag-rotate ng key-encryption key, at pag-off ng setting na ito. Hinahawakan ito sa Mga nakabinbing pag-apruba hanggang aprubahan ito ng ikalawang, ibang administrator na may parehong awtoridad — saka ito tatakbo bilang aksyon ng una — o tanggihan ito. Kapag wala pang dalawang tao ang maaaring magpasya sa isang aksyon, tatakbo ito agad at sasabihin ng audit log na walang nag-apruba, upang hindi kailanman ma-lock out ang isang realm. Kapag naka-off, ang default, tumatakbo ang bawat aksyon kapag hiniling ng administrator nito."
+    "en": "3260eed7d1667901",
+    "text": "Kapag naka-on, hindi ginagawa ang isang mataas-na-panganib na aksyon ng administrator kapag hiniling ito ng unang administrator: pagbura ng realm, pagbibigay ng tungkulin ng administrator, pagpapalit ng key o pagbawi ng isang CA, pagpapalit ng trust anchor, pag-rotate, pag-import o pagretiro ng signing key, pag-rotate ng key-encryption key, pag-off ng setting na ito, at paglabas ng isang realm sa product mode, na sinasabi sa mag-aapruba. Hinahawakan ito sa Mga nakabinbing pag-apruba hanggang aprubahan ito ng ikalawang, ibang administrator na may parehong awtoridad — saka ito tatakbo bilang aksyon ng una — o tanggihan ito. Kapag wala pang dalawang tao ang maaaring magpasya sa isang aksyon, tatakbo ito agad at sasabihin ng audit log na walang nag-apruba, upang hindi kailanman ma-lock out ang isang realm. Tinatanggihan ang paggawa ng realm na wala sa product mode, naka-off ang setting na ito, o binago ang tagal nito, habang nasa product mode ang default na realm: gawin ito nang wala iyon, saka itakda ito, na hinahawakan. Sa development mode, walang hinahawakan: tumatakbo ang bawat aksyon kapag hiniling ng administrator nito, at sasabihin ng audit log na walang ibang nag-apruba. Kapag naka-off, ang default, tumatakbo ang bawat aksyon kapag hiniling ng administrator nito."
   },
   "admin.dualControlLifetimeHours|label": {
     "en": "9ec729e89e186298",
@@ -11912,8 +11912,8 @@
     "text": "Allowed filesystem roots"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names. A relative path, a path that climbs out of its directory, and a path outside these roots are refused."
+    "en": "f9c6123240fb5c57",
+    "text": "Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names, which is the development default. Product mode defaults to /usr/src/sts/data/audit-export and /var/log; a destination saved with another path before that default keeps working. A relative path, a path that climbs out of its directory, and a path outside these roots are refused."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "Ang verify_client_ip ng SPIRE: dapat may source-address critical option ang host certificate at dapat nandoon ang address ng agent."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Tanggapin ang SHA-1 at maiikling RSA key sa node attestation"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Kung tumatanggap ang sshpop at tpm_devid node attestor ng lagda sa SHA-1 at ng RSA key na mas mababa sa 2048 bit. Ang SPIRE agent na RSA ang SSH host key ay lumalagda sa SHA-1, kaya i-on ito para rito, o bigyan ang host ng ECDSA o Ed25519 host key at certificate. Naka-off ang default sa product mode at naka-on sa development."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

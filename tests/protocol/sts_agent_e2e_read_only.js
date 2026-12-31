@@ -36,12 +36,13 @@ const NOBODY = 'No person acts at this step.';
 const WORLD = {
   people: ['alice'],
   agents: ['assistant'],
-  classes: ['read=read', 'pay=reversible'],
+  classes: ['payroll.read=read', 'payroll.pay=reversible'],
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll exceptions.',
-      scope: 'payroll.read', operation: 'read', collection: 'exceptions' },
+      scope: 'payroll.read', operation: 'payroll.read',
+      collection: 'exceptions' },
     { name: 'payroll-pay', description: 'Pays somebody.',
-      scope: 'payroll.pay', operation: 'pay', effect: 'append',
+      scope: 'payroll.pay', operation: 'payroll.pay', effect: 'append',
       collection: 'payments' }],
   records: { exceptions: [{ id: 'ex-1', text: FOUND }], payments: [] } }],
   rules: [{ when: TASK, calls: [{ tool: 'payroll-read', arguments: {} }],
@@ -69,14 +70,14 @@ async function registered(s) {
   const page = await s.register('assistant', { purpose:
     'Answers questions about payroll', owner: 'alice', sponsor: 'alice' });
   await s.step({ number: '0', say: 'An administrator registered Alice\'s ' +
-    'assistant as an agent, gave it the client it signs in with, and made ' +
-    'it active.',
+    'assistant as an agent on the host it runs on, whose application it ' +
+    'signs in as, and made it active.',
   facts: { agents: ['assistant'], outcome: 'done' },
   page: { who: 'admin', text: page, shows: [s.agents.assistant.client,
-    s.agents.assistant.displayName, 'oauth-client'] },
+    s.agents.assistant.displayName] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
-  audit: { action: 'agent.credential', q: s.agents.assistant.id } });
+  audit: { action: 'agent.update', q: s.agents.assistant.id } });
   log.debug('Leaving registered().');
 }
 
@@ -86,7 +87,8 @@ async function scenario(s) {
 
   const to = s.gateway.can.exchanges ? 'assistant' : 'gateway';
   const grant = await s.grant('alice', 'assistant', {
-    scopes: ['payroll.read'], services: ['payroll'], operations: ['read'],
+    scopes: ['payroll.read'], services: ['payroll'],
+    operations: ['payroll.read'],
     days: 1 });
   await s.step({ number: 1, say: 'Alice let ' + (to === 'assistant'
     ? 'her assistant' : 'the gateway her assistant uses') +

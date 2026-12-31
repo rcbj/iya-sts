@@ -199,7 +199,16 @@ something: it limits the delegation, and there is no role to ask about.
 
 `GET /admin-api/agent-delegations?relationship=<id>` answers the delegation as
 it was granted in `relationship`, and what a use of it would be given now in
-`passesOn`, which is null when a use would be refused.
+`passesOn`, which is null when a use would be refused. What was passed on from
+it is one page in `onward`, the newest 50 unless `onwardPage` or `per` asks
+for another, with `onwardPaging`. Its open `sessions` and the transactions
+`waiting` on it are all of them, or one page each, with `sessionsPaging` and
+`waitingPaging`, when `sessionsPage`, `waitingPage` or `per` is asked.
+
+On **Directory → Agents → Delegations** the list shows the start of each id,
+person, sponsor and operation, and the whole value when you hover over it. The
+id is still the link to the delegation's own page, and that page shows every
+value whole. Each list on the page moves a page at a time.
 
 ### Who grants, and what is recorded
 
@@ -219,7 +228,7 @@ delegation's `history`, which says who made it and through which door:
 The history keeps the last 16 changes. The audit log keeps them all.
 
 Revoking a delegation revokes every delegation granted under it, and ends the
-execution sessions opened on each of them. Every limit
+agent sessions opened on each of them. Every limit
 on a child is checked again at use against the parent as it is now. A chain
 is at most 64 delegations long. The scopes, the audiences, the resources, the
 operations and the agents a delegation names are lists of at most 64 values, of
@@ -541,7 +550,7 @@ authenticated. The SVID of another agent, or of a suspended or revoked
 credential, is refused. It is evidence only: with no delegation nothing is
 issued.
 
-The [execution session](agent-tokens.md#execution-sessions) records which
+The [agent session](agent-tokens.md#agent-sessions) records which
 SPIFFE ID was presented and when the SVID runs out, as `workload` and
 `workloadExpiresAt`.
 **The agent presents it, not a gateway in front of it**: the actor token of an
@@ -640,6 +649,22 @@ client id of the agent's own OAuth client names it too. A subject of type
 `agent` that is not an agent of the realm is denied once the realm has an
 agent.
 
+**A question about an agent's work is decided as the agent's, whoever its
+subject is.** A gateway in front of an agent is an application, so a token it
+exchanged for the agent names the gateway's client as its actor. When the
+subject is such a gateway (a client, or its application, that the agent's
+application lists in `oauthAgentGateway`), or when `context.sts_agent` names a
+delegation, a session, a transaction or a client, the question is decided as
+the agent of the delegation it names, with that delegation and every hold on
+it, and the realm's own policy still decides the subject as well. Name the
+delegation or the session in `context.sts_agent`. A question that names
+neither, or one of an agent that the gateway is not in front of, is denied.
+A gateway counts only while an agent of the realm that has not expired, been
+revoked or been terminated (a suspended one included) holds the client whose
+application lists it, under a credential that is not revoked. A plain id of a
+person's type, such as `user`, with no `context.sts_agent` is decided as that
+person.
+
 **Two things have to allow the action**, and then the realm's own policy
 decides as it does for everybody:
 
@@ -684,7 +709,7 @@ question is about:
 
 | Member | What it names |
 |---|---|
-| `session` | An execution session of the agent. The question is decided by the delegation of that session |
+| `session` | An agent session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
 | `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a gateway exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction, for the service the realm names [behind the gateway](agent-gateways.md), and answered with a yes once. An answer to the approved token itself is repeated, so carry out each `transaction_id` once |
 | `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
@@ -816,7 +841,7 @@ it. The audit log has a period of its own, `audit.retentionDays`.
 
 ## What happened in a run
 
-`GET /admin-api/agent-sessions?session=<id>` answers one execution session
+`GET /admin-api/agent-sessions?session=<id>` answers one agent session
 and, in `correlation`, everything recorded about the run it belongs to. The
 id is the token's `sessionId`, the audit log's `detail.sessionId` and the
 session in an AuthZEN answer.
@@ -901,7 +926,10 @@ removes a platform: on **Directory → Agents → Platforms**, or with
 `/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
 issuer and the tenant of a registration cannot be changed. A suspended
 registration matches no assertion. Registering, changing or resuming a `wag`
-registration is refused while its sponsor is not a person who can sign in.
+registration is refused while its sponsor is not a person who can sign in. The
+page lists the registrations a page at a time; `GET /admin-api/agent-platforms`
+answers all of them, or one page with `paging` when `q`, `page` or `per` is
+asked.
 
 ## Agent hosts
 
@@ -915,10 +943,73 @@ protocol uses, by its identifier. The host is found from that application:
 the OAuth client that asks for the token belongs to an application, and
 exactly one host in the realm has to name it. A client whose application is
 on no host, or a client id two applications register with a host each, is an
-agent with no host, and no token is issued about it. The same is asked of an
+agent with no host, and no token is issued about it.
+
+**An agent that uses only GNAP is found the same way, through its
+application's identifier.** A GNAP client is an application with an
+identifier and a GNAP instance identifier (`gnapInstanceId`), and it need
+register no OAuth client id. An agent's credential names it by the
+application's identifier (an `oauth-client` credential whose `ref` is the
+identifier), and the host that names that application is the agent's. A
+GNAP request is placed on the host by any name its client goes by: the
+application's identifier, its instance identifier, or a client id it
+registers. A name that two applications answer to, as an identifier, an
+instance identifier or a client id, which can only be one written before
+the rule below, puts the agent on both hosts, as a client id two
+applications register does: a hold at either stops it, and no token that
+needs its one host is issued. The same hosts decide who the
+host's own Agent Supervisors supervise. The same is asked of an
 AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
 row of the agent's page names its host, or says that none is registered and
 leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
+
+**An application's names are its own.** A write that gives an application
+an identifier, an instance identifier or a client id that another
+application in the realm already goes by, as any of the three, is refused
+(`STS-AGENT-1030`), at every door, and an application entry is always a
+direct child of `ou=applications`: an LDAP add, modify or rename that puts
+an identifier, an instance identifier or a client id on an entry below one
+is refused (`namingViolation`, `STS-AGENT-1034`). The doors are the console, `/admin-api`, an LDIF
+import, an LDAP add, modify or rename (`constraintViolation`), and an OpenID
+Federation registration. An application's client id may be its own
+identifier. **Two applications can rarely share one OAuth client id now**:
+the first application to hold a client id is usually named by it (a
+registration, or a create from the console), so a second application that
+lists it is refused as naming the first one's identifier. Give each
+application a client id of its own. A name two applications
+shared before this rule is not taken from either, and does not stop their
+other changes. Where whether another application goes by the name cannot be
+read, the write is refused too (`STS-AGENT-1031`). Two writes that give one
+name to two applications at once, on two nodes, cannot both succeed.
+
+**On a host that names Agent Supervisors of its own, an application's names
+are a Security Administrator's to change.** Adding or removing an instance
+identifier or a client id, or renaming the identifier, moves agents onto or
+off that host, so on an application such a host names it is a Security
+Administrator's act. A host keeps naming an application after it is deleted,
+so deleting an application such a host names, and creating or importing an
+application with an identifier or client id such a host names, are treated
+the same way.
+
+**Under [two-person approval](admin-console.md#two-person-approval) these
+acts are refused, not held**, on the console and `/admin-api`
+(`STS-AGENT-1047`) and over LDAP (`STS-AGENT-1032`), wherever another
+administrator could decide them. The delete is refused too. Change the host first: take its Agent Supervisors and operation classes
+away, or name another application on it, which under two-person approval
+a second administrator approves; then make the change, and give the host
+its rules back. Where nobody else could decide, the act runs, as
+any act two-person approval would hold does.
+
+**Restoring or moving a realm whose applications share names.** A realm
+written before this rule may hold two applications that answer to one name.
+Both keep working where they are. But importing both into a fresh realm,
+from their LDIF exports or over LDAP, is refused at the second one
+(`STS-AGENT-1030`). Before you export, find the pairs. The service's log records
+a client id that two applications register (`STS-REG-0026`), and the second
+import's refusal names the application that already holds the name. For
+each pair, take the name off the application that should not answer to it,
+or give one application a name of its own, then import again. An agent
+whose credential names the old name must then be given the new one.
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners` and `application`, and optionally `operators`, `roles`,
@@ -955,18 +1046,72 @@ its client id, all of which have to match, or by its whole id. It does not
 find the middle of a word.
 
 `?host=<id>` is one host, with a page of its live `sessions` and one of the
-`agents` that run on it: those with an active or suspended credential of the
-host's client, or of an outside platform registered to run there.
+`agents` that run on it: those that name it, those with an active or
+suspended credential of the host's client, and those of an outside platform
+registered to run there.
 `sessionsPage` and `agentsPage` choose the page. `agents` is `null` when they
 could not be read, which is not the same as none. The `id` of a session is
 what `end-session` takes. It is no token and opens nothing.
 
 In the answer of `GET /admin-api/agents?agent=<id>`, `hosts` says where that
 agent runs: one row for each such credential, with the hosts registered for
-it. An empty list in a row means that no host is registered. `null` means that
+it, and one for each host it names whose application it acts as. An empty list in a row means that no host is registered. `null` means that
 it could not be read.
 
 A realm holds at most 1000 hosts.
+
+### An agent names its host
+
+**Set the application on the host, and leave the agent's own OAuth client
+out unless the agent needs an application of its own.** An agent's `host`
+names the hosts it runs on, by host id, on `create` and `update` in
+`/admin-api/agents`, on the console's agent form, and in SCIM's agent
+extension. At most 16 are named. A host that is not in the realm, a
+host of another realm among them, is refused (STS-AGENT-1060), and so is an
+id longer than 128 characters. Leaving `host` out of an update keeps the
+hosts the agent names; an empty list takes them all off.
+
+- **An agent that names a host and has no OAuth client and no outside
+  platform's workload of its own acts as the host's application.** The
+  host's client ids are the agent's, for every door that asks which agent a
+  client is: the token endpoint, token exchange, the identity assertion and
+  workload grants, GNAP, WS-Trust, the renewal of an agent's token,
+  introspection, an AuthZEN subject and the external authorization check.
+  It is asked the same delegation and audience questions as a bound
+  client, and its tokens name it the same way.
+- **The one agent on a host is that host's client.** With two or more
+  agents acting as the host's application, a request with no proof of which
+  agent it is, is refused (STS-AGENT-1039), and each agent proves itself
+  with a JWT-SVID of its own SPIFFE credential.
+- **An agent with an OAuth client of its own uses that application**, and
+  the host it names is still its host. Its own client may be of any
+  application in the realm, one no host names included. It is how agents
+  on one host get different delegated permissions: each that needs its own
+  has its own application, and the others act as the host's. Such an agent
+  is not counted among the host's client's agents.
+- **A client of its own that is suspended or revoked is still its own**:
+  the agent does not fall back to the host's application, which could do
+  more. Its own client then may not act (STS-AGENT-1061).
+- **Suspending an agent that acts as its host's application** stops it at
+  every one of those doors (STS-AGENT-0302), and stops nobody else. There
+  is no credential of its own to suspend; take the host off the agent, or
+  disable the host's application, to stop it otherwise.
+- **An agent stored before agents named hosts** keeps working as it did: it
+  is on the host its own client's application is named by.
+
+Naming a host is judged as binding the host's application to the agent: an
+owner or an operator of the agent may name a host only where they could
+bind its application. When a host's client becomes an agent's this way, what
+it was issued as an ordinary client is revoked, as for a client bound to an
+agent. **Pointing a host at another application while agents act as its
+application is the same question for each of them**, so a host's owner may
+not widen what an agent may do by moving its host; an administrator may.
+Where whether they may cannot be read, the host is not changed
+(STS-AGENT-1062).
+
+Several writes to agents that name one host, on any nodes, are each kept:
+the hosts an agent names are merged by value, and an agent is found under a
+host from an index, never by reading every agent.
 
 ### Host sessions
 
@@ -995,7 +1140,7 @@ of 10 is HIGH, by the same two settings as a person's
 
 | Who scores | When |
 |---|---|
-| This service (`service`) | A credential of the agent is refused, or an execution session opens. It uses the realm's risk factors: the lists the agent's address is on, five refusals of the agent in an hour, and refused passwords from its network. Seeing nothing is not a score. `risk.assessSignIns` turns it off |
+| This service (`service`) | A credential of the agent is refused, or an agent session opens. It uses the realm's risk factors: the lists the agent's address is on, five refusals of the agent in an hour, and refused passwords from its network. Seeing nothing is not a score. `risk.assessSignIns` turns it off |
 | A federation partner (`federation:…`) | [Its event](#what-a-partner-reports) says that the level changed there |
 | An administrator (`administrator`) | `POST /admin-api/agent-risk/assess`, `{"agent": "…", "score": 10, "reason": "…"}` |
 
@@ -1017,7 +1162,7 @@ The policy `agent-authorization` says. Its template has two fields:
 | Field | What it does | Default |
 |---|---|---|
 | `refuseRisk` | The levels at which the agent is refused | `HIGH` |
-| `endSessionRisk` | The levels at which its execution sessions end | `none` |
+| `endSessionRisk` | The levels at which its agent sessions end | `none` |
 
 An agent that is refused can go on with the same token once its level is lower.
 A session that has ended does not come back, and every token issued in it stays
@@ -1055,7 +1200,9 @@ An administrator scores an agent and marks one. **Only a Security Administrator
 takes a mark off.** The realm's `access-control` policy decides both, and each
 is audited. An owner or an operator cannot, and an agent never can.
 **Directory → Agents → Risk** (`/admin/agent-risk`) lists the agents that are
-marked, and shows one agent's level with the acts.
+marked, a page at a time, and shows one agent's level with the acts. `GET
+/admin-api/agent-risk` with no `agent` answers the newest 200 that are marked,
+or one page of them with `paging` when `page` or `per` is asked.
 
 The mark is kept on the agent's entry (`stsAgentCompromised`), so it survives a
 restart wherever the directory does. The scores survive one in product mode. A
@@ -1086,7 +1233,7 @@ kept as the service's other counters are. They decide nothing.
   counts once, and still counts after it is revoked, terminated or deleted.
 - `present` is how many have not ended: not revoked, not terminated, not
   expired. `peakPresent` is the highest it has been.
-- `registered` and `destroyed`, execution sessions started and ended,
+- `registered` and `destroyed`, agent sessions started and ended,
   delegations recorded and revoked, tokens issued and refused,
   authentications accepted and refused, access evaluations permitted and
   denied, approvals requested and spent, and risk decisions.
@@ -1112,7 +1259,8 @@ lifted, if it has not expired. A hold on any host of the agent stops it.
 **The hosts of an agent include every host it was issued a token on, and
 every host its client ids and platforms were on before they moved**, so a
 hold there still stops it after its application is deleted or renamed,
-after its client id is taken off the application, after its host names
+after its client id is taken off the application, after its GNAP instance
+identifier is removed or changed, after its host names
 another application, or after a platform names another host or is removed,
 whether the hold was placed before or after that change. Where that cannot
 be recorded, the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`), at
@@ -1217,7 +1365,7 @@ delivery, retries and stream settings.
 | What happened | Event |
 |---|---|
 | a credential was issued, activated, suspended, rotated or revoked | CAEP `credential-change` |
-| an execution session ended | CAEP `session-revoked` |
+| an agent session ended | CAEP `session-revoked` |
 | the agent's risk level changed, by a score, by what a partner reported, or by a new `risk` of its own for as long as nobody has scored it | CAEP `risk-level-change`, with `principal` `AGENT` |
 | the agent's lifecycle changed | `agent-status-changed`, with `current_status` and `previous_status` |
 | the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
@@ -1328,7 +1476,7 @@ digests, not what the transaction says.
   `error_description` says what to do: send the request again where it was first
   asked for, or start a new transaction with another `transaction_id`.
 * **The same `transaction_id` with other contents** is refused as a mismatch
-  (`STS-AGENT-0491`) in every cell. An agent that has another execution session
+  (`STS-AGENT-0491`) in every cell. An agent that has another agent session
   in the second cell gets this answer too, because the session is part of what a
   person approves.
 * **When the shared record cannot be read or written**, nobody is asked and
@@ -1475,7 +1623,7 @@ agent repeats the same request until it is answered.
 | `temporarily_unavailable` (503) | It could not be read whether the transaction was already used, or the schemas could not be read. Nothing was issued or used up, and the same request can be sent again |
 
 **An approval covers what the person saw and nothing else**: the agent, the
-delegation, the execution session, the scopes, the audiences and every member
+delegation, the agent session, the scopes, the audiences and every member
 of the transaction. The same `transaction_id` under the same delegation with
 anything changed is refused, and nobody is asked again. A `transaction_id` can
 be asked about again a day after its request expired, and not before, also

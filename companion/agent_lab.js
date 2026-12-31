@@ -47,6 +47,9 @@
 //   POST signals                        what the realm tells the gateway
 //                                       (agent_signals.js), and `_signals`,
 //                                       the stream it comes on
+//   POST _subscribe                     `{ scope, stream }`: the gateway
+//                                       makes its own stream at the realm,
+//                                       as its own client, and takes it
 //   POST bus/{name}, backends/{name}    a back end that knows no token of
 //                                       this kind, and the bus in front
 //                                       (agent_backends.js). A service's tool
@@ -64,6 +67,11 @@
 //                                       `signature-only` is a gateway or a
 //                                       service that checks a token and never
 //                                       asks whether it still stands
+//   POST _as-gateway                    `{ subjectToken, audience, scope }`:
+//                                       one exchange as the lab's gateway,
+//                                       with its own key, answered with the
+//                                       token's claims (a test asks for more
+//                                       than a call needs)
 //
 // SEVERAL LABS AT ONCE. `_setup` may name one, whose paths are then
 // `/agent-lab/labs/{lab}/...`; the paths above are the lab called "default".
@@ -104,7 +112,8 @@ const { AgentBridge } = require("./agent_bridge.js");
 const agentServices = require("./agent_services.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 };
+const HttpStatus = { OK: 200, CREATED: 201, BAD_REQUEST: 400, NOT_FOUND: 404,
+                     CONFLICT: 409 };
 
 const log = util.logger("iya-sts-companion-agent-lab");
 
@@ -240,9 +249,7 @@ class Lab {
     const legacy = agentBackends.read(rows(b.backends));
     const model = b.model && typeof b.model === "object" ? {
       name: String(b.model.name || "agent-lab"),
-      key: String(b.model.key || ""), rules: rows(b.model.rules),
-      // The tool the gateway in front of it reads for whoever asks.
-      retrieval: String(b.model.retrieval || "") } : null;
+      key: String(b.model.key || ""), rules: rows(b.model.rules) } : null;
     const named = tools.concat(agents).every(function (one) {
       return NAME.test(one.name);
     });
@@ -256,11 +263,6 @@ class Lab {
     const audiences = tools.map(function (one) {
       return one.audience;
     }).concat(String(gateway.audience || ""));
-    const offered = [].concat.apply([], services.services.map(function (one) {
-      return one.tools.map(function (tool) {
-        return one.name + "-" + tool.name;
-      });
-    }));
     let why = "";
     if (!(tools.length + services.services.length) || !agents.length ||
         !named || !whole ||
@@ -268,17 +270,16 @@ class Lab {
           CompanionProperties.LAB_NAMES) {
       why = "name each tool with its audience, scope and operation, and " +
             "each agent with its client";
-    } else if (!gateway.audience || !gateway.client || !gateway.pep) {
-      why = "gateway is { audience, client, pep }";
+    } else if (!gateway.audience || !gateway.client) {
+      // No `pep`: whoever asks AuthZEN asks as its own client, the
+      // gateway's or a service's. A `pep` a caller still sends is ignored.
+      why = "gateway is { audience, client }";
     } else if (new Set(audiences).size !== audiences.length) {
       why = "each tool, and the gateway, has an audience of its own";
     } else if (MODES.indexOf(mode) < 0) {
       why = "mode is " + MODES.join(" or ");
     } else if (services.why || legacy.why || (model && !model.key)) {
       why = services.why || legacy.why || "a model provider has a key";
-    } else if (model && model.retrieval &&
-               offered.indexOf(model.retrieval) < 0) {
-      why = "retrieval is a tool of a service, as {service}-{tool}";
     } else if (services.services.some(function (service) {
       return service.tools.some(function (tool) {
         return tool.backend && !legacy.backends.some(function (one) {
@@ -305,6 +306,10 @@ class Lab {
                  // that is another client. A realm in product mode answers
                  // nobody else about the token.
                  asksAs: String((gateway.api || {}).client || gateway.client),
+                 // Who asks for a person's approval of a call: "agent", or
+                 // "gateway" (agent_gateway.js, `approve()`).
+                 approvals: gateway.approvals === "gateway" ? "gateway"
+                   : "agent",
                  // What an agent asks for at the gateway; left out, it is
                  // the scope of the tool it is about to call.
                  scope: String(gateway.scope || "") } } };
@@ -321,7 +326,7 @@ class Lab {
     log.debug("Entering Lab.setup().");
     const read = Lab.read(b, this.origin);
     const why = read.why || await this.service.connect({ base: b.base,
-      caPem: b.caPem, pep: b.gateway.pep });
+      caPem: b.caPem });
     if (why) {
       log.debug("Leaving Lab.setup(). Refused.");
       return { status: HttpStatus.BAD_REQUEST, body: { ok: false, why: why } };
@@ -338,7 +343,7 @@ class Lab {
     this.faults.clear();
     const issuers = this.issuers.setup(rows(b.issuers));
     const keys = {};
-    [b.gateway.client, b.gateway.pep].concat(read.config.agents,
+    [b.gateway.client].concat(read.config.agents,
       read.config.services).map(function (one) {
       return typeof one === "string" ? one : one.client;
     }).forEach((client) => {
@@ -366,6 +371,54 @@ class Lab {
     log.debug("Entering Lab.faultOf(). " + party);
     log.debug("Leaving Lab.faultOf().");
     return this.faults.get(party) || "";
+  }
+
+  /**
+   * The gateway's own stream at the realm (SSF 1.0): it asks for a token as
+   * its own client, which holds the key, and makes the stream with it. A
+   * gateway is an application (rcbj, 2026-12-28), and what a delegation is
+   * for is its application, so the stream is that application's.
+   *
+   * @param {object} b - `scope`, the scopes the stream is made with, and
+   *   `stream`, the body of `POST /ssf/stream`, whose delivery names this
+   *   lab's `signals` and the header the realm is to send
+   * @returns {Promise<object>} `{ status, body }`: `{ ok, status, stream }`
+   */
+  async subscribe(b) {
+    log.debug("Entering Lab.subscribe().");
+    const stream = b.stream && typeof b.stream === "object" ? b.stream : {};
+    const header = String((stream.delivery || {}).authorization_header ||
+                          "");
+    const got = header ? await this.service.token(
+      this.config.gateway.client, { grant_type: "client_credentials",
+                                    scope: String(b.scope || "") })
+      : { error: "a stream has a delivery with an authorization_header" };
+    if (!got.token) {
+      log.debug("Leaving Lab.subscribe(). " + got.error);
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, why: String(got.error) } };
+    }
+    let r = null;
+    let made = {};
+    try {
+      r = await this.service.send(this.service.base + "/ssf/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+                   Accept: "application/json",
+                   Authorization: "Bearer " + got.token },
+        body: JSON.stringify(stream) });
+      made = JSON.parse(r.text);
+    } catch (e) {
+      log.debug("Caught in Lab.subscribe(): " + ((e && e.message) || e));
+      made = {};
+    }
+    const status = r ? r.status : 0;
+    const why = status === HttpStatus.CREATED ? this.signals.setup({
+      audience: [].concat(made.aud || [])[0], authorization: header })
+      : "the realm answered " + status;
+    log.debug("Leaving Lab.subscribe(). " + (why || "Made."));
+    return { status: why ? HttpStatus.BAD_REQUEST : HttpStatus.OK,
+             body: { ok: !why, why: why, status: status, stream: made } };
   }
 
   /**
@@ -651,7 +704,7 @@ class Lab {
     const body = asked && typeof asked === "object" ? asked : {};
     const client = String(body.client || "");
     const secret = String(body.secret || "");
-    if (!client || !secret || !body.audience || !body.redeem) {
+    if (!client || !body.audience || !body.redeem) {
       log.debug("Leaving Lab.filmIdentity(). Incomplete.");
       return { status: HttpStatus.BAD_REQUEST,
                body: { ok: false, why: "incomplete" } };
@@ -664,9 +717,59 @@ class Lab {
     // The payroll token is issued by that server, so its issuer is not
     // the realm's default. The service accepts that one issuer as well.
     this.service.resourceIssuer = this.film.audience;
-    this.service.secrets.set(client, secret);
+    // With no secret the client signs in with a key of its own, which the
+    // realm has to be told of (a realm that asks every client for a public
+    // key, `oauth2.requirePublicKeyClientAuthentication`). Its assertion is
+    // for the issuer of the endpoint it is posted to.
+    if (secret) {
+      this.service.secrets.set(client, secret);
+    } else {
+      this.service.secrets.delete(client);
+    }
+    this.service.issuers.set(this.film.issue, this.service.issuer);
+    this.service.issuers.set(this.film.redeem, this.film.audience);
     log.debug("Leaving Lab.filmIdentity().");
-    return { status: HttpStatus.OK, body: { ok: true } };
+    return { status: HttpStatus.OK, body: { ok: true,
+      jwk: secret ? null : this.service.keyOf(client) } };
+  }
+
+  /**
+   * One exchange as the lab's gateway, asked by the test with a token and
+   * a scope of its choosing: what a gateway would be issued if it asked
+   * for more than its calls need. The gateway's client authenticates as it
+   * always does (`private_key_jwt`, with the key only this companion
+   * holds), and at the server its calls exchange at (`exchangeFor()`). The
+   * answer is the token's claims, never the token.
+   *
+   * @param {object} asked - `subjectToken`, `audience`, `scope`
+   * @returns {Promise<object>} the answer: `{ ok, claims, error }`
+   */
+  async asGateway(asked) {
+    log.debug("Entering Lab.asGateway().");
+    const body = asked && typeof asked === "object" ? asked : {};
+    if (!body.subjectToken || !body.audience) {
+      log.debug("Leaving Lab.asGateway(). Incomplete.");
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, why: "incomplete" } };
+    }
+    const film = this.film;
+    const server = film && film.redeems
+      ? { server: { endpoint: film.redeem, issuer: film.audience } } : {};
+    const got = await this.service.exchange(this.config.gateway.client,
+      String(body.subjectToken), Object.assign({
+        audience: String(body.audience), scope: String(body.scope || "") },
+      server));
+    let claims = null;
+    try {
+      claims = got.token ? JSON.parse(Buffer.from(String(got.token)
+        .split(".")[1], "base64url").toString("utf8")) : null;
+    } catch (e) {
+      // An opaque token says nothing.
+      log.debug("Caught in Lab.asGateway(): " + ((e && e.message) || e));
+    }
+    log.debug("Leaving Lab.asGateway(). " + (got.error || "Issued."));
+    return { status: HttpStatus.OK, body: { ok: !!got.token,
+      claims: claims, error: String(got.error || "") } };
   }
 }
 
@@ -731,7 +834,7 @@ class AgentLab {
         "ai/v1/chat/completions", "a2a/{peer}", "POST outbound/{route}",
         "POST signals", "POST _signals", "POST _peers", "POST _outbound",
         "POST _arrived",
-        "POST _fault"].map(function (one) {
+        "POST _fault", "POST _as-gateway"].map(function (one) {
         return "<li><code>" + util.esc(one) + "</code></li>";
       }).join("") + "</ul><h2>Scripts</h2><ul>" +
       Object.keys(AgentRunner.SCRIPTS).map(function (one) {
@@ -805,8 +908,12 @@ class AgentLab {
     } else if (!lab) {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
+    } else if (req.method === "POST" && under === "/_subscribe") {
+      out = await lab.subscribe(given);
     } else if (req.method === "POST" && under === "/film-identity") {
       out = lab.filmIdentity(given);
+    } else if (req.method === "POST" && under === "/_as-gateway") {
+      out = await lab.asGateway(given);
     } else if (about) {
       out = lab.services.metadata(
         (/^\/services\/([^/]+)\/mcp\/?$/.exec(under) || [])[1]);

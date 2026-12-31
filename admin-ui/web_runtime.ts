@@ -2282,6 +2282,9 @@ class ConsoleRuntime extends SpaClient {
     const security = !!(this.me && this.me.security) ||
       holds.indexOf('SECURITY_ADMIN') >= 0;
     const ctx = kit.context(query, write, this.t, security);
+    // At no realm's prefix an act can reach every realm, and its button says
+    // so (`logout/web_sessions.ts`).
+    ctx.everyRealm = !this.prefix;
     const drilled = page.drill && query[page.drill.param];
     // A drill-down whose list is a tab of another page (`upTo`, #1760)
     // leads back to that tab, and marks that page in the nav.
@@ -4207,6 +4210,12 @@ class ConsoleRuntime extends SpaClient {
     // file: a saved answer is the whole one.
     Object.keys(row.fixed || {}).forEach(function (name) {
       delete mapped[name];
+    });
+    // Nor is the first page a page asks when its address names none.
+    Object.keys(row.defaults || {}).forEach(function (name) {
+      if (query[name] === undefined) {
+        delete mapped[name];
+      }
     });
     if (format === 'svg') {
       mapped.format = 'svg';

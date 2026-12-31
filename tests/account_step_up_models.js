@@ -96,6 +96,12 @@ async function inside(t) {
           supervise({ act: 'restore' }) && !supervise({ act: 'suspend' }) &&
           !supervise({ act: 'review', delegations: 'end:a' }),
           'keeping an agent\'s delegation asks it, and ending one does not');
+  const links = ops.filter(function (op) {
+    return op.operationId === 'linkClaimSource';
+  })[0];
+  t.check(links && links.recentAuthFor({ action: 'link' }) &&
+          !links.recentAuthFor({ action: 'unlink' }),
+          'linking a claim source asks it, and unlinking one does not');
   const answer = accountApi.stepUpAnswer();
   t.check(answer && answer.ok === false && answer.stepUp &&
           answer.stepUp.prompt === 'login' &&

@@ -344,8 +344,8 @@
     "text": "Les sessions démarrées avant cet instant sont terminées (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Défini par « Mettre fin à toutes les sessions » sur la page Sessions. Une session démarrée avant cet instant, en millisecondes depuis 1970, est terminée. 0 signifie qu’aucune ne l’est."
+    "en": "38470416be07d650",
+    "text": "Défini par « Mettre fin à toutes les sessions » sur la page Sessions. Une session démarrée avant cet instant, en millisecondes depuis 1970, est terminée. 0 signifie qu’aucune ne l’est. La valeur du domaine par défaut s’applique dans tous les domaines."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6256,8 +6256,8 @@
     "text": "Approbation à deux personnes des actes à haut risque"
   },
   "admin.dualControl|description": {
-    "en": "f45748a3e6863b70",
-    "text": "Activé, un acte d'administration à haut risque n'est pas exécuté quand le premier administrateur le demande : supprimer un domaine, accorder un rôle d'administrateur, renouveler la clé d'une AC ou la révoquer, remplacer une ancre de confiance, faire tourner, importer ou retirer une clé de signature, faire tourner la clé de chiffrement de clés, et désactiver ce paramètre. Il est retenu dans Approbations en attente jusqu'à ce qu'un second administrateur, différent, détenant la même autorité l'approuve — il s'exécute alors comme l'acte du premier — ou le refuse. Quand moins de deux personnes pourraient décider un acte, il s'exécute aussitôt et le journal d'audit indique que personne ne l'a approuvé, afin qu'un domaine ne puisse jamais être bloqué. Désactivé, par défaut, chaque acte s'exécute quand son administrateur le demande."
+    "en": "3260eed7d1667901",
+    "text": "Activé, un acte d'administration à haut risque n'est pas exécuté quand le premier administrateur le demande : supprimer un domaine, accorder un rôle d'administrateur, renouveler la clé d'une AC ou la révoquer, remplacer une ancre de confiance, faire tourner, importer ou retirer une clé de signature, faire tourner la clé de chiffrement de clés, désactiver ce paramètre, et faire sortir un domaine du mode produit, ce dont l'approbateur est informé. Il est retenu dans Approbations en attente jusqu'à ce qu'un second administrateur, différent, détenant la même autorité l'approuve — il s'exécute alors comme l'acte du premier — ou le refuse. Quand moins de deux personnes pourraient décider un acte, il s'exécute aussitôt et le journal d'audit indique que personne ne l'a approuvé, afin qu'un domaine ne puisse jamais être bloqué. Créer un domaine hors du mode produit, avec ce paramètre désactivé ou sa durée modifiée, est refusé tant que le domaine par défaut est en mode produit : créez-le sans cela, puis définissez-le, ce qui est retenu. En mode développement, rien n'est retenu : chaque acte s'exécute quand son administrateur le demande, et le journal d'audit indique que personne d'autre ne l'a approuvé. Désactivé, par défaut, chaque acte s'exécute quand son administrateur le demande."
   },
   "admin.dualControlLifetimeHours|label": {
     "en": "9ec729e89e186298",
@@ -11912,8 +11912,8 @@
     "text": "Racines de système de fichiers autorisées"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Répertoires absolus sous lesquels une destination de système de fichiers peut écrire, séparés par des virgules. Vide autorise tout chemin absolu qu’un administrateur nomme. Un chemin relatif, un chemin qui sort de son répertoire, et un chemin hors de ces racines sont refusés."
+    "en": "f9c6123240fb5c57",
+    "text": "Répertoires absolus sous lesquels une destination de système de fichiers peut écrire, séparés par des virgules. Vide autorise tout chemin absolu qu’un administrateur nomme, et c’est la valeur par défaut en développement. En mode produit, les valeurs par défaut sont /usr/src/sts/data/audit-export et /var/log ; une destination enregistrée avec un autre chemin avant cette valeur continue de fonctionner. Un chemin relatif, un chemin qui sort de son répertoire, et un chemin hors de ces racines sont refusés."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "Le verify_client_ip de SPIRE : le certificat d’hôte doit porter une option critique source-address et l’adresse de l’agent doit y figurer."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Accepter SHA-1 et les clés RSA courtes dans l’attestation des nœuds"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Indique si les attestateurs de nœud sshpop et tpm_devid acceptent une signature sur SHA-1 et une clé RSA de moins de 2048 bits. Un agent SPIRE dont la clé d’hôte SSH est RSA signe sur SHA-1 ; activez donc ce réglage pour lui, ou donnez à l’hôte une clé d’hôte et un certificat ECDSA ou Ed25519. La valeur par défaut est désactivé en mode produit et activé en développement."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

@@ -202,7 +202,7 @@ Every protocol here shares that one session.
 |---|---|
 | `authorization_code` | PKCE, DPoP and certificate binding are checked before the code is spent. In every mode the code is redeemed only by the client it was issued to, and `redirect_uri` must be sent and identical to the authorization request's |
 | `refresh_token` | carries the scope, resources and authorization details it was granted, and never widens them. Without `offline_access` it is an **online** refresh token and is refused once the sign-on session it came from has ended |
-| `client_credentials` | for a client acting in its own name. With no `resource`, `authorization_details`, party-naming scope or scope of this service's own resource server, the token is addressed to the client itself — its `oauthAudience`, else its `client_id` (#550). Its permissions on another application come from roles, not from `oauthDelegatedPermission` (#551) |
+| `client_credentials` | for a client acting in its own name. With no `resource`, `authorization_details`, party-naming scope or scope of this service's own resource server, the token is addressed to the client itself — its `oauthAudience`, else `urn:sts:client:<client_id>` (#550, #3682). Its permissions on another application come from roles, not from `oauthDelegatedPermission` (#551) |
 | `password` | development mode only (see below) |
 | `urn:ietf:params:oauth:grant-type:token-exchange` | [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) |
 | `urn:ietf:params:oauth:grant-type:jwt-bearer` | [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523) section 2.1 — see [JWT assertions](jwt-assertions.md) |
@@ -228,8 +228,13 @@ else (no `resource`, no `authorization_details`, no scope naming an
 application or a permission, and no scope of this service's resource server:
 the OpenID Connect scopes, SCIM, Shared Signals, the management API and grant
 management) is addressed to **the client itself**: its `oauthAudience`
-values, or its `client_id` when it declares none. That is the token a client
-sends as an RFC 8693 `actor_token`.
+values, or `urn:sts:client:<client_id>` when it declares none. That is the
+token a client sends as an RFC 8693 `actor_token`. The default is a URI
+because RFC 9068 section 3 asks for "a default resource indicator", and an
+RFC 8707 resource indicator is an absolute URI. A client_id that is already
+an absolute URI is used as it is. Until #3682 the default was the bare
+`client_id`, and a resource server that compares `aud` with it reads the
+`urn:sts:client:` prefix instead.
 
 **A resource must name a registered target, in every mode** (#505, and in
 development too since #1140), at the
@@ -1337,10 +1342,11 @@ signature was checked. Each check has its own answer, because a bare
 * the `typ`, which is what tells an access token from a refresh token or an ID
   Token;
 * revocation, so `/oauth2/revoke` is honoured here as everywhere;
-* the `openid` scope — 403 `insufficient_scope` otherwise, which is what a
-  `client_credentials` or token-exchange token gets: it has no end-user and so
-  no profile. A missing `openid` is the usual reason a working token exchange
-  looks broken.
+* the `openid` scope — 403 `insufficient_scope` otherwise. A
+  `client_credentials` token that was granted `openid` is answered with its
+  `sub` alone: it has no end-user and so no profile, and no ID Token was
+  issued beside it. A missing `openid` is the usual reason a working token
+  exchange looks broken.
 
 **A scope changes the answer.** `openid` alone returns only `sub`; `profile`,
 `email`, `address` and `phone` ask for their claim sets here (section 5.4).
@@ -1711,8 +1717,8 @@ together. A refresh token comes back when the client asks with
 been issued to the exchanging client — its `client_id` (or `azp`) is that
 client, a token with neither names the client in `aud`, and a client's token
 is about that client — and its `aud` must name this authorization server (its
-issuer or token endpoint) or the exchanging client (its `client_id`,
-identifier or `oauthAudience`). A `client_credentials` token that asked for
+issuer or token endpoint) or the exchanging client (its `client_id`, its
+`urn:sts:client:` form, identifier or `oauthAudience`). A `client_credentials` token that asked for
 nothing else meets both. Anything else is `invalid_request`
 (STS-OAUTH-0955, STS-OAUTH-0956): another client's token, which would make
 `act` name that client and be decided with its settings, or a token minted
@@ -2368,6 +2374,8 @@ on.
 Anything wrong with the document is answered `invalid_client`, on this service's
 own page. The browser is never sent to an address from a document that was
 refused. A host that does not answer is a `503`, and the client can try again.
+So is a `client_id` that another write is giving to an application at the same
+moment.
 
 #### When the document changes
 

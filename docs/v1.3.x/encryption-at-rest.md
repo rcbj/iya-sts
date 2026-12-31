@@ -670,10 +670,14 @@ narrow token of their own, kept in the store's volume, which can only renew
 the service's client certificate and make the read-only tokens for
 `secret/sts-admin`. It cannot read the key-encryption key or the database
 password, and it cannot change a policy, a mount or an auth method. The
-initialising run prints the store's **recovery key** once, and nothing keeps a
-copy of it: `bao operator generate-root` needs it to make a root token again.
-Set `STS_BAO_PRINT_CREDENTIALS=false` to print neither the recovery key nor
-the operator token.
+store's **recovery key** exists only on the initialising run, and nothing keeps
+a copy of it: `bao operator generate-root` needs it to make a root token again.
+The seeder prints it, and an operator token, only with
+`STS_BAO_PRINT_CREDENTIALS=true`; use that on a `docker compose run --rm`, whose
+log is removed with its container, before the first `docker compose up`.
+`STS_BAO_RECOVERY_PGP_KEY` (an OpenPGP public key, base64 of its binary form)
+has OpenBao encrypt the recovery key to it, and the encrypted key is then
+printed. A run that initialises the store with neither says so in its log.
 
 **The policy is verified rather than asserted.** The seeder finishes by logging
 in as the service, reading what it reads, and attempting the write it must never
