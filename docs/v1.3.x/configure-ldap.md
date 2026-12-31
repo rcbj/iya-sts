@@ -488,7 +488,7 @@ app password**. It is shown once.
 api users/create-app-password '{"user":"bob","name":"mail client","doors":["ldap"]}'
 ```
 
-The answer's `appPassword` (six groups of four characters) is the bind
+The answer's `appPassword` (six groups of five characters) is the bind
 password. The person can also make their own on `/portal/app-passwords`. An
 app password is refused at the sign-in screen and at every door it does not
 name.

@@ -387,9 +387,10 @@ class AgentHostsApi {
     try {
       const agents = this.deps.loadAgents();
       const platforms = this.deps.loadPlatforms();
-      // The agents of every client id of the host's application (#3521),
+      // The agents of every name of the host's application: its client ids
+      // (#3521), its identifier and its GNAP instance identifiers (#3586);
       // and those that name the host (#3695).
-      const refs = this.deps.loadHosts().clientIdsOf(host)
+      const refs = this.deps.loadHosts().namesOf(host)
         .map((one: string) => agents.clientRef(one))
         .concat([agents.hostRef(host.id)])
         .concat(platforms.list().filter((one: Json) => one.host === host.id &&

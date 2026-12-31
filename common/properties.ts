@@ -81,12 +81,16 @@ class CommonProperties {
   // token is still taken to be one issued before (#3426), the margin
   // `oauth-oidc/properties.ts`'s CHANGE_MARGIN_MS is for the same reason.
   static readonly TOKEN_END_MARGIN_MS = 60 * 1000;
+  // common/pki.js (ASVS 5.0.0 11.4.3)
+  static readonly RSA_MIN_BITS = 2048;
   // common/app_passwords.ts
   static readonly ID_LENGTH = 4;
   // common/app_passwords.ts
-  static readonly LENGTH = 24;
+  static readonly LENGTH = 30;
+  // common/app_passwords.ts: an app password made before 1.3.0
+  static readonly EARLIER_LENGTH = 24;
   // common/app_passwords.ts
-  static readonly GROUP = 4;
+  static readonly GROUP = 5;
   // common/app_passwords.ts
   static readonly MAX_NAME = 64;
   // common/applications.js

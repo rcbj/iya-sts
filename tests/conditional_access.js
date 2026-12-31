@@ -1611,9 +1611,35 @@ function sweepJob(t) {
 
 // THE APPLICATION BY EITHER NAME (#3426): `ledger`, whose client_id is
 // `ledger-client`; and `desk`, whose client_id `wiki-n` is also the
-// identifier of another application.
+// identifier of another application. An application's names are its own
+// since #3586, so a write can no longer make `desk` (the write is refused,
+// STS-AGENT-1030); a realm that held the pair before still does, and `desk`
+// is made as it was then, with the registry's lookups of who answers to a
+// name stubbed out for that one create (`sharedBefore()`).
 const NAMED = [['ledger', 'ledger-client'], ['wiki-n', 'elsewhere'],
                ['desk', 'wiki-n']];
+
+// A create that the check of another application's names does not see: a
+// name two applications shared before #3586 (`tests/agent_application_
+// names.js`'s `unchecked()`).
+function sharedBefore(applications, fn) {
+  log.debug('Entering sharedBefore().');
+  const real = { name: applications.everyForName,
+                 client: applications.everyForClientId };
+  applications.everyForName = function () {
+    return [];
+  };
+  applications.everyForClientId = function () {
+    return [];
+  };
+  try {
+    return fn();
+  } finally {
+    applications.everyForName = real.name;
+    applications.everyForClientId = real.client;
+    log.debug('Leaving sharedBefore().');
+  }
+}
 
 // What an OAuth 2.0 request naming the application by `name` is decided on,
 // as the issuance gate resolves it.
@@ -1647,8 +1673,12 @@ function eitherName(t) {
   log.debug('Entering eitherName().');
   const applications = require('../common/applications');
   const created = NAMED.map(function (one) {
-    const out = applications.createApplication({ identifier: one[0],
-      protocols: ['oauth2'], fields: { oauthClientId: [one[1]] } });
+    const make = function () {
+      return applications.createApplication({ identifier: one[0],
+        protocols: ['oauth2'], fields: { oauthClientId: [one[1]] } });
+    };
+    const out = one[0] === 'desk' ? sharedBefore(applications, make)
+      : make();
     return out.ok ? '' : JSON.stringify(out.errors);
   }).filter(Boolean);
   t.check(!created.length && applications.clientIdentifierOf('wiki-n') ===
@@ -1804,8 +1834,12 @@ function capsOfEitherName(t) {
     return failure.apply(auditModule, arguments);
   };
   const realAudit = auditModule.audit;
+  const named = [];
   auditModule.audit = function (one) {
     audited.push(one && one.errorCode);
+    if (one && one.action === 'conditional-access.decide') {
+      named.push(one.actor);
+    }
     return realAudit.apply(auditModule, arguments);
   };
   try {
@@ -1820,6 +1854,10 @@ function capsOfEitherName(t) {
           asks('ledger-client', 'medium', 80) === 'STS-CA-0015',
           'a lift that fails between the two leaves the cap that holds, ' +
           'and is recorded', JSON.stringify([calls, live(LEDGER), audited]));
+  t.check(named.length > 0 && named.every(function (who) {
+    return typeof who === 'string' && who !== '';
+  }), 'the audit row of a decision names the person it is about',
+          JSON.stringify(named));
   CaStore.setRestriction(keyOf('ledger-client'), row(90), Date.now());
   t.equal([asks('ledger-client', 'high', 10), live(LEDGER),
            asks('ledger-client', 'medium', 80)].join(), 'permit,-,-,none',

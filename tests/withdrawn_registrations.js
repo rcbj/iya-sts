@@ -182,6 +182,26 @@ function childMain() {
     const inRealm = function (fn) {
       return realms.run(realms.get(REALM), fn);
     };
+    // A REGISTER WRITTEN BEFORE #3586. A name two applications answer to
+    // is refused at every writer since then; what this file proves is what
+    // the service does with one already there, so those writes are made with
+    // the lookup that refusal asks stubbed, for the write only.
+    const beforeNames = function (fn) {
+      const real = { name: applications.everyForName,
+                     client: applications.everyForClientId };
+      applications.everyForName = function () {
+        return [];
+      };
+      applications.everyForClientId = function () {
+        return [];
+      };
+      try {
+        return fn();
+      } finally {
+        applications.everyForName = real.name;
+        applications.everyForClientId = real.client;
+      }
+    };
     const PERSON = 'wr-person';
     const PASSWORD = 'correct-horse-battery-staple-wr-7!';
     config.setOverride('global.publicBaseUrl', 'https://sts.test');
@@ -730,12 +750,13 @@ function childMain() {
     const secret = crypto.randomBytes(24).toString('base64url');
     const LISTING = 'wr-listing-' + RUN;
     const listing = inRealm(function () {
-      return applications.createApplication({ identifier: LISTING,
+      return beforeNames(() => applications.createApplication({
+        identifier: LISTING,
         protocols: ['oauth2', 'oidc'], fields: {
           oauthClientId: [pair.id], oauthClientSecret: secret,
           oauthTokenEndpointAuthMethod: ['client_secret_basic'],
           oauthGrantType: ['client_credentials'],
-          oauthRedirectUri: ['https://wr-listing.test/cb'] } });
+          oauthRedirectUri: ['https://wr-listing.test/cb'] } }));
     });
     const answersFor = function () {
       return inRealm(function () {
@@ -841,10 +862,15 @@ function childMain() {
         return actions.rolesAction(body, { actor: 'test', via: 'test' });
       });
     };
-    const setOn = function (identifier, attribute, value, mode) {
-      const out = inRealm(function () {
+    // `shares`: the value is a name another application answers to, as it
+    // could be before #3586 (`beforeNames()`).
+    const setOn = function (identifier, attribute, value, mode, shares) {
+      const write = function () {
         return applications.updateApplication(identifier,
           { attribute: attribute, mode: mode || 'set', value: value });
+      };
+      const out = inRealm(function () {
+        return shares ? beforeNames(write) : write();
       });
       return out.ok ? '' : attribute + ' ' + JSON.stringify(out.errors);
     };
@@ -1172,7 +1198,8 @@ function childMain() {
         backchannel_token_delivery_mode: 'poll',
         token_endpoint_auth_method: 'client_secret_basic' });
     });
-    const listsIt = setOn(NAMED, 'oauthClientId', twiceNamed.id, 'add');
+    const listsIt = setOn(NAMED, 'oauthClientId', twiceNamed.id, 'add',
+                          true);
     act('revoke-registration', twiceNamed);
     const asNamed = function (path, form) {
       return request('POST', P + path, { form: form, headers: {
@@ -1198,8 +1225,9 @@ function childMain() {
 
     const others = inRealm(function () {
       ['b', 'a'].forEach(function (one) {
-        applications.createApplication({ identifier: LISTING + one,
-          protocols: ['oauth2'], fields: { oauthClientId: [pair.id] } });
+        beforeNames(() => applications.createApplication({
+          identifier: LISTING + one,
+          protocols: ['oauth2'], fields: { oauthClientId: [pair.id] } }));
         applications.seen({ identifier: LISTING + one, kind: 'oauth2-client',
                             protocol: 'OAuth 2.0' });
       });
@@ -1222,7 +1250,8 @@ function childMain() {
     const entryNamed = function (identifier, clientId) {
       helpers.log.debug("Entering entryNamed().");
       const out = inRealm(function () {
-        return applications.createApplication({ identifier: identifier,
+        return beforeNames(() => applications.createApplication({
+          identifier: identifier,
           protocols: ['oauth2', 'saml2', 'wsfed'], fields: {
             oauthClientId: [clientId],
             oauthClientSecret: secretOf[identifier],
@@ -1230,7 +1259,7 @@ function childMain() {
             oauthGrantType: ['client_credentials'],
             samlAssertionConsumerService: ['https://wr-sp.test/acs'],
             wsfedRealm: [identifier],
-            wsfedReplyUrl: ['https://wr-sp.test/wsfed'] } });
+            wsfedReplyUrl: ['https://wr-sp.test/wsfed'] } }));
       });
       helpers.log.debug("Leaving entryNamed().");
       return [out.ok ? '' : JSON.stringify(out.errors)].concat(
@@ -1834,7 +1863,9 @@ function childMain() {
     // when they were made.
     const polling = await federated('polling');
     await automatic(polling);
-    const begin = async function () {
+    const begin = async function (sessionId) {
+      const facts = Object.assign({}, proved,
+                                  sessionId ? { sessionId: sessionId } : {});
       helpers.log.debug("Entering begin().");
       const device = await request('POST', P + '/oauth2/device_authorization',
                                    { form: authed(polling, { scope: SCOPE }) });
@@ -1845,9 +1876,9 @@ function childMain() {
         const made = deviceN.byUserCode(device.json.user_code || '');
         const asked = cibaN.get(ciba.json.auth_req_id || '');
         const d = await deviceN.answer(device.json.user_code || '', PERSON,
-                                       true, proved);
+                                       true, facts);
         const c = await cibaN.answer(ciba.json.auth_req_id || '', PERSON,
-                                     true, proved);
+                                     true, facts);
         return { ok: !!(d && d.ok !== false && c && c.ok !== false),
                  deviceAt: made && made.createdAt,
                  cibaAt: asked && asked.createdAt };
@@ -1897,6 +1928,37 @@ function childMain() {
          'O3. and so is a request_uri pushed before it',
          [brief(pushed), fromPush.status, fromPush.codes.join()]);
 
+    // O3b. GRANTED ON A SESSION THAT ENDED WITH EVERY OTHER: a code, a
+    // device code and a CIBA request held from before the act are refused
+    // after it, and a grant made after it is not.
+    const heldCode = await codeFor(polling);
+    const heldPolls = await begin('a-session-of-wr');
+    const looseP = await begin('');
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 5);
+    });
+    inRealm(function () {
+      config.setOverride('authn.sessionsEndedBefore', String(Date.now()));
+    });
+    const afterAct = [await redeem(polling, heldCode)]
+      .concat(await pollWith(heldPolls));
+    note(!!heldCode.code && heldPolls.ok && afterAct.every(function (r) {
+      return r.status === HttpStatus.BAD_REQUEST &&
+        r.json.error === 'invalid_grant' &&
+        r.codes.indexOf('STS-OAUTH-1135') >= 0;
+    }), 'O3b. a code, a device code and a CIBA request granted before every ' +
+         'session ended are refused', afterAct.map(brief));
+    const freshGot = [await redeem(polling, await codeFor(polling))]
+      .concat(await pollWith(await begin('a-later-session-of-wr')))
+      .concat(await pollWith(looseP));
+    note(freshGot.every(function (r) {
+      return r.status === HttpStatus.OK;
+    }), 'O3b. one granted after it is redeemed, and so is an approval that ' +
+         'was made on no session', freshGot.map(brief));
+    inRealm(function () {
+      config.clearOverride('authn.sessionsEndedBefore');
+    });
+
     // O4. Two entries list one client_id, and the end holds through either:
     // the withdrawal of the entry that lists it ends it, and so does the
     // deletion of the entry that is named by it, whichever of them answers
@@ -1914,7 +1976,8 @@ function childMain() {
         response_types: ['code'], grant_types: ['client_credentials'],
         token_endpoint_auth_method: 'client_secret_basic' });
     });
-    const sharedListed = setOn(sharer.id, 'oauthClientId', SHARED, 'add');
+    const sharedListed = setOn(sharer.id, 'oauthClientId', SHARED, 'add',
+                               true);
     const sharedAnswers = inRealm(function () {
       return applications.clientIdentifierOf(SHARED);
     });
@@ -1936,7 +1999,8 @@ function childMain() {
         response_types: ['code'], grant_types: ['client_credentials'],
         token_endpoint_auth_method: 'client_secret_basic' });
     });
-    const namedListed = setOn(sharer.id, 'oauthClientId', LISTED_NAME, 'add');
+    const namedListed = setOn(sharer.id, 'oauthClientId', LISTED_NAME, 'add',
+                              true);
     const namedGone = inRealm(function () {
       const gone = applications.deleteApplication(LISTED_NAME);
       return !!gone && gone.ok !== false;
@@ -2246,9 +2310,9 @@ function childMain() {
         protocols: ['oauth2'], fields: { oauthClientId: ['wr-other-' + RUN] }
       });
       // An entry that lists the name and that nobody registered.
-      const other = applications.createApplication({
+      const other = beforeNames(() => applications.createApplication({
         identifier: OWN + '-sighted', protocols: ['oauth2'],
-        fields: { oauthClientId: [OWN] } });
+        fields: { oauthClientId: [OWN] } }));
       applications.directoryInstalled().writeApplication(OWN + '-sighted',
         {}, { owned: ['appRegisteredBy'] });
       const sighted = other.ok && applications.get(OWN + '-sighted');
