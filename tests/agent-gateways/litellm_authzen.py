@@ -4,7 +4,7 @@
 # File: litellm_authzen.py
 #
 # ---------------------------------------------------------------------------
-# LITELLM ASKS IYA-STS BEFORE IT CALLS A TOOL (#3028). A custom guardrail of
+# LITELLM ASKS Iya-STS BEFORE IT CALLS A TOOL (#3028). A custom guardrail of
 # LiteLLM's open-source proxy, on its `pre_mcp_call` event: LiteLLM runs it
 # for every MCP `tools/call`, before it exchanges the caller's token and
 # before anything reaches the tool server. It asks the realm's AuthZEN
