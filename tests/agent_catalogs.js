@@ -62,6 +62,9 @@ const SAME = {
        'Sponsor', 'Status']
 };
 
+// Names a specification gives, the same in every language (A2A 1.0).
+const NAMES = ['Agent Card (JSON)', 'A2A Agent Cards'];
+
 // What a page draws as an identifier in every language: the credential
 // kinds the management API takes, and the name of the policy entry that
 // decides an agent's standing approvals when it names none.
@@ -512,7 +515,7 @@ async function run(t) {
   const all = messages(tags);
   const used = {};
   const copied = all.filter(function (one) {
-    if (one.text !== one.en) {
+    if (one.text !== one.en || NAMES.indexOf(one.en) >= 0) {
       return false;
     }
     if ((SAME[one.tag] || []).indexOf(one.en) >= 0) {

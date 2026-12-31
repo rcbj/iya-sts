@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "Le jeton de synchronisation du PEP distant, qui est un détecteur de changement plutôt qu’un mécanisme de sécurité"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "Chaque Agent Card publiée : un JWS détaché sur la forme RFC 8785 de la carte, un pour chaque algorithme de a2a.signingAlgorithms."
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "Une Agent Card venue d’ailleurs, avec les clés d’une plateforme d’agents enregistrée ; le jeton d’accès du registre, par la propre vérification JWS de ce domaine (voir OAuth2 / OIDC)."
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Rien."
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Rien."
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "SHA-256 de la carte canonique, comme son ETag."
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "Les clés propres au domaine pour les Agent Cards, une pour chaque algorithme. Elles ne signent rien d’autre, sont renouvelées avec les signataires de justificatifs et sont publiées à /a2a/jwks."
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "Il ne va chercher aucune clé qu’une carte désigne avec jku : une clé vers laquelle la carte elle-même pointe ne prouve rien sur son auteur."
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "La signature d’une Agent Card"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "L’empreinte dont est fait un ETag"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "Rien. Une décision est un booléen JSON et ne porte aucune signature ; le document de métadonnées n’est pas signé (signed_metadata n’est pas produit)."

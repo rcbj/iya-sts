@@ -2557,7 +2557,8 @@ function bodyThen(t) {
     body: '{}'
   }, unknown).then(function () {
     const json = JSON.parse(unknown.body);
-    const names = agents.ACTIONS.concat('clientTokens').join(', ');
+    const names = agents.ACTIONS.concat('clientTokens', 'verifyCard')
+      .join(', ');
     t.check(unknown.statusCode === HttpStatus.BAD_REQUEST && codeOf(unknown) ===
       'STS-AGENT-0003' && json.ok === false &&
       json.errors[0] === 'Unknown action "nope". The actions are: ' +

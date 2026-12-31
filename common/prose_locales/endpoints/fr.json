@@ -71,6 +71,18 @@
     "en": "b0b1791a44311248",
     "text": "Le Policy Information Point, sur HTTP"
   },
+  "endpoints.route./a2a/agents/:id/agent-card.json.name": {
+    "en": "35b7481ca46f274b",
+    "text": "L’Agent Card signée d’un agent"
+  },
+  "endpoints.route./a2a/registry/agents.name": {
+    "en": "a032a018db7d68f1",
+    "text": "Le registre des Agent Cards"
+  },
+  "endpoints.route./a2a/jwks.name": {
+    "en": "e6c5ca6bad172500",
+    "text": "Les clés avec lesquelles les Agent Cards sont vérifiées"
+  },
   "endpoints.route./access/v1/evaluation.name": {
     "en": "5cd6a5386c4d1353",
     "text": "Une évaluation d’accès"
@@ -1442,6 +1454,10 @@
   "endpoints.route./admin-api/agents/new.name": {
     "en": "c3794e3cb2a81806",
     "text": "Formulaire de nouvel agent"
+  },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "API de gestion — vérifier une Agent Card A2A"
   },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",

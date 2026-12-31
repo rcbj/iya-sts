@@ -9999,6 +9999,30 @@
     "en": "b02ca7d48b1cb3f5",
     "text": "Pendant combien de temps attendre qu’un PEP réponde à une notification. PLUS COURT QUE LES DIX SECONDES DE SSF À DESSEIN, et la raison est ce qui fait d’une notification une notification : un push perdu est un événement perdu, donc SSF attend ; une notification perdue coûte un intervalle d’interrogation de latence et rien d’autre, si bien qu’attendre est l’erreur coûteuse. Ce qui ATTEND réellement, c’est le formulaire de console de la personne qui vient d’enregistrer une politique."
   },
+  "a2a.enabled|label": {
+    "en": "b9fe0d1a8c3ee7fc",
+    "text": "Publier les Agent Cards"
+  },
+  "a2a.enabled|description": {
+    "en": "43b1784ad91694c5",
+    "text": "Lorsqu’il est activé, le domaine publie les Agent Cards A2A de ses agents sous /a2a, chacune uniquement à ceux à qui un administrateur l’a montrée. Une nouvelle carte n’est montrée à personne. Désactivé, les routes restent enregistrées et répondent 404, et les cartes sont conservées."
+  },
+  "a2a.signingAlgorithms|label": {
+    "en": "21822c178a8c9acc",
+    "text": "Algorithmes de signature des Agent Cards"
+  },
+  "a2a.signingAlgorithms|description": {
+    "en": "1874f4feb5e4d07a",
+    "text": "Les algorithmes avec lesquels une Agent Card publiée est signée, une signature pour chacun. ES256 est ce que lisent les clients A2A 1.0. Ajouter ML-DSA-65 place à côté une signature post-quantique, soit environ 4 Ko de plus dans chaque carte. Les clés sont celles propres au domaine pour les cartes et ne signent rien d’autre ; elles sont publiées à /a2a/jwks."
+  },
+  "a2a.cardMaxAgeS|label": {
+    "en": "8f8e7771878617d0",
+    "text": "Durée de mise en cache d’une Agent Card (s)"
+  },
+  "a2a.cardMaxAgeS|description": {
+    "en": "53f8c4a3bc41c760",
+    "text": "Le Cache-Control max-age d’une Agent Card publiée. Un client peut continuer à utiliser une carte pendant cette durée après qu’elle a été modifiée ou retirée. Une carte du registre n’est jamais conservée par un cache partagé."
+  },
   "authzen.enabled|label": {
     "en": "82d2f79b7a0ac393",
     "text": "AuthZEN activé"

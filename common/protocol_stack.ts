@@ -2524,6 +2524,15 @@ class ProtocolStack {
     this.build('authzen/authzen', require('../authzen/authzen'),
                'AuthzenSurface');
     this.register(app, require('../authzen/authzen'), 'authzen/authzen');
+    // A2A AGENT CARDS (#3721): the cards of the realm's agents, their
+    // registry and their keys. `/a2a/*` collides with nothing, and what the
+    // cards are read with (the registers, the policies) is required inside
+    // a request.
+    this.build('a2a/agent_cards', require('../a2a/agent_cards'),
+               'AgentCards');
+    this.build('a2a/a2a_service', require('../a2a/a2a_service'),
+               'A2aService');
+    this.register(app, require('../a2a/a2a_service'), 'a2a/a2a_service');
     // EXTERNAL AUTHORIZATION (#3257), the form gateways speak, over the
     // surface just built: its one route, and `common/app.js` asks it for the
     // realm and the bytes of a check.

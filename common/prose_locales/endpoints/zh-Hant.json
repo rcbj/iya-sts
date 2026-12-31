@@ -71,6 +71,18 @@
     "en": "b0b1791a44311248",
     "text": "原則資訊點（PIP），透過 HTTP"
   },
+  "endpoints.route./a2a/agents/:id/agent-card.json.name": {
+    "en": "35b7481ca46f274b",
+    "text": "代理程式的已簽章 Agent Card"
+  },
+  "endpoints.route./a2a/registry/agents.name": {
+    "en": "a032a018db7d68f1",
+    "text": "Agent Card 登錄表"
+  },
+  "endpoints.route./a2a/jwks.name": {
+    "en": "e6c5ca6bad172500",
+    "text": "用於驗證 Agent Card 的金鑰"
+  },
   "endpoints.route./access/v1/evaluation.name": {
     "en": "5cd6a5386c4d1353",
     "text": "一次存取評估"
@@ -1442,6 +1454,10 @@
   "endpoints.route./admin-api/agents/new.name": {
     "en": "c3794e3cb2a81806",
     "text": "新增代理程式表單"
+  },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "管理 API — 檢查 A2A Agent Card"
   },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",

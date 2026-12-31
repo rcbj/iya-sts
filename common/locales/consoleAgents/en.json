@@ -10,7 +10,7 @@
   "reason": "Reason",
   "create": "Register",
   "tabs": "{name, select, agents {Agents} hosts {Hosts} delegations {Delegations} holds {Holds} platforms {Platforms} standing {Standing approvals} continuations {Continued work} risk {Risk} accountability {Accountability} other {{name}}}",
-  "tab": "{name, select, overview {Overview} people {People} credentials {Credentials} limits {What it may do} schemas {Schemas} state {Stop and review} record {Sessions and audit} other {{name}}}",
+  "tab": "{name, select, overview {Overview} people {People} credentials {Credentials} limits {What it may do} card {Agent Card} schemas {Schemas} state {Stop and review} record {Sessions and audit} other {{name}}}",
   "back": "All agents",
   "newAgent": "New agent",
   "newNote": "The agent starts pending. It is issued nothing until somebody activates it.",
@@ -156,5 +156,18 @@
   "governance.approvers": "Who approves",
   "governance.signed": "Signed",
   "governance.rowSigned": "As signed",
-  "governance.rowChanged": "Not signed as it is"
+  "governance.rowChanged": "Not signed as it is",
+  "card.lead": "The Agent Card of the Agent2Agent (A2A) protocol tells clients and other agents what this agent does, where it answers and which access token it takes. This realm signs the card and publishes it.",
+  "card.none": "This agent has no Agent Card.",
+  "card.visibility": "Shown to",
+  "card.shown": "{to, select, nobody {Nobody} registry {Callers of the registry} everybody {Everybody} other {{to}}}",
+  "card.address": "Published at",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "A card that names no security scheme is published with this realm's authorization server. Save it empty to take the card away. Callers of the registry present an access token of this realm.",
+  "card.save": "Save Agent Card",
+  "card.skillsHelp": "Make each skill of the card a permission of the agent's application, so that a token can be limited to one skill. Nobody holds a new permission until it is granted.",
+  "card.skills": "Make the skills permissions",
+  "card.checkHeading": "Check an Agent Card",
+  "card.checkHelp": "Checks the signature of an Agent Card with this platform's keys. Nothing is stored.",
+  "card.check": "Check"
 }

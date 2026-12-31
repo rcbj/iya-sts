@@ -16,6 +16,7 @@
 // A static utility class, on `web_kit.ts`'s terms.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import AgentCardPage = require('./web_agent_card');
 import AgentPeople = require('./web_agent_people');
 
 type Json = any;
@@ -301,7 +302,8 @@ class AgentPlatformsPage {
         ? page.form(id, 'suspend', '', t.html(NS + 'suspend'))
         : page.form(id, 'resume', '', t.html(NS + 'resume'))) +
       page.form(id, 'remove', '', t.html(NS + 'remove'), true)) : '';
-    return WebKit.frame(back + table) + acts;
+    return WebKit.frame(back + table) + acts +
+      (c.write && p.status === 'active' ? AgentCardPage.check(t, id) : '');
   }
 
   /**

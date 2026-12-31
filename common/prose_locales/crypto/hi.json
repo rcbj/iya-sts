@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "दूरस्थ PEP सिंक टोकन, जो सुरक्षा तंत्र नहीं बल्कि परिवर्तन संसूचक है"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "हर प्रकाशित Agent Card: कार्ड के RFC 8785 रूप पर एक पृथक (detached) JWS, a2a.signingAlgorithms के हर एल्गोरिथ्म के लिए एक।"
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "कहीं और से आया Agent Card, किसी पंजीकृत एजेंट प्लेटफ़ॉर्म की कुंजियों से; रजिस्ट्री का एक्सेस टोकन, इस विश्वास क्षेत्र के अपने JWS सत्यापन से (OAuth2 / OIDC देखें)।"
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "कुछ नहीं।"
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "कुछ नहीं।"
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "प्रामाणिक (canonical) कार्ड का SHA-256, उसके ETag के रूप में।"
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "Agent Card के लिए विश्वास क्षेत्र की अपनी कुंजियाँ, हर एल्गोरिथ्म के लिए एक। वे और किसी चीज़ पर हस्ताक्षर नहीं करतीं, क्रेडेंशियल हस्ताक्षर कुंजियों के साथ बदली (rotate) जाती हैं, और /a2a/jwks पर प्रकाशित होती हैं।"
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "यह कार्ड द्वारा jku से नामित कोई कुंजी नहीं लाता: जिस कुंजी की ओर कार्ड स्वयं संकेत करता है, वह इस बारे में कुछ सिद्ध नहीं करती कि उसे किसने बनाया।"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "किसी Agent Card का हस्ताक्षर"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "वह डाइजेस्ट जिससे ETag बनता है"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "कुछ नहीं। निर्णय एक JSON बूलियन है और कोई हस्ताक्षर नहीं रखता; मेटाडेटा दस्तावेज़ हस्ताक्षरित नहीं है (signed_metadata उत्पन्न नहीं होता)।"

@@ -71,6 +71,18 @@
     "en": "b0b1791a44311248",
     "text": "نقطة معلومات السياسة، عبر HTTP"
   },
+  "endpoints.route./a2a/agents/:id/agent-card.json.name": {
+    "en": "35b7481ca46f274b",
+    "text": "Agent Card الموقّعة لوكيل"
+  },
+  "endpoints.route./a2a/registry/agents.name": {
+    "en": "a032a018db7d68f1",
+    "text": "سجل Agent Card"
+  },
+  "endpoints.route./a2a/jwks.name": {
+    "en": "e6c5ca6bad172500",
+    "text": "المفاتيح التي يُتحقق بها من Agent Cards"
+  },
   "endpoints.route./access/v1/evaluation.name": {
     "en": "5cd6a5386c4d1353",
     "text": "تقييم وصول"
@@ -1442,6 +1454,10 @@
   "endpoints.route./admin-api/agents/new.name": {
     "en": "c3794e3cb2a81806",
     "text": "نموذج وكيل جديد"
+  },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "واجهة الإدارة — التحقق من بطاقة A2A Agent Card"
   },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",

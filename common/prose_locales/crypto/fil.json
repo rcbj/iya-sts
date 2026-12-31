@@ -899,6 +899,42 @@
     "en": "00642c75836a2377",
     "text": "Ang sync token ng remote PEP, na isang change detector sa halip na security mechanism"
   },
+  "crypto.families.a2a-agent-cards.signs": {
+    "en": "30f7291caae1901e",
+    "text": "Bawat inilathalang Agent Card: isang detached JWS sa ibabaw ng RFC 8785 na anyo ng card, isa para sa bawat algorithm ng a2a.signingAlgorithms."
+  },
+  "crypto.families.a2a-agent-cards.verifies": {
+    "en": "47947a895f512de8",
+    "text": "Isang Agent Card mula sa iba, gamit ang mga key ng isang nakarehistrong agent platform; ang access token ng registry, sa pamamagitan ng sariling JWS verification ng realm na ito (tingnan ang OAuth2 / OIDC)."
+  },
+  "crypto.families.a2a-agent-cards.encrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Wala."
+  },
+  "crypto.families.a2a-agent-cards.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Wala."
+  },
+  "crypto.families.a2a-agent-cards.hashes": {
+    "en": "32ef1871cf17fe1e",
+    "text": "SHA-256 ng canonical na card, bilang ETag nito."
+  },
+  "crypto.families.a2a-agent-cards.keys": {
+    "en": "b670d268a7ed1ed2",
+    "text": "Ang sariling mga key ng realm para sa mga Agent Card, isa para sa bawat algorithm. Wala silang ibang pinipirmahan, niro-rotate kasabay ng mga credential signer, at inilalathala sa /a2a/jwks."
+  },
+  "crypto.families.a2a-agent-cards.whatItDoesNot": {
+    "en": "7579d74548717203",
+    "text": "Wala itong kinukuhang key na pinapangalanan ng card gamit ang jku: ang key na itinuturo mismo ng card ay walang pinatutunayan tungkol sa kung sino ang gumawa nito."
+  },
+  "crypto.families.a2a-agent-cards.algorithms.0.what": {
+    "en": "8430bc664a06e63b",
+    "text": "Ang lagda ng isang Agent Card"
+  },
+  "crypto.families.a2a-agent-cards.algorithms.1.what": {
+    "en": "ee6dd140671feb81",
+    "text": "Ang digest na pinagmumulan ng isang ETag"
+  },
   "crypto.families.authzen.signs": {
     "en": "ab66b57e4b31b350",
     "text": "Wala. Ang isang decision ay JSON boolean at walang dalang signature; hindi naka-sign ang metadata document (hindi binubuo ang signed_metadata)."

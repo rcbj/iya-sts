@@ -101,6 +101,7 @@ directory's `CLAUDE.md` is the documentation of what is in it.
 | `conditional-access/` | Realm-scoped conditional access over the XACML PDP (#1396). `conditional-access/CLAUDE.md`. |
 | `authzen/` | AuthZEN Authorization API 1.0, an adapter over the XACML engine (#563). `authzen/CLAUDE.md`. |
 | `gnap/` | GNAP (RFC 9635, RFC 9767). `gnap/CLAUDE.md`. |
+| `a2a/` | The A2A Agent Cards of a realm's agents, signed, and their registry (#3721). `a2a/CLAUDE.md`. |
 | `attribute-sources/` | Operators' SQL databases a realm reads attributes from. `attribute-sources/CLAUDE.md`. |
 | `risk/` | Risk scoring and its datasets; it decides nothing. `risk/CLAUDE.md`. |
 | `acme/`, `est/`, `scep/` | Certificate enrollment in three protocols over one core, `common/cert_enrollment.ts` (rule 3ag). Each directory's `CLAUDE.md`. |

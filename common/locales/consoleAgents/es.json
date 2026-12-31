@@ -10,7 +10,7 @@
   "reason": "Motivo",
   "create": "Registrar",
   "tabs": "{name, select, agents {Agentes} hosts {Anfitriones} delegations {Delegaciones} holds {Retenciones} platforms {Plataformas} standing {Aprobaciones permanentes} continuations {Trabajo continuado} risk {Riesgo} accountability {Responsabilidad} other {{name}}}",
-  "tab": "{name, select, overview {Resumen} people {Personas} credentials {Credenciales} limits {Qué puede hacer} schemas {Esquemas} state {Detener y revisar} record {Sesiones y auditoría} other {{name}}}",
+  "tab": "{name, select, overview {Resumen} people {Personas} credentials {Credenciales} limits {Qué puede hacer} card {Agent Card} schemas {Esquemas} state {Detener y revisar} record {Sesiones y auditoría} other {{name}}}",
   "back": "Todos los agentes",
   "newAgent": "Nuevo agente",
   "newNote": "El agente empieza pendiente. No se le emite nada hasta que alguien lo activa.",
@@ -156,5 +156,18 @@
   "governance.approvers": "Quién aprueba",
   "governance.signed": "Firmado",
   "governance.rowSigned": "Como se firmó",
-  "governance.rowChanged": "No firmado tal como está"
+  "governance.rowChanged": "No firmado tal como está",
+  "card.lead": "La Agent Card del protocolo Agent2Agent (A2A) indica a los clientes y a otros agentes qué hace este agente, dónde responde y qué token de acceso acepta. Este dominio firma la tarjeta y la publica.",
+  "card.none": "Este agente no tiene Agent Card.",
+  "card.visibility": "Visible para",
+  "card.shown": "{to, select, nobody {Nadie} registry {Quien consulta el registro} everybody {Todos} other {{to}}}",
+  "card.address": "Publicada en",
+  "card.json": "Agent Card (JSON)",
+  "card.help": "Una tarjeta sin esquema de seguridad se publica con el servidor de autorización de este dominio. Guárdela vacía para retirarla. Quien consulta el registro presenta un token de acceso de este dominio.",
+  "card.save": "Guardar la Agent Card",
+  "card.skillsHelp": "Convierte cada habilidad de la tarjeta en un permiso de la aplicación del agente, para que un token pueda limitarse a una habilidad. Nadie tiene un permiso nuevo hasta que se concede.",
+  "card.skills": "Convertir las habilidades en permisos",
+  "card.checkHeading": "Comprobar una Agent Card",
+  "card.checkHelp": "Comprueba la firma de una Agent Card con las claves de esta plataforma. No se guarda nada.",
+  "card.check": "Comprobar"
 }

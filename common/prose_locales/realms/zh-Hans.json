@@ -79,6 +79,14 @@
     "en": "6965ae9cced8a957",
     "text": "拥有自己的策略存储库（ou=policies）和远程 PEP 登记簿（ou=peps），两者都在领域的目录中。新领域的存储库一开始为空，并且永远不会回退到默认领域的存储库，否则会把两个领域耦合起来：本服务用来决定自身签发和访问的两项策略是内置并被调用的，因此在每个领域中都起决定作用，而某个领域中的存储库条目只在该领域覆盖它们。远程 PEP 属于其注册所在的领域，其 HTTPS 监听器证书由该领域的 pep-tls 签发 CA 签发。"
   },
+  "realms.support.a2a-agent-cards.family": {
+    "en": "87a2ea0b86690300",
+    "text": "A2A Agent Cards"
+  },
+  "realms.support.a2a-agent-cards.note": {
+    "en": "45b773fcaff4dbef",
+    "text": "卡片位于本领域自有目录中其代理的条目上，用本领域自有的卡片密钥签名，并指名本领域自有的授权服务器。注册表接受本领域自身的访问令牌，每个 a2a.* 设置都属于本领域。"
+  },
   "realms.support.authzen.family": {
     "en": "2986dab4911b3205",
     "text": "AuthZEN"

@@ -18,10 +18,12 @@
 //   * `POST /admin-api/agents/clientTokens` — how many tokens recording an
 //     OAuth client for an agent would revoke, as numbers. The console asks
 //     it and warns; no other caller has to.
+//   * `POST /admin-api/agents/verifyCard` — whether an A2A Agent Card is
+//     signed by a platform this realm trusts, or by this realm (#3721).
 //   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
 //     `suspend`, `resume`, `restrict`, `unrestrict`, `expire`, `revoke`,
 //     `terminate`, `quarantine`, `releaseQuarantine`, `askSponsor`, `review`,
-//     `runDrill`,
+//     `runDrill`, `setCard`, `importCardSkills`,
 //     and the credential acts `issueCredential`, `rotateCredential`,
 //     `activateCredential`, `suspendCredential`, `revokeCredential`,
 //     `attestWorkload` and `resolveCredential`. Suspending and
@@ -116,7 +118,9 @@ const OPERATION: Record<string, string> = {
   resolveCredential: 'resolveCredential',
   setApprovalPolicy: 'setAgentApprovalPolicy',
   setUnassessedRisk: 'setAgentUnassessedRisk',
-  registerSchema: 'registerAgentSchema'
+  registerSchema: 'registerAgentSchema',
+  setCard: 'setAgentCard',
+  importCardSkills: 'importAgentCardSkills'
 };
 
 /**
@@ -152,6 +156,20 @@ class AgentsApi {
     });
     helpers.log.debug("Leaving AgentsApi.withoutBlanks().");
     return out;
+  }
+
+  // The agent's A2A Agent Card (#3721): the card as it was written, who is
+  // shown it, and where it is published.
+  private card(req: Json, id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.card().");
+    const held = this.deps.loadAgents().one(id);
+    const document = require('../a2a/agent_cards').cardOf(held);
+    log.debug("Leaving AgentsApi.card(). " + !!document);
+    return { document: document ? held.card : null,
+      visibility: (held && held.cardVisibility) || 'nobody',
+      url: document ? require('../a2a/agent_cards').AgentCards.urlOf(
+        helpers.baseUrlOf(req), id) : null };
   }
 
   // The delegations a review of an agent answers for, or null.
@@ -249,7 +267,7 @@ class AgentsApi {
         code === 'STS-AGENT-0519' ||
         code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831' ||
         code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851' ||
-        code === 'STS-AGENT-0853') {
+        code === 'STS-AGENT-0853' || code === 'STS-A2A-0008') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
     } else if (code === 'STS-AGENT-0856') {
       this.sendJson(res, HttpStatus.CONFLICT, body);
@@ -399,6 +417,7 @@ class AgentsApi {
                 found: true,
                 agent: view.agent,
                 liveDelegations: self.live(String(view.agent.id)),
+                card: self.card(req, String(view.agent.id)),
                 schemas: require('../common/agent_schemas').view(
                   self.deps.loadAgents().one(String(view.agent.id))),
                 hosts: require('../common/agent_question')
@@ -468,6 +487,42 @@ class AgentsApi {
           });
         } },
 
+      { method: 'POST', path: BASE + '/agents/verifyCard',
+        tag: 'Directory', operationId: 'verifyAgentCard',
+        mirrors: 'POST /admin/agents',
+        handler: function (req, res): Promise<void> {
+          log.debug("Entering the management API agent card check.");
+          const body = parseBody(req) || {};
+          return Promise.resolve().then(function (): Promise<Json> {
+            const barred = self.deps.administration().decide({
+              kind: 'agent-card', id: String(body.platform || '').trim(),
+              act: 'verify', relations: [], state: [],
+              caller: self.deps.administration().fromManagement(req, res) });
+            if (barred) {
+              return Promise.resolve(barred);
+            }
+            let card: Json = null;
+            try {
+              card = JSON.parse(String(body.card || ''));
+            } catch (e) {
+              // Judged as a card that is no JSON object.
+              log.debug("Caught in the management API agent card check: " +
+                ((e && (e as Error).message) || e));
+            }
+            return require('../a2a/agent_cards').verify(card,
+              String(body.platform || '').trim());
+          }).then(function (result: Json): void {
+            if (result.ok !== true) {
+              const code = codes.codeOf(result) || 'STS-A2A-0008';
+              // error-code: none — the check's own, marked by sendRefusal()
+              self.sendRefusal(res, code, result.errors);
+            } else {
+              self.sendJson(res, HttpStatus.OK, result);
+            }
+            log.debug("Leaving the management API agent card check.");
+          });
+        } },
+
       { method: 'GET', path: BASE + '/agent-operations',
         tag: 'Directory', operationId: 'getAgentOperations',
         mirrors: 'GET /admin/agents',
@@ -534,7 +589,8 @@ class AgentsApi {
               'Unknown action "' + action.slice(0, 64) +
               '". The actions are: ' +
               // A route of its own, which changes nothing.
-              names.concat('clientTokens').join(', ') + '.'] });
+              names.concat('clientTokens', 'verifyCard')
+                .join(', ') + '.'] });
             log.debug("Leaving the management API agents action. Unknown.");
             return Promise.resolve();
           }

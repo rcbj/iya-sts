@@ -1462,6 +1462,13 @@ var config = {
     signalTtlMinutes: 1440  // How long a shared signal counts
   },
 
+  // --- A2A -------------------------------------------------------------
+  a2a: {
+    enabled: true,              // Publish Agent Cards
+    signingAlgorithms: "ES256", // Agent Card signing algorithms
+    cardMaxAgeS: 300            // How long an Agent Card is cached (s)
+  },
+
   // --- AuthZEN ---------------------------------------------------------
   authzen: {
     enabled: true,                         // AuthZEN enabled

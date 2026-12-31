@@ -9999,6 +9999,30 @@
     "en": "b02ca7d48b1cb3f5",
     "text": "Gaano katagal maghihintay na sagutin ng PEP ang isang nudge. SINADYANG MAS MAIKLI KAYSA SA SAMPUNG SEGUNDO NG SSF, at ang dahilan ay ang mismong gumagawang nudge sa isang nudge: ang nawalang push ay nawalang event, kaya naghihintay ang SSF; ang nawalang nudge ay nagkakahalaga ng isang polling interval ng latency at wala nang iba, kaya ang paghihintay ang mahal na pagkakamali. Ang TALAGANG naghihintay dito ay ang console form ng kung sinumang kakasave lang ng policy."
   },
+  "a2a.enabled|label": {
+    "en": "b9fe0d1a8c3ee7fc",
+    "text": "Ilathala ang mga Agent Card"
+  },
+  "a2a.enabled|description": {
+    "en": "43b1784ad91694c5",
+    "text": "Kapag naka-on, inilalathala ng realm ang mga A2A Agent Card ng mga ahente nito sa ilalim ng /a2a, bawat isa ay para lamang sa mga pinagpakitaan nito ng isang administrator. Ang bagong card ay hindi ipinapakita kaninuman. Kapag naka-off, nananatiling nakarehistro ang mga route at sumasagot ng 404, at pinananatili ang mga card."
+  },
+  "a2a.signingAlgorithms|label": {
+    "en": "21822c178a8c9acc",
+    "text": "Mga signing algorithm ng Agent Card"
+  },
+  "a2a.signingAlgorithms|description": {
+    "en": "1874f4feb5e4d07a",
+    "text": "Kung aling mga algorithm ang ipinangpipirma sa inilathalang Agent Card, isang lagda para sa bawat isa. ES256 ang binabasa ng mga A2A 1.0 client. Ang pagdaragdag ng ML-DSA-65 ay naglalagay ng post-quantum na lagda sa tabi nito, humigit-kumulang 4 KB na dagdag sa bawat card. Ang mga key ay sariling mga key ng realm para sa mga card at wala silang ibang pinipirmahan; inilalathala ang mga ito sa /a2a/jwks."
+  },
+  "a2a.cardMaxAgeS|label": {
+    "en": "8f8e7771878617d0",
+    "text": "Gaano katagal naka-cache ang isang Agent Card (s)"
+  },
+  "a2a.cardMaxAgeS|description": {
+    "en": "53f8c4a3bc41c760",
+    "text": "Ang Cache-Control max-age ng isang inilathalang Agent Card. Maaaring patuloy na gamitin ng client ang isang card nang ganito katagal matapos itong baguhin o alisin. Ang card ng registry ay hindi kailanman iniingatan ng shared cache."
+  },
   "authzen.enabled|label": {
     "en": "82d2f79b7a0ac393",
     "text": "Naka-enable ang AuthZEN"

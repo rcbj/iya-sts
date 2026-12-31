@@ -82,7 +82,7 @@ const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
 const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
   'unrestrict, expire, revoke, terminate, quarantine, releaseQuarantine, ' +
   'askSponsor, review, runDrill, setApprovalPolicy, setUnassessedRisk, ' +
-  'registerSchema, ' +
+  'registerSchema, setCard, importCardSkills, ' +
   'issueCredential, ' +
   'rotateCredential, activateCredential, suspendCredential, ' +
   'revokeCredential, attestWorkload, resolveCredential';
@@ -1813,7 +1813,7 @@ async function main() {
     assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST,
       unknown.text.slice(0, 300));
     says(unknown, 'Unknown action "nope". The actions are: ' +
-      ACTIONS + ', clientTokens.');
+      ACTIONS + ', clientTokens, verifyCard.');
   });
 
   const hostMade = await act('create', Object.assign(people(), {

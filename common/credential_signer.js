@@ -115,6 +115,12 @@ const GROUP = 'vc-issuer';
 const PKI_SLOT_PREFIX = 'vc-issuer:';
 /** The prefix of a credential signer's `kid`. */
 const KID_PREFIX = 'sts-vc-';
+/** The group, slot prefix and `kid` prefix of the keys of agent cards. */
+const CARD_GROUP = 'agent-card';
+const CARD_SLOT_PREFIX = 'agent-card:';
+const CARD_KID_PREFIX = 'sts-';
+// The groups of this list that sign no JOSE credential.
+const NOT_JOSE_GROUPS = ['mdoc', CARD_GROUP];
 /** The extended key usage of every credential-signing certificate. */
 const EKU = 'documentSigning';
 /** Its OID (RFC 9336). */
@@ -224,10 +230,10 @@ function isCredentialKid(kid) {
 // The kid: `sts-vc-<slot>-<hash of the public key>`, from the key's own
 // material like every kid here, and unable to collide with a per-algorithm
 // key's (`sts-es256-…`) or a signer group's (`sts-g-…`).
-function kidOf(slot, material) {
+function kidOf(slot, material, prefix) {
   log.debug("Entering kidOf().");
   log.debug("Leaving kidOf().");
-  return KID_PREFIX + String(slot).toLowerCase().replace(/[^a-z0-9]+/g, '-') +
+  return (prefix || KID_PREFIX) + String(slot).toLowerCase().replace(/[^a-z0-9]+/g, '-') +
          '-' + stsCrypto.sha256Hex(Buffer.from(material)).slice(0, 8);
 }
 
@@ -242,9 +248,11 @@ async function makeMember(family) {
   log.debug("Entering makeMember(). " + family.slot);
   if (family.kind === 'pq') {
     const raw = await stsCrypto.generatePqJoseKeyAsync(family.alg);
-    const kid = kidOf(family.slot, Buffer.from(raw.pub).toString('base64'));
+    const kid = kidOf(family.slot, Buffer.from(raw.pub).toString('base64'),
+                      family.kidPrefix);
     log.debug("Leaving makeMember(). Post-quantum.");
-    return { group: GROUP, slot: family.slot, alg: family.alg, kind: 'pq',
+    return { group: family.group || GROUP, slot: family.slot,
+             alg: family.alg, kind: 'pq',
              pairedSlot: null, privateKey: raw.priv,
              publicJwk: stsCrypto.akpPublicJwk(family.alg, raw.pub, kid) };
   }
@@ -258,10 +266,12 @@ async function makeMember(family) {
                                    jwk.crv || '', jwk.x || '', jwk.y || '']);
   log.debug("Leaving makeMember(). " + family.kind + ".");
   return {
-    group: GROUP, slot: family.slot, alg: family.alg, kind: family.kind,
+    group: family.group || GROUP, slot: family.slot, alg: family.alg,
+    kind: family.kind,
     pairedSlot: null, privateKey: pair.privateKey,
     publicJwk: Object.assign({ use: 'sig', alg: family.alg }, jwk,
-                             { kid: kidOf(family.slot, material) })
+                             { kid: kidOf(family.slot, material,
+                                          family.kidPrefix) })
   };
 }
 
@@ -618,7 +628,7 @@ function liveForSerial(realmId, serialHex) {
   const wanted = revocation.normalSerial(String(serialHex || '').trim());
   const keys = require('./helpers').keySetIfMade(realmId);
   const found = keys ? membersOf(keys).filter(function (one) {
-    if (one.group === 'mdoc' || !one.publicJwk) {
+    if (NOT_JOSE_GROUPS.indexOf(one.group) >= 0 || !one.publicJwk) {
       return false;
     }
     const current = currentIn(keys, familySlotOf(one.slot));
@@ -687,7 +697,8 @@ function trustedMembersOf(keys) {
     // The mdoc IACA and document signer are not JOSE keys (#1862).
     // They stay on the key set so a restart keeps them, and they are
     // not published in the credential-signer JWKS.
-    return one.group !== 'mdoc' &&
+    // Nor is an agent card's key (#3721): it has a key set of its own.
+    return NOT_JOSE_GROUPS.indexOf(one.group) < 0 &&
            trustOf(realmId, one).state !== 'distrusted';
   });
   log.debug("Leaving trustedMembersOf(). " + out.length + ".");
@@ -994,6 +1005,72 @@ async function signerForAsync(keys, alg, opts) {
            pkiSlot: pkiSlotOf(member.slot), uris: uris, named: named };
 }
 
+// ---------------------------------------------------------------------------
+// THE KEY A REALM SIGNS A2A AGENT CARDS WITH (#3721).
+//
+// Whoever writes an agent's card chooses what is signed, so the key is one
+// of its own: a signature over a card verifies as no token, credential or
+// event of this realm. It is a member of the same list, in slots
+// `agent-card:<alg>`, so it is made, claimed, stored, shared and rotated as
+// a credential signer is. It is NOT a credential signer: it is left out of
+// the credential JWKS and the Verifier's keys (`trustedMembersOf()`), has no
+// certificate, and is published by `a2a/a2a_service.ts` alone.
+// ---------------------------------------------------------------------------
+// The family of an agent card's key: `familyOf()`'s, in slots of its own.
+function cardFamilyOf(alg, curveSpecs) {
+  log.debug("Entering cardFamilyOf(). " + alg);
+  const family = familyOf(alg, curveSpecs);
+  log.debug("Leaving cardFamilyOf().");
+  return Object.assign({}, family, { slot: CARD_SLOT_PREFIX + family.slot,
+    group: CARD_GROUP, kidPrefix: CARD_KID_PREFIX });
+}
+
+/**
+ * The key a realm signs agent cards of `alg` with, made where it has none.
+ *
+ * @param keys - the realm's key set
+ * @param alg - the JWS algorithm
+ * @param curveSpecs - `helpers.js`'s CURVE_KEY_SPECS
+ * @returns a promise of `{ alg, key, kid }`
+ */
+async function cardSignerForAsync(keys, alg, curveSpecs) {
+  log.debug("Entering cardSignerForAsync(). " + alg);
+  const family = cardFamilyOf(alg, curveSpecs);
+  const member = currentIn(keys, family.slot) ||
+                 await memberForAsync(keys, family);
+  if (!member) {
+    log.debug("Leaving cardSignerForAsync(). Not made.");
+    throw errorCodes.mark(new Error('the "' + keys.realm + '" realm\'s ' +
+      family.slot + ' key could not be made.'), 'STS-PKI-0285');
+  }
+  log.debug("Leaving cardSignerForAsync(). " + member.publicJwk.kid);
+  return { alg: String(alg), key: member.privateKey,
+           kid: member.publicJwk.kid };
+}
+
+/**
+ * The public halves of the keys a realm's agent cards are checked with.
+ *
+ * @param keys - the realm's key set
+ * @returns the JWKs
+ */
+function cardPublicJwks(keys) {
+  log.debug("Entering cardPublicJwks().");
+  const out = membersOf(keys).filter(function (one) {
+    if (one.group !== CARD_GROUP || !one.publicJwk) {
+      return false;
+    }
+    // The one that signs, and the one before it: a card it signed may still
+    // be cached. A second rotation takes a key out for good.
+    const current = currentIn(keys, familySlotOf(one.slot));
+    return generationOf(one.slot) + 1 >= generationOf(current.slot);
+  }).map(function (one) {
+    return Object.assign({}, one.publicJwk);
+  });
+  log.debug("Leaving cardPublicJwks(). " + out.length);
+  return out;
+}
+
 /**
  * The certificate a credential signer's published JWK may carry in `x5c`:
  * the held one while it is over this key and NOT revoked. A revoked one is
@@ -1108,6 +1185,10 @@ function credentialFamilies(keys) {
 // curve whatever `oauth2.eddsaCurve` says today.
 function familyForSlot(familySlot, current, curveSpecs) {
   log.debug("Entering familyForSlot(). " + familySlot);
+  if (current.group === CARD_GROUP) {
+    log.debug("Leaving familyForSlot(). An agent card's.");
+    return cardFamilyOf(current.alg, curveSpecs);
+  }
   if (/^EdDSA:/.test(familySlot)) {
     const curve = familySlot.slice('EdDSA:'.length);
     const spec = (curveSpecs || []).filter(function (one) {
@@ -1315,8 +1396,11 @@ async function joinFamiliesNow(keys, staged, skipped) {
   const uris = joining.length ? issuerUris() : [];
   for (let j = 0; j < joining.length; j++) {
     const one = joining[j];
-    // Never rejects: a key that could not be certified still signs.
-    await ensureCertificate(realmId, one.made, uris);
+    // Never rejects: a key that could not be certified still signs. An
+    // agent card's key has no certificate.
+    if (one.made.group !== CARD_GROUP) {
+      await ensureCertificate(realmId, one.made, uris);
+    }
     log.info('credential_signer: the "' + (keys.realm || 'default') + '" ' +
              'realm\'s ' + one.family + ' credential signer moved on to ' +
              one.made.publicJwk.kid + ' (' + one.made.slot + '); ' +
@@ -1350,6 +1434,9 @@ module.exports = {
   pkiSlotOf: pkiSlotOf,
   isCredentialKid: isCredentialKid,
   makeMember: makeMember,
+  CARD_GROUP: CARD_GROUP,
+  cardSignerForAsync: cardSignerForAsync,
+  cardPublicJwks: cardPublicJwks,
   didWebOf: didWebOf,
   issuerBases: issuerBases,
   issuerUris: issuerUris,

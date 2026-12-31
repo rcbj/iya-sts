@@ -627,19 +627,7 @@ class AgentPlatformGrant {
         'The assertion is not signed with a public key algorithm. The ' +
         'platform has to sign it with one.');
     }
-    let document: Json = platform.jwks;
-    const jwksUri = platform.issuerMetadata
-      ? await AgentPlatformGrant.published(platform) : platform.jwksUri;
-    if (jwksUri) {
-      const fetched = await require('./client_jwks').ensure(jwksUri, kid);
-      document = fetched && fetched.jwks;
-      if (!document) {
-        log.debug("Leaving AgentPlatformGrant.verified(). No key set.");
-        throw new PlatformRefusal('STS-AGENT-0620', 'temporarily_unavailable',
-          'The platform\'s public keys could not be fetched. Try again.',
-          HttpStatus.SERVICE_UNAVAILABLE);
-      }
-    }
+    const document = await AgentPlatformGrant.keySetOf(platform, kid);
     const claims = await AgentPlatformGrant.signedBy(input.assertion,
                                                      document);
     if (!claims || typeof claims !== 'object') {
@@ -651,6 +639,33 @@ class AgentPlatformGrant {
     }
     log.debug("Leaving AgentPlatformGrant.verified().");
     return claims;
+  }
+
+  /**
+   * The key set of a registration, fetched where it is published at a URL.
+   *
+   * @param platform - the registration
+   * @param kid - the key that is looked for, or ''
+   * @returns a promise of the JWK Set
+   * @throws PlatformRefusal when it cannot be fetched
+   */
+  static async keySetOf(platform: Json, kid: string): Promise<Json> {
+    log.debug("Entering AgentPlatformGrant.keySetOf().");
+    const jwksUri = platform.issuerMetadata
+      ? await AgentPlatformGrant.published(platform) : platform.jwksUri;
+    if (!jwksUri) {
+      log.debug("Leaving AgentPlatformGrant.keySetOf(). Registered.");
+      return platform.jwks;
+    }
+    const fetched = await require('./client_jwks').ensure(jwksUri, kid);
+    if (!fetched || !fetched.jwks) {
+      log.debug("Leaving AgentPlatformGrant.keySetOf(). No key set.");
+      throw new PlatformRefusal('STS-AGENT-0620', 'temporarily_unavailable',
+        'The platform\'s public keys could not be fetched. Try again.',
+        HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    log.debug("Leaving AgentPlatformGrant.keySetOf().");
+    return fetched.jwks;
   }
 
   /**

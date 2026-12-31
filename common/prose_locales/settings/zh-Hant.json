@@ -9999,6 +9999,30 @@
     "en": "b02ca7d48b1cb3f5",
     "text": "等待 PEP 回應提示多久。「刻意比 SSF 的十秒短」，理由正是讓提示成為提示的那件事：遺失的推送是遺失的事件，因此 SSF 會等待；遺失的提示只花費一個輪詢間隔的延遲，別無其他代價，因此等待才是昂貴的錯誤。真正在等待它的，是剛儲存原則之人的主控台表單。"
   },
+  "a2a.enabled|label": {
+    "en": "b9fe0d1a8c3ee7fc",
+    "text": "發佈 Agent Card"
+  },
+  "a2a.enabled|description": {
+    "en": "43b1784ad91694c5",
+    "text": "開啟時，本領域在 /a2a 下發佈其代理程式的 A2A Agent Card，每張卡片只向管理員向其展示過的對象發佈。新卡片不向任何人展示。關閉時，路由仍保持註冊並回應 404，卡片會保留。"
+  },
+  "a2a.signingAlgorithms|label": {
+    "en": "21822c178a8c9acc",
+    "text": "Agent Card 簽章演算法"
+  },
+  "a2a.signingAlgorithms|description": {
+    "en": "1874f4feb5e4d07a",
+    "text": "已發佈的 Agent Card 使用哪些演算法簽章，每種演算法一個簽章。ES256 是 A2A 1.0 用戶端讀取的演算法。加入 ML-DSA-65 會在其旁放置一個後量子簽章，每張卡片約增加 4 KB。這些金鑰是本領域自有的卡片專用金鑰，不簽署任何其他內容；它們發佈於 /a2a/jwks。"
+  },
+  "a2a.cardMaxAgeS|label": {
+    "en": "8f8e7771878617d0",
+    "text": "Agent Card 的快取時間（秒）"
+  },
+  "a2a.cardMaxAgeS|description": {
+    "en": "53f8c4a3bc41c760",
+    "text": "已發佈 Agent Card 的 Cache-Control max-age。卡片被變更或撤下後，用戶端仍可在這段時間內繼續使用它。登錄表中的卡片絕不會由共用快取保存。"
+  },
   "authzen.enabled|label": {
     "en": "82d2f79b7a0ac393",
     "text": "啟用 AuthZEN"
