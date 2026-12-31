@@ -850,8 +850,9 @@ async function childBody() {
       '0716', '0745', '0790', '0791', '0793', '0795', '0986', '0987',
       '1054', '1075'];
   // Said of a register, and not a refusal of the agent, or one that reaches
-  // the decision as `unreadable`, which is a fault whatever the code.
-  const apart = ['0469', '0522'];
+  // the decision as `unreadable`, which is a fault whatever the code. 1062
+  // refuses an administrator's change to a host, never an agent's request.
+  const apart = ['0469', '0522', '1062'];
   const codesIn = function (file) {
     return Array.from(new Set((require('fs').readFileSync(ROOT + file,
       'utf8').match(/STS-AGENT-\d{4}/g) || []).map((one) => one.slice(-4))));

@@ -14160,8 +14160,10 @@ const CODES = [
     summary: 'A Client ID Metadata Document was not fetched because its host ' +
       'was asked too often in a minute, because another request held the ' +
       'fetch for too long, or because the store\'s changes could not be ' +
-      'read. An administrator\'s act on the same client_id is refused with ' +
-      'it too (#3516).',
+      'read; or the client was not registered because its client_id could ' +
+      'not be claimed as an application\'s name (#3618). An ' +
+      'administrator\'s act on the same client_id is refused with it too ' +
+      '(#3516).',
     spec: '503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1115',
     summary: 'A client whose document gives it no client authentication ' +
@@ -29239,6 +29241,19 @@ const CODES = [
       'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
       'names in oauthAgentGateway (#3683).',
     spec: 'AuthZEN decision false; ext_authz denied' },
+  { code: 'STS-AGENT-1060',
+    summary: 'An agent was to name an agent host this realm does not hold: ' +
+      'none of that id, or one of another realm (#3695).',
+    spec: 'refused; the agent is not changed' },
+  { code: 'STS-AGENT-1061',
+    summary: 'The agent whose own OAuth client authenticated may not act ' +
+      'now: it, or that credential, is not active (#3695).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1062',
+    summary: 'An agent host was not pointed at another application because ' +
+      'whether the agents that act as its application may be given the ' +
+      'new one could not be read (#3695).',
+    spec: '' },
   { code: 'STS-AGENT-1075',
     summary: 'An AuthZEN question about an agent\'s work was refused ' +
       'because the delegation it is on could not be identified: its ' +

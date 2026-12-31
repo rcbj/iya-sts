@@ -36,6 +36,18 @@ const PAGE = '/admin/agent-delegations';
 
 const STATES = ['active', 'suspended', 'expired', 'revoked'];
 
+// HOW MUCH OF A VALUE A ROW OF DELEGATIONS SHOWS (rcbj, 2026-12-30). A
+// delegation's id and an agent's are UUIDs, a person a distinguished name and
+// an operation a URN, and drawn whole they made the id column too narrow to
+// hold its value and the row five lines deep. So each is cut to its first
+// characters with the whole value in the title, the way the tokens page draws
+// a jti (`WebKit.shortened()`), and the id is still the link to its page. A
+// UUID keeps its first two groups, which is enough to tell one from the next
+// on a page; a name keeps its first RDN or so. One delegation's facts draw
+// every value whole.
+const ID_KEEP = 13;
+const NAME_KEEP = 24;
+
 /**
  * Draws Directory → Agents → Delegations from its view.
  */
@@ -68,22 +80,37 @@ class AgentDelegationsPage {
   }
 
   /**
+   * A value whole, or shortened with the whole of it in the title.
+   *
+   * @param value - the value
+   * @param keep - how many characters to show; 0 is all of them
+   * @returns a <code> element as HTML
+   */
+  static code(value: unknown, keep?: number): string {
+    return keep ? WebKit.shortened(String(value || ''), keep)
+      : '<code>' + WebKit.esc(value) + '</code>';
+  }
+
+  /**
    * One side of a delegation. An agent is a link to its page.
    *
    * @param name - the urn or the distinguished name
    * @param shown - an agent's display name, or ''
+   * @param short - optional; whether a row of a list draws it, shortened
    * @returns the HTML
    */
-  static party(name: unknown, shown?: unknown): string {
+  static party(name: unknown, shown?: unknown, short?: boolean): string {
     const esc = WebKit.esc;
     const text = String(name || '');
     if (!/^urn:uuid:/i.test(text)) {
-      return esc(text || '—');
+      return !text ? '—' : short ? WebKit.shortened(text, NAME_KEEP)
+        : esc(text);
     }
     const id = text.slice(9);
+    // A display name is a person's words and short: it is drawn whole.
     return (shown ? esc(shown) + '<br>' : '') +
       '<a href="/admin/agents?agent=' + esc(encodeURIComponent(id)) +
-      '"><code>' + esc(id) + '</code></a>';
+      '">' + AgentDelegationsPage.code(id, short ? ID_KEEP : 0) + '</a>';
   }
 
   /**
@@ -94,16 +121,18 @@ class AgentDelegationsPage {
    * @param heads - the keys of the headings
    * @param rows - the rows' HTML
    * @param empty - the key of what an empty one says
+   * @param classes - optional; each heading's class, or ''
    * @returns the HTML
    */
   static table(t: Json, caption: string, heads: string[], rows: string[],
-               empty: string): string {
+               empty: string, classes: string[] = []): string {
     const word = AgentDelegationsPage.word;
     return '<div class="wide">' +
       '<table class="grid" id="delegation-' + caption + '"><caption>' +
       word(t, caption) + '</caption><thead><tr>' +
-      heads.map(function (name: string): string {
-        return '<th>' + word(t, 'head', { name: name }) + '</th>';
+      heads.map(function (name: string, i: number): string {
+        return '<th' + (classes[i] ? ' class="' + classes[i] + '"' : '') +
+          '>' + word(t, 'head', { name: name }) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows.join('') ||
         '<tr><td colspan="' + heads.length + '">' + word(t, empty) +
         '</td></tr>') + '</tbody></table></div>';
@@ -114,12 +143,17 @@ class AgentDelegationsPage {
    *
    * @param cells - the cells
    * @param id - the delegation the row is, or ''
+   * @param classes - optional; each cell's class, or ''
    * @returns the HTML
    */
-  static row(cells: string[], id?: unknown): string {
+  static row(cells: string[], id?: unknown, classes: string[] = []):
+      string {
     return '<tr' + (id ? ' class="agent-delegation" data-id="' +
-      WebKit.esc(String(id)) + '"' : '') + '><td>' +
-      cells.join('</td><td>') + '</td></tr>';
+      WebKit.esc(String(id)) + '"' : '') + '>' +
+      cells.map(function (cell: string, i: number): string {
+        return '<td' + (classes[i] ? ' class="' + classes[i] + '"' : '') +
+          '>' + cell + '</td>';
+      }).join('') + '</tr>';
   }
 
   /**
@@ -134,29 +168,36 @@ class AgentDelegationsPage {
   static delegations(t: Json, caption: string, rows: Json[],
                      empty: string): string {
     const esc = WebKit.esc;
-    return AgentDelegationsPage.table(t, caption, ['id', 'delegator',
+    const page = AgentDelegationsPage;
+    // The id column is a little wider than its shortened value and does not
+    // wrap (`td.ident`); the four after it do not wrap either (`td.short`),
+    // since each value in them is already short.
+    const classes = ['ident', 'short', 'short', 'short', 'short'];
+    return page.table(t, caption, ['id', 'delegator',
       'delegate', 'sponsor', 'operations', 'state', 'expires'],
     rows.map(function (one: Json): string {
-      return AgentDelegationsPage.row([AgentDelegationsPage.link(one.id),
-        AgentDelegationsPage.party(one.delegator, one.delegatorName),
-        AgentDelegationsPage.party(one.delegate, one.delegateName),
-        esc(one.sponsor || '—'),
-        AgentDelegationsPage.texts(one.operations),
-        AgentDelegationsPage.word(t, 'state', { state: String(one.state) }),
-        esc(WebKit.instantText(one.expiresAt))], one.id);
-    }), empty);
+      return page.row([page.link(one.id, page.code(one.id, ID_KEEP)),
+        page.party(one.delegator, one.delegatorName, true),
+        page.party(one.delegate, one.delegateName, true),
+        one.sponsor ? WebKit.shortened(one.sponsor, NAME_KEEP) : '—',
+        page.texts(one.operations, NAME_KEEP),
+        page.word(t, 'state', { state: String(one.state) }),
+        esc(WebKit.instantText(one.expiresAt))], one.id, classes);
+    }), empty, classes);
   }
 
   /**
    * Values one a line, or a dash.
    *
    * @param values - the values
+   * @param keep - optional; how many characters of each to show, the whole
+   *   of it in the title; 0 or none is all of them
    * @returns the HTML
    */
-  static texts(values: unknown): string {
+  static texts(values: unknown, keep?: number): string {
     return ([] as unknown[]).concat(values as Json || []).map(
       function (one: unknown): string {
-        return '<code>' + WebKit.esc(one) + '</code>';
+        return AgentDelegationsPage.code(one, keep);
       }).join('<br>') || '—';
   }
 
@@ -321,9 +362,10 @@ class AgentDelegationsPage {
    *
    * @param t - the translator
    * @param v - the answer about one
+   * @param params - optional; what the paging links carry along
    * @returns the HTML
    */
-  static open(t: Json, v: Json): string {
+  static open(t: Json, v: Json, params: Json = {}): string {
     const esc = WebKit.esc;
     const word = AgentDelegationsPage.word;
     const agent = String(v.relationship.delegate || '').slice(9);
@@ -331,21 +373,29 @@ class AgentDelegationsPage {
       return esc(one.operation) + '<br><code>' + esc(one.resource) +
         '</code>';
     };
-    const sessions = AgentDelegationsPage.table(t, 'sessions',
+    // Each list that pages has a control of its own, on its own parameter.
+    const paged = function (paging: Json, html: string): string {
+      const nav = WebKit.pageNavPair(PAGE, params,
+        Object.assign({ pages: 1 }, paging || {}), t);
+      return nav.head + html + nav.foot;
+    };
+    const sessions = paged(v.sessionsPaging, AgentDelegationsPage.table(t,
+      'sessions',
       ['session', 'audience', 'opened', 'expires', 'live'],
       (v.sessions || []).map(function (one: Json): string {
         return AgentDelegationsPage.row(['<code>' + esc(one.id) + '</code>',
           esc(one.audience), esc(WebKit.instantText(one.openedAt)),
           esc(WebKit.instantText(one.expiresAt)),
           word(t, 'live', { live: one.live ? 'yes' : 'no' })]);
-      }), 'noSessions');
-    const waiting = AgentDelegationsPage.table(t, 'waiting',
+      }), 'noSessions'));
+    const waiting = paged(v.waitingPaging, AgentDelegationsPage.table(t,
+      'waiting',
       ['activity', 'asked', 'expires'],
       (v.waiting || []).map(function (one: Json): string {
         return AgentDelegationsPage.row([doing(one),
           esc(WebKit.instantText(one.at)),
           esc(WebKit.instantText(one.expiresAt))]);
-      }), 'noWaiting');
+      }), 'noWaiting'));
     const standing = AgentDelegationsPage.table(t, 'standing',
       ['activity', 'by', 'runs', 'expires', 'state'],
       (v.standing || []).map(function (one: Json): string {
@@ -387,16 +437,31 @@ class AgentDelegationsPage {
    * @param t - the translator
    * @param v - the answer about one
    * @param write - whether the reader may act
+   * @param query - optional; the page's query, whose paging the links keep
    * @returns the HTML
    */
-  static detail(t: Json, v: Json, write: boolean): string {
+  static detail(t: Json, v: Json, write: boolean, query: Json = {}):
+      string {
     const word = AgentDelegationsPage.word;
     const onward: Json[] = v.onward || [];
+    // Every paging link keeps the relationship and where the other lists
+    // are, as one host's page does.
+    const params: Json = { relationship: String(v.relationship.id || '') };
+    ['per', 'onwardPage', 'sessionsPage', 'waitingPage'].forEach(
+      function (name: string): void {
+        if (query[name]) {
+          params[name] = String(query[name]);
+        }
+      });
+    const nav = WebKit.pageNavPair(PAGE, params,
+      Object.assign({ pages: 1 }, v.onwardPaging || {}), t);
     const chain = (v.chain
       ? AgentDelegationsPage.delegations(t, 'chain', v.chain, 'empty')
-      : WebKit.note(word(t, 'noChain'))) +
+      : WebKit.note(word(t, 'noChain'))) + nav.head +
       AgentDelegationsPage.delegations(t, 'onward', onward, 'noOnward') +
-      (Number(v.onwardTotal) > onward.length ? WebKit.note(
+      nav.foot +
+      // An answer without the paging is a server older than the pager.
+      (!v.onwardPaging && Number(v.onwardTotal) > onward.length ? WebKit.note(
         word(t, 'moreOnward', { shown: onward.length,
                                 total: Number(v.onwardTotal) })) : '');
     // The acts are on the first tab, which is the one a form's answer opens.
@@ -405,7 +470,7 @@ class AgentDelegationsPage {
         (write ? AgentDelegationsPage.acts(t, v) : '')],
       ['chain', WebKit.frame(chain)],
       ['limits', WebKit.frame(AgentDelegationsPage.limits(t, v))],
-      ['use', WebKit.frame(AgentDelegationsPage.open(t, v))],
+      ['use', WebKit.frame(AgentDelegationsPage.open(t, v, params))],
       ['history', WebKit.frame(AgentDelegationsPage.history(t,
         v.relationship.history || []))]];
     return '<p><a href="' + PAGE + '">' +
@@ -433,7 +498,8 @@ class AgentDelegationsPage {
     const v = view || {};
     const lead = WebKit.note(AgentDelegationsPage.word(t, 'lead'));
     if (v.relationship) {
-      return lead + AgentDelegationsPage.detail(t, v, c.write === true);
+      return lead + AgentDelegationsPage.detail(t, v, c.write === true,
+                                                c.query || {});
     }
     return lead + AgentDelegationsPage.list(t, v);
   }

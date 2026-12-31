@@ -338,7 +338,7 @@ async function registered(s) {
                               encodeURIComponent(bot.id));
   const agent = record.agent || record;
   s.check('1. the assistant is registered, active, owned and sponsored by ' +
-    'Alice, and its OAuth client is its credential', function () {
+    'Alice, on its host, and acts as the host\'s OAuth client', function () {
     assert.ok(/^[0-9a-f-]{36}$/.test(bot.id), bot.id);
     assert.strictEqual(bot.urn, 'urn:uuid:' + bot.id);
     assert.strictEqual(agent.lifecycle, 'active', JSON.stringify(agent)
@@ -347,6 +347,7 @@ async function registered(s) {
     assert.ok(text.indexOf(s.people.alice.username) >= 0, 'its owner');
     assert.ok(text.indexOf(bot.client) >= 0, 'its client');
     assert.ok(text.indexOf('oauth-client') >= 0, 'the kind of credential');
+    assert.deepStrictEqual(agent.host, [bot.host], 'the host it names');
   });
   const activated = await rowsOf(s, 'agent.lifecycle', 0, function (row) {
     return JSON.stringify(row).indexOf(bot.id) >= 0;
@@ -443,10 +444,9 @@ async function signInApplication(s, jwks) {
         'oauthIdTokenSignedResponseAlg'), ['ES384']);
     }
   });
-  // It is a credential of the assistant, and the assistant's host moves
-  // onto it: a person grant counts a host only on the client that asks.
-  await kit.admin(s.base, '/agents/issueCredential', {
-    id: s.agents.assistant.id, kind: 'oauth-client', ref: w.web });
+  // The assistant's host moves onto it, and the assistant, which names
+  // the host and has no client of its own, acts as it (#3695): a person
+  // grant counts a host only on the client that asks.
   const host = s.agents.assistant.host;
   assert.ok(host, 'the assistant has no host');
   const moved = await kit.admin(s.base, '/agent-hosts/update', {

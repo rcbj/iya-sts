@@ -597,10 +597,27 @@ class IdentityAssertionIssue {
       return IdentityAssertionIssue.refusal(made.problem.code,
         made.problem.error, made.problem.sentence);
     }
-    log.debug("Leaving IdentityAssertionIssue.actorOf(). " + !!made.act);
+    // AN ACCESS TOKEN ANOTHER CLIENT WAS ISSUED (RFC 10092's subject) BEGINS
+    // THE CHAIN WITH THAT CLIENT (rcbj, 2026-12-30; #443): the person signed
+    // in to it, and the agent now acting is the next party, so the client is
+    // nested beneath the agent as every agent path nests it
+    // (`agent_act_chain.ts`, *The parties before the first agent*). Not
+    // where it is the agent's own client, nor where the chain would pass
+    // `oauth2.actorChainDepth`: a chain is carried whole or as it was.
+    let act = made.act;
+    if (act && inbound === undefined && claims.typ === 'Bearer') {
+      const chain = require('./agent_act_chain');
+      const longer = chain.withPriorParties(act, chain.signInClient(claims,
+        true, require('./oauth2_bcp').enabled(),
+        String(input.issuer || '')));
+      if (longer !== act && !ActorProfile.chainProblem(longer)) {
+        act = longer;
+      }
+    }
+    log.debug("Leaving IdentityAssertionIssue.actorOf(). " + !!act);
     return { ok: true, claims: Object.assign({ sub_profile: 'user' },
       agent.agentId ? { client_profile: 'ai_agent' } : {},
-      made.act ? { act: made.act } : {}) };
+      act ? { act: act } : {}) };
   }
 
   // The sign-in the target's record asks for (section 9.3). A stale or weak

@@ -287,6 +287,11 @@ interface AgentConfirmation {
   // 2026-12-29): `agent_act_chain.ts`'s `onRelationship()` names each
   // where it acted. Never read off a presented chain.
   standIns?: { sub: string, relationshipId: string }[];
+  // The verified claims of this realm's own token presented on a
+  // relationship, read for what came before its first agent (rcbj,
+  // 2026-12-30; `agent_act_chain.ts`'s `priorParties()`). Absent where the
+  // token is not one this realm verified.
+  priorFrom?: any;
 }
 
 interface AgentProjectionAnswer {
@@ -806,6 +811,15 @@ class WsTrust {
               (confirmation && confirmation.standIns) || [])
           : agentActChain.issuedAct(act, issuedSub, issuer,
               String(clientId || ''));
+        // And beneath it what came before the first agent, as the token
+        // endpoint nests it (rcbj, 2026-12-30): off the verified token this
+        // realm issued, presented on the relationship, and never twice.
+        if (claims.relationshipId && confirmation &&
+            confirmation.priorFrom && agentActChain.forPerson(issuedSub)) {
+          tokenAct = agentActChain.withPriorParties(tokenAct,
+            agentActChain.priorParties(confirmation.priorFrom, true,
+                                       namespaced, String(issuer || '')));
+        }
       } catch (e) {
         // The chain could not be asked. The delegates act stays,
         // which is what a token about a person already carries.
@@ -1430,12 +1444,19 @@ class WsTrust {
         const agentActChain = require('../oauth-oidc/agent_act_chain');
         const relationshipId = this.agentClaimText(
           confirmation && confirmation.relationshipId);
-        const tokenAct = relationshipId
+        let tokenAct = relationshipId
           ? agentActChain.onRelationship(act, issuedSub, issuer,
               String(clientId || ''), relationshipId,
               (confirmation && confirmation.standIns) || [])
           : agentActChain.issuedAct(act, issuedSub, issuer,
               String(clientId || ''));
+        // What came before the first agent, as `jwtDraft()` nests it.
+        if (relationshipId && confirmation && confirmation.priorFrom &&
+            agentActChain.forPerson(issuedSub)) {
+          tokenAct = agentActChain.withPriorParties(tokenAct,
+            agentActChain.priorParties(confirmation.priorFrom, true,
+              this.clientSubjectsNamespaced(), issuer));
+        }
         if (tokenAct !== act) {
           const flat = this.flattenIssuedAct(tokenAct);
           if (flat.length) {
@@ -5470,6 +5491,10 @@ class WsTrust {
         relationshipText) : [];
     if (recorded.length) {
       confirmation.standIns = recorded;
+    }
+    if (relationshipText && held.agentToken &&
+        typeof held.agentToken === 'object') {
+      confirmation.priorFrom = held.agentToken;
     }
     answer = {
       ok: true, applies: true, errorCode: '', why: '',
