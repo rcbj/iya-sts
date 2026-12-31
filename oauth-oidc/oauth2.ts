@@ -5749,6 +5749,9 @@ class OAuth2Server {
       // THE GRANT LIMITS ARE COUNTED AGAINST (#432 phase 5), inside the JWE,
       // carried unchanged through every refresh — see accessToken().
       limits_grant: opts.limits_grant ? String(opts.limits_grant) : undefined,
+      // Exchanged from a token about nobody this service knows (#3711),
+      // inside the JWE: no refresh of it comes with an ID Token either.
+      about_nobody: opts.about_nobody ? true : undefined,
       // THE DELEGATION AN AGENT'S EXCHANGE STOOD ON (#3028), inside the JWE
       // and carried unchanged through every refresh, which decides it again.
       agent_binding: opts.agentBinding || undefined,
@@ -6121,6 +6124,11 @@ class OAuth2Server {
   // beside it: a token about an agent carries no username, or the agent's own
   // subject as one.
   //
+  // NOR IS SOMEBODY THIS SERVICE DOES NOT KNOW (#3711). In development a token
+  // nobody can verify may be exchanged, and it may name anybody. The exchange
+  // says so (`about_nobody`, from `exchangeAboutNobody()`), and the refresh
+  // token of one carries it on.
+  //
   // The `openid` scope stays on the access token and in the answer's `scope`:
   // it is what was granted (RFC 6749 section 5.1), and it opens UserInfo,
   // which answers such a token with its `sub` alone.
@@ -6129,11 +6137,16 @@ class OAuth2Server {
    * Whether what a grant issues is about somebody an ID Token may be about.
    *
    * @param opts - the grant's facts, as `idToken()` is given them
-   * @returns false for a client, an agent or a workload acting as itself
+   * @returns false for a client, an agent or a workload acting as itself, and
+   *   for a subject that is nobody this service knows
    */
   private aboutPerson(opts: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.aboutPerson().");
+    if (opts.about_nobody) {
+      log.debug("Leaving OAuth2Server.aboutPerson(). Nobody known.");
+      return false;
+    }
     if (opts.about_person) {
       log.debug("Leaving OAuth2Server.aboutPerson(). Told apart.");
       return true;
@@ -8532,6 +8545,34 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.exchangedUser().");
     return Object.assign(userFor(claims.username), sub ? { sub: sub } : {});
+  }
+
+  // WHETHER AN EXCHANGE IS ABOUT NOBODY THIS SERVICE KNOWS (#3711). Known is:
+  //   * a person with an entry in this realm, by the token's subject or by the
+  //     name beside it. An entry made only because an unverified token named
+  //     somebody is no such person (`helpers.personIsEstablished()`), so the
+  //     same token presented twice is answered alike;
+  //   * the person behind a subject only one client is told, and whoever a
+  //     declared issuer's assertion or a Kerberos ticket names. The caller has
+  //     found those and does not ask.
+  // A client, an agent or a workload is `aboutPerson()`'s, and not this one's.
+  // In a process with no directory a token of its own is taken at its word.
+  private exchangeAboutNobody(claims: Json, verified: boolean): boolean {
+    const { log, hasSubjectResolver } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeAboutNobody().");
+    const sub = String((claims && claims.sub) || '');
+    const username = String((claims && claims.username) || '');
+    if (!this.aboutPerson({ sub: sub, username: username })) {
+      log.debug("Leaving OAuth2Server.exchangeAboutNobody(). No person.");
+      return false;
+    }
+    const known = hasSubjectResolver()
+      ? [username, sub].some(function (one: string): boolean {
+        return helpers.personIsEstablished(one);
+      })
+      : verified && !!username;
+    log.debug("Leaving OAuth2Server.exchangeAboutNobody(). " + !known);
+    return !known;
   }
 
   // WHAT THE PERSON A TOKEN OF THIS REALM NAMES IS CALLED NOW, off its
@@ -23366,6 +23407,7 @@ class OAuth2Server {
         // The grant its details' limits are counted against (#432 phase 5),
         // so a renewed token is the same budget.
         limits_grant: claims.limits_grant || undefined,
+        about_nobody: claims.about_nobody === true || undefined,
         // The delegation it stands on, and what the first token said of it
         // (#3028): a renewed token that dropped them would be the person's
         // own, with nothing to say an agent holds it.
@@ -25722,8 +25764,12 @@ class OAuth2Server {
       // An assertion's subject was recorded where it was verified (#114,
       // `assertionSubject()`), with what vouched for it.
       // A Kerberos subject was recorded where it was accepted (#658).
+      // Asked before it is recorded, which makes an entry in development.
+      const aboutNobody = !subjectAssertion && !subjectKerberos &&
+        !behind.person && self.exchangeAboutNobody(subject, subjectVerified);
       if (!subjectAssertion && !subjectKerberos) {
         stats.recordAuthentication({
+          toldOnly: aboutNobody,
           presented: subject.username || subject.sub || 'urn:sts:exchanged',
           protocol: 'OAuth 2.0', method: 'token exchange (RFC 8693)',
           sub: subject.sub || '', client_id: client.client_id,
@@ -26550,6 +26596,7 @@ class OAuth2Server {
         exchanged = await issue({
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
+          about_nobody: aboutNobody || undefined,
           about_person: behind.person || undefined,
           about_username: behind.username || undefined,
           user: self.exchangedUser(subject),
