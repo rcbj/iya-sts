@@ -26,6 +26,9 @@ leaves it to "the policy of the authorization server", and WS-Trust describes
 only what a requester *asks for*. Active Directory's answer for Kerberos is a
 handful of account attributes.
 
+A delegation to an AI agent is a record of its own, decided in the same
+exchanges: see [Agent delegation](agent-delegation.md).
+
 iya-sts answers the question **once, for all four protocols**:
 
 * the same settings on the same directory entries;
