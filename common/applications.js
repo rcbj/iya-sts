@@ -174,6 +174,9 @@ const audit = require('./audit');
 // `errorCodes.mark()` on the RESULT OBJECT — so a caller can read it with
 // `errorCodes.codeOf(result)` and the JSON a client receives is unchanged.
 const errorCodes = require('./error_codes');
+// OIDC Core section 8's two and the Ephemeral Subject Identifier draft's: what
+// oauthSubjectType takes. `subjectTypeReading()` reads a stored one.
+const SUBJECT_TYPES = ['public', 'pairwise', 'ephemeral'];
 // The unit an import refused after its create is rolled back by (#1590 P8).
 const writeScope = require('../persistence/write_scope');
 // A leaf over `config` (#704): the client-secret sweep's slices.
@@ -222,6 +225,7 @@ const OAuthModel = require('../oauth-oidc/oauth_model');
 // i18n. It requires nothing that requires this file.
 const LocalizedText = require('./localized_text');
 const logInterval = require('./log_interval');
+const SaidOnce = require('./said_once');
 
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
@@ -1932,7 +1936,7 @@ const ATTRIBUTE_CHOICES = {
     return helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS);
   },
   oauthSubjectType: function () {
-    return ['public', 'pairwise', 'ephemeral'];
+    return SUBJECT_TYPES.slice(0);
   },
   oauthTokenEndpointAuthSigningAlg: function () {
     return helpers.offeredJwsAlgs(stsCrypto.JWS_SIGNING_ALGS);
@@ -6680,9 +6684,10 @@ function oidcSubjectMetadataProblem(values) {
     text[members[i]] = String(value || '').trim();
   }
   if (text.subject_type &&
-      ['public', 'pairwise', 'ephemeral'].indexOf(text.subject_type) < 0) {
+      SUBJECT_TYPES.indexOf(text.subject_type) < 0) {
     log.debug("Leaving oidcSubjectMetadataProblem(). An unknown type.");
-    return refusal('subject_type', '"' + text.subject_type + '" is not ' +
+    return refusal('subject_type', '"' + text.subject_type.slice(0, 60) +
+                   '" is not ' +
                    'one this service supports; subject_types_supported is ' +
                    '["public", "pairwise", "ephemeral"] (OIDC Core section ' +
                    '8; the Ephemeral Subject Identifier draft, #149).');
@@ -8220,7 +8225,7 @@ function stepUpAttributeProblem(attribute, value) {
     log.debug("Leaving stepUpAttributeProblem(). acr values.");
     return bad.length
       ? { code: 'STS-REG-0140',
-          message: attribute + ': ' + bad.map(function (one) {
+          message: attribute + ': ' + bad.slice(0, 3).map(function (one) {
             return JSON.stringify(one.slice(0, 60));
           }).join(', ') + ' cannot be an acr value. A value is printable ' +
           'ASCII with no double quote or backslash, because it is repeated ' +
@@ -8240,8 +8245,118 @@ function stepUpAttributeProblem(attribute, value) {
   return null;
 }
 
-// What an entry requires, in `step_up.js`'s shape. A value an `ldapmodify`
-// left that the grammar refuses is dropped with a warning rather than
+// ---------------------------------------------------------------------------
+// THE SAME GRAMMAR FOR A VALUE WRITTEN OVER LDAP. The attributes below say how
+// a client is told who somebody is and what an API asks of a sign-in. The LDAP
+// add and modify handlers ask this of them, and it is the console's own check,
+// so the two doors take the same values.
+//
+// **THE VALUE ALONE IS ASKED, NEVER THE ENTRY.** A pairwise client whose
+// redirect URIs are on several hosts needs a sector URI, and the console says
+// so because it writes one attribute at a time to an entry it can read. An
+// LDIF writes them in its own order, so a rule about the set could refuse a
+// correct one part way; such a client is refused when a token is issued
+// (`oauth-oidc/pairwise_subjects.ts`).
+// ---------------------------------------------------------------------------
+const LDAP_CHECKED_ATTRIBUTES = ['oauthSubjectType', 'oauthStepUpAcrValues',
+                                 'oauthStepUpMaxAge'];
+
+/**
+ * Returns an attribute's values as stored, AN EMPTY ONE INCLUDED, which is
+ * where it differs from valuesOf().
+ *
+ * @param value - one value, a list of them, or nothing
+ * @returns the values, as strings
+ */
+function rawValuesOf(value) {
+  log.debug("Entering rawValuesOf().");
+  log.debug("Leaving rawValuesOf().");
+  return [].concat(value === undefined || value === null ? [] : value)
+    .map(String);
+}
+
+/**
+ * Says why the values of a single-valued attribute may not be written over
+ * LDAP, or answers '' when they may. Only what the write changes is asked
+ * about, so an entry already holding a wrong value, or several, can still be
+ * changed: a value it adds, the first value where that changes, and a second
+ * value or a new order.
+ *
+ * @param key - the attribute as the client named it, with any option
+ * @param row - its `name` in the schema and what it `takes`, for the sentence
+ * @param sent - the values as they would be
+ * @param held - the entry before the write, by lower-cased name, or null
+ * @param problemOf - says what is wrong with one value, or answers ''
+ * @returns the refusal sentence, or ''
+ */
+function singleValueWriteProblem(key, row, sent, held, problemOf) {
+  log.debug("Entering singleValueWriteProblem(). " + row.name);
+  const before = rawValuesOf((held || {})[key.toLowerCase()]);
+  const values = rawValuesOf(sent);
+  const added = values.filter(function (one) {
+    return before.indexOf(one) < 0;
+  });
+  if (key.indexOf(';') >= 0) {
+    log.debug("Leaving singleValueWriteProblem(). An option.");
+    return added.length ? row.name + ' takes no attribute option. Write it ' +
+      'under its own name.' : '';
+  }
+  const asked = added.concat(values[0] !== before[0] ? values.slice(0, 1)
+                                                     : []);
+  const problem = asked.map(problemOf).filter(Boolean)[0] || '';
+  // Several held already may stay or lose some; one more, one twice, or the
+  // same in another order is refused. An empty value counts as a value.
+  let next = 0;
+  before.forEach(function (one) {
+    next += next < values.length && one === values[next] ? 1 : 0;
+  });
+  if (!problem && values.length > 1 && next < values.length) {
+    log.debug("Leaving singleValueWriteProblem(). A second value.");
+    return row.name + ' holds one value' + row.takes + '. Replace the value ' +
+      'it holds rather than adding another.';
+  }
+  log.debug("Leaving singleValueWriteProblem(). " +
+            (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
+// An attribute's name as the client sent it, lower-cased, without its options.
+function withoutOptions(key) {
+  log.debug("Entering withoutOptions().");
+  log.debug("Leaving withoutOptions().");
+  return String(key).split(';')[0].toLowerCase();
+}
+
+/**
+ * Says why the checked attributes of an application's entry may not be written
+ * over LDAP as they are, or answers '' when they may: see
+ * singleValueWriteProblem().
+ *
+ * @param attributes - what the write gives values to, as it would be, by
+ *   attribute name
+ * @param held - the entry before the write, by lower-cased name, or null
+ * @returns the refusal sentence, or ''
+ */
+function checkedValueWriteProblem(attributes, held) {
+  log.debug("Entering checkedValueWriteProblem().");
+  const problem = Object.keys(attributes || {}).map(function (key) {
+    const name = LDAP_CHECKED_ATTRIBUTES.filter(function (one) {
+      return one.toLowerCase() === withoutOptions(key);
+    })[0];
+    return name ? singleValueWriteProblem(key, { name: name, takes: '' },
+      attributes[key], held, function (one) {
+        const stepUp = stepUpAttributeProblem(name, one);
+        return stepUp ? stepUp.message
+                      : oidcSubjectAttributeProblem(name, one, null);
+      }) : '';
+  }).filter(Boolean)[0] || '';
+  log.debug("Leaving checkedValueWriteProblem(). " +
+            (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
+// What an entry requires, in `step_up.js`'s shape. A stored value that the
+// grammar refuses is dropped with a warning rather than
 // enforced: a requirement no token could meet would lock the resource with
 // nothing on its page to say why.
 /**
@@ -9149,7 +9264,11 @@ function attributesFor(record) {
   // refused at setField() and cannot get here.
   Object.keys(record.fields).forEach(function (name) {
     if (attributes[name] === undefined) {
-      attributes[name] = valuesOf(record.fields[name]);
+      // Several subject types are written back as they were read, an empty
+      // one included: which of them is meant is an administrator's to say.
+      attributes[name] = name === 'oauthSubjectType' &&
+        Array.isArray(record.fields[name])
+        ? record.fields[name].slice(0) : valuesOf(record.fields[name]);
     }
   });
   // Two operational counts that are NOT attributes and must not become them:
@@ -9249,9 +9368,35 @@ function allValues(attributes, name) {
   return (values || []).map(function (one) { return String(one); });
 }
 
+// The different values a stored `oauthSubjectType` holds, as they are spelt:
+// each trimmed, an empty one included.
+function distinctTypes(stored) {
+  log.debug("Entering distinctTypes().");
+  const values = !Array.isArray(stored) ? [stored]
+    : (stored.length ? stored : ['']);
+  const out = Array.from(new Set(values.map(function (one) {
+    return String(one === undefined || one === null ? '' : one).trim();
+  })));
+  log.debug("Leaving distinctTypes(). " + out.length);
+  return out;
+}
+
+// What those values mean, each meaning once: nothing at all and `public` in
+// any case are `public`, and every other value is itself.
+function meantTypes(held) {
+  log.debug("Entering meantTypes().");
+  const out = Array.from(new Set(held.map(function (one) {
+    return !one || one.toLowerCase() === 'public' ? 'public' : one;
+  })));
+  log.debug("Leaving meantTypes(). " + out.length);
+  return out;
+}
+
 /**
  * Converts an entry's attributes into a record, reading attribute names
- * case-insensitively.
+ * case-insensitively. A single-valued attribute is its first value, except an
+ * `oauthSubjectType` whose values mean different types: all of them are kept,
+ * for `subjectTypeReading()` to say so.
  *
  * @param attributes - the entry's attributes
  * @returns the record
@@ -9294,7 +9439,10 @@ function recordFromAttributes(attributes) {
     if (!values.length) {
       return;
     }
-    record.fields[row.name] = row.kind === 'multi' ? values : values[0];
+    record.fields[row.name] = row.kind === 'multi' ||
+      (row.name === 'oauthSubjectType' &&
+       meantTypes(distinctTypes(values)).length > 1)
+      ? values : values[0];
   });
   // What its credentials were when it was read, for save() to compare with
   // (#221 P5). Not enumerable: it is not a field and never written.
@@ -12192,7 +12340,8 @@ function registrationOf(clientId) {
   });
   // OIDC Core sections 8 and 9's three (#118), the same way.
   Object.keys(OIDC_SUBJECT_ATTRIBUTES).forEach(function (member) {
-    const held = fields[OIDC_SUBJECT_ATTRIBUTES[member]];
+    // The first of several, as `clientConfigOf()` reads it.
+    const held = [].concat(fields[OIDC_SUBJECT_ATTRIBUTES[member]])[0];
     if (held !== undefined && String(held).trim()) {
       document[member] = String(held);
     } else {
@@ -12390,6 +12539,107 @@ function registeredNameOf(clientId) {
   return String(document.client_name || '');
 }
 
+// ---------------------------------------------------------------------------
+// THE ONE READING OF A STORED SUBJECT TYPE. Every reader takes it from
+// `clientConfigOf()`, whose `subject_type` and `subject_type_known` are this
+// function's answer. White space around a value is not part of it; nothing at
+// all is `public`, OIDC Core section 8's default; `public` is taken in any
+// case, because a client that spells it so is served correctly; and every
+// other value must be spelt as it is registered.
+//
+// SEVERAL VALUES ARE JUDGED BY WHAT THEY MEAN. Those that all mean one type
+// are that type: `public` beside `Public`, or beside an empty value, is
+// `public`. Those that mean different types are not known, whatever each of
+// them is, because nothing says which was meant. `type` is then what the first
+// says, which is what the client is told.
+//
+// AN UNKNOWN VALUE IS SERVED AS PUBLIC HERE, and several as the first of them,
+// and either is warned of. Nothing is refused on this release line and no
+// `sub` changes; an unknown value is never read as `pairwise`, which would
+// change the `sub` the client's people are known by.
+//
+// A VALUE UNDER AN ATTRIBUTE OPTION (`oauthSubjectType;binary`) IS A VALUE TOO,
+// after the attribute's own: no write stores one now, but an entry may hold
+// one. It is counted for the warning alone: the attribute's own values, or
+// `public` where there are none, still say what the client is told.
+//
+// THE WARNING IS ONE LINE PER APPLICATION AND VALUE PER PROCESS, never one per
+// request, and one more if the value comes back after the application was read
+// as right (`said_once.ts`). It is bounded, and past the bound one last line
+// says that no more are named.
+// ---------------------------------------------------------------------------
+const MAX_SUBJECT_TYPE_WARNINGS = CommonProperties.MAX_SUBJECT_TYPE_WARNINGS;
+const subjectTypeWarned = new SaidOnce(MAX_SUBJECT_TYPE_WARNINGS);
+
+/**
+ * Reads a stored `oauthSubjectType`.
+ *
+ * @param stored - the attribute's value, or its values, or undefined
+ * @param optioned - the values held under an option of the attribute, or none
+ * @returns `type`, the subject type or the value as it is held, trimmed (the
+ *   first of several); `known`, false where that is no subject type this
+ *   service has or where the values mean several; and `held`, every different
+ *   value as it is spelt
+ */
+function subjectTypeReading(stored, optioned) {
+  log.debug("Entering subjectTypeReading().");
+  const own = distinctTypes(stored);
+  // The attribute's own come first, so `type` is always what they say.
+  const held = optioned && optioned.length
+    ? distinctTypes(own.concat(optioned)) : own;
+  const meant = meantTypes(held);
+  const type = meant[0];
+  const known = meant.length === 1 && SUBJECT_TYPES.indexOf(type) >= 0;
+  log.debug("Leaving subjectTypeReading(). " + known);
+  return { type: type, known: known, held: held };
+}
+
+// The values an entry holds under an option of `oauthSubjectType`, or null.
+// HOT: once per read of a client's configuration, so no Entering/Leaving pair,
+// which would drown the log.
+function optionedSubjectTypes(entry) {
+  const attributes = (entry && entry.attributes) || {};
+  let out = null;
+  Object.keys(attributes).forEach(function (key) {
+    if (key.indexOf(';') > 0 && withoutOptions(key) === 'oauthsubjecttype') {
+      out = (out || []).concat(attributes[key] || []);
+    }
+  });
+  return out;
+}
+
+// Names an application whose subject type is not known, once.
+function warnSubjectType(identifier, held, optioned) {
+  log.debug("Entering warnSubjectType().");
+  const due = subjectTypeWarned.due([realms.currentId(), identifier], held);
+  if (!due) {
+    log.debug("Leaving warnSubjectType(). Said.");
+    return;
+  }
+  if (due === 'last') {
+    log.warn(errorCodes.tag('STS-REG-0396') + 'applications: more than ' +
+             MAX_SUBJECT_TYPE_WARNINGS + ' applications hold an ' +
+             'oauthSubjectType that is not one subject type; no more are ' +
+             'named by this process.');
+    log.debug("Leaving warnSubjectType(). The last.");
+    return;
+  }
+  log.warn(errorCodes.tag('STS-REG-0396') + 'applications: ' +
+           JSON.stringify(String(identifier).slice(0, 200)) + ' in realm ' +
+           JSON.stringify(realms.currentId()) + ' holds ' +
+           held.slice(0, 5).map(function (one) {
+             return JSON.stringify(one.slice(0, 60));
+           }).join(' and ') +
+           (optioned ? ', counting what is under an attribute option,' : '') +
+           (held.length > 1 ? ' in oauthSubjectType, which takes one value; ' +
+             'the client is served as the first says. '
+             : ' in oauthSubjectType, which is not one of ' +
+               SUBJECT_TYPES.join(', ') + '; the client is told the public ' +
+               'subject identifier. ') +
+           'Correct or clear the attribute.');
+  log.debug("Leaving warnSubjectType(). Said now.");
+}
+
 /**
  * Returns what a client is allowed to do, as the security checks read it:
  * redirect URIs (confirmed ones only in product), authentication method, logout
@@ -12415,11 +12665,20 @@ function clientConfigOf(identifier) {
              frontchannel_logout_session_required: false,
              backchannel_logout_uri: '',
              backchannel_logout_session_required: false,
-             subject_type: 'public', sector_identifier_uri: '',
+             subject_type: 'public', subject_type_known: true,
+             sector_identifier_uri: '',
              token_endpoint_auth_signing_alg: '',
              client_secret: '' };
   }
   const fields = loaded.record.fields;
+  const optioned = optionedSubjectTypes(loaded.entry);
+  const subjectType = subjectTypeReading(fields.oauthSubjectType, optioned);
+  const typed = String(loaded.record.identifier || identifier);
+  if (subjectType.known) {
+    subjectTypeWarned.forget([realms.currentId(), typed]);
+  } else {
+    warnSubjectType(typed, subjectType.held, !!optioned);
+  }
   // RFC 7591 section 2 makes client_secret_basic the default when a
   // REGISTRATION omits the member — so an omission means confidential for a
   // registered client and says nothing at all for one that was created by hand.
@@ -12556,8 +12815,10 @@ function clientConfigOf(identifier) {
     // an application answers to several.
     identifier: String(loaded.record.identifier || ''),
     // OIDC Core sections 8 and 9 (#118), spelled as the registration members.
-    // An empty subject_type is `public`, the section 8 default.
-    subject_type: String(fields.oauthSubjectType || '').trim() || 'public',
+    // `subjectTypeReading()`'s answer: `subject_type_known` is false for a
+    // stored value that is no subject type.
+    subject_type: subjectType.type,
+    subject_type_known: subjectType.known,
     sector_identifier_uri: fields.oauthSectorIdentifierUri === undefined
       ? '' : String(fields.oauthSectorIdentifierUri),
     token_endpoint_auth_signing_alg:
@@ -22350,6 +22611,7 @@ module.exports = {
   TOKEN_ENDS_SWEEP_JOB: TOKEN_ENDS_SWEEP_JOB,
   registrationOf: registrationOf,
   clientConfigOf: clientConfigOf,
+  subjectTypeReading: subjectTypeReading,
   registrationUriProblem: registrationUriProblem,
   // RFC 9701 section 6 — the check, the tables it checks against, and which
   // attribute holds which member. `oauth-oidc/introspection_jwt.ts` and the
@@ -22425,6 +22687,7 @@ module.exports = {
   authorizationDetailsAttributeProblem: authorizationDetailsAttributeProblem,
   accessTypeWriteProblem: accessTypeWriteProblem,
   stepUpAttributeProblem: stepUpAttributeProblem,
+  checkedValueWriteProblem: checkedValueWriteProblem,
   stepUpRequirementOf: stepUpRequirementOf,
   audienceNamesEntry: audienceNamesEntry,
   requestUriProblem: requestUriProblem,

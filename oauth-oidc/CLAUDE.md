@@ -6365,6 +6365,31 @@ the decisions rcbj made on #118:
   * The ID Token, UserInfo and the Logout Tokens (`noteClient()`) all name the
     pairwise `sub`. The access token keeps the public one, because UserInfo
     looks the person up by it.
+* **A stored `oauthSubjectType` has ONE reading**, `subjectTypeReading()` in
+  `common/applications.js`, which `clientConfigOf()` answers as `subject_type`
+  and `subject_type_known`. No reader looks at the attribute itself.
+  * Nothing or white space is `public`; `public` is taken in any case, since a
+    client that spells it so is served correctly; `pairwise` and `ephemeral` are
+    taken as they are spelt. Anything else is NOT KNOWN, and `subject_type` is
+    then the value held, so nothing takes it for `pairwise`: that would change
+    the `sub` its people are known by.
+  * **Several values are judged by what they MEAN** (`meantTypes()`): `public`
+    beside `Public` or an empty one is `public`, known and not warned of.
+    Values that mean different types are NOT KNOWN: `recordFromAttributes()`
+    keeps them all on the record, `subject_type` is what the FIRST says, and a
+    write of another attribute writes them back.
+  * **A value under an attribute option (`oauthSubjectType;binary`) counts as
+    one**, after the attribute's own (`optionedSubjectTypes()`), for the
+    warning alone: `subject_type` is what the attribute itself says.
+    No write stores one, and the registry's next write of the entry drops it.
+  * `STS-REG-0396` names the application once per value, realm and process, and
+    again if the value comes back after the client was read as known
+    (`common/said_once.ts`). It is bounded (`MAX_SUBJECT_TYPE_WARNINGS`) and has
+    no timer.
+  * **A client whose type is not known is served as `public` on this release
+    line**, or as the first of several: nothing is refused and no `sub`
+    changes.
+  * `tests/application_subject_type_read.js`.
 * **UserInfo takes the token in a form body** (RFC 6750 section 2.2,
   `presentedAccessToken(…, { formBody: true })`). Both places at once is refused.
 

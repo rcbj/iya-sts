@@ -5136,11 +5136,43 @@ at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
 
+## The names taken for an attribute
+
+**An entry is an object with a member per attribute, so a name every object
+answers to is not taken for one** (`objectNameRefusal()`, `STS-LDAP-0313`,
+undefinedAttributeType, 17): an add, a modify and a rename are asked, before
+anything is stored, about every type they GIVE, the RDN's own included, in any
+case and with any option. `namesObjectMember()` asks `Object.prototype` and
+keeps no list; today it knows `constructor` and `__proto__`, since a type is
+held lower-cased. Taking one away is never refused, because a store may hold
+one, and `knownName()` keeps a custom attribute from being called by one.
+
+**A table looked up by a name a client chose has no prototype, or the lookup is
+of the object's own members**: `CANONICAL_NAMES`, `EQUALITY_INDEXED`,
+`matchable()`, `toSearchEntry()`, `attributeSnapshot()`, the compare handler
+and `persistence/directory_merge.js`. A new table of that kind is made the same
+way. Stored entries are NOT converted: a row read back from a store is a plain
+object, so a new lookup by a client's name asks `hasOwnProperty`.
+`tests/ldap_attribute_names.js` holds all of it.
+
 ## Two things a write or a policy says in its own words (2026-12-23)
 
 `pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
 application attribute others read (`STS-REG-0382`), as the console does; a value
-already there can be taken off. `policyNames()` asks which groups a policy names
+already there can be taken off. **`checkedValueRefusal()` is the same
+pattern for `oauthSubjectType`, `oauthStepUpAcrValues` and `oauthStepUpMaxAge`
+(`STS-REG-0395`, 19)**: `applications.checkedValueWriteProblem()` runs the
+console's own check of each value a write ADDS and of a first value it changes,
+refuses a second value or a new order (an empty value counts as a value) and an
+attribute option (`;binary`), and leaves a held one alone; taking a value away
+is never refused. An add is asked about every value sent, a type named twice
+included (`ldapValuesByType()`), and stores nothing for a type sent with no
+values, so what is stored is what was asked about.
+It asks about the value and never about the entry: the sector rule needs the
+redirect URIs and the sector URI too, an LDIF writes them in any order, and
+`pairwise_subjects.ts` refuses such a client at issuance. Both
+are asked by the add and modify handlers and not by `putEntry()`, so no internal
+writer meets them. `policyNames()` asks which groups a policy names
 of the parsed document, so an escaped or CDATA name is the name the PDP
 compares.
 
