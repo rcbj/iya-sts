@@ -1259,6 +1259,24 @@ function childMain() {
          'O14e. once: the same answer again is shown here',
          r.status + ' ' + where(r));
 
+    // And the realm's own ceiling on what it fetches for such clients, every
+    // host and caller together: past it, one more is not dialled.
+    set('clientIdMetadataUnlistedPerMinute', '1');
+    const C1 = 'https://ceiling-one.example/c';
+    const C2 = 'https://ceiling-two.example/c';
+    pages[C1] = { body: document(C1) };
+    pages[C2] = { body: document(C2) };
+    await admit(C1);
+    r = await admit(C2);
+    note(r && r.code === 'STS-OAUTH-1137' && r.transient === true &&
+         dials(C2) === 0,
+         'O14f. past the realm\'s ceiling a document is not fetched, and ' +
+         'the client may try again', JSON.stringify(r));
+    set('clientIdMetadataUnlistedPerMinute', '600');
+    r = await admit(C2);
+    note(r === null && dials(C2) === 1,
+         'O14g. under it, the same document is fetched', JSON.stringify(r));
+
     const heldNow = require(ROOT + '/common/realms')
       .handleFor('oauth2.clientIdDocuments');
     const rowCount = heldNow ? heldNow.dump('default').length : 0;
