@@ -909,5 +909,7 @@ class CommonProperties {
   static readonly NEWEST_CAP = 1000;
   // common/yubiotp_store.ts
   static readonly NONCE_CAP = 10000;
+  // common/applications.js: the applications and values one process names
+  static readonly MAX_SUBJECT_TYPE_WARNINGS = 1000;
 }
 export = CommonProperties;
