@@ -33,9 +33,70 @@
 //
 // THE FOUR PROOFS rcbj asked for are an RFC 8693 `actor_token` the agent
 // signs with its own key, a JWT-SVID, mutual TLS with the agent's own
-// certificate, and the agent's own key as its DPoP key. THIS ROUND IMPLEMENTS
-// THE JWT-SVID ONLY; the other three answer STS-AGENT-1042, marked
-// TRANSITIONAL below, until later rounds of #3597 fill them in.
+// certificate, and the agent's own key as its DPoP key. All four are here,
+// and each names the agent by a credential the register holds for it:
+//
+//   kind          what it carries                 the credential it matches
+//   jwt-svid      `svid`                          `spiffe`, its SPIFFE ID
+//   actor-token   `token` (and `tokenType`,       `public-key`, the RFC 9278
+//                 `request`)                      thumbprint of its `jwk`
+//   dpop          `proof`: `dpop.ts`'s            `public-key`, the same
+//                 `verifyProof()` answer          thumbprint, of its key
+//   mtls          `request`: the TLS connection   `certificate`, the SHA-256
+//                                                 of the DER it presented
+//
+// A `public-key` credential is the key's thumbprint and never the key (rcbj,
+// 2026-12-29: keep no key material that is not needed), the way a
+// `certificate` credential is a fingerprint. So the key travels with the
+// proof: a DPoP proof always carries its `jwk`, and THIS SERVICE'S ACTOR
+// TOKEN PROFILE requires one in the JWS header too (ID-JAG -06 leaves an
+// `actor_token` to a profile, sections 4.3 and 9.10). One key may be both.
+//
+// THE ACTOR TOKEN PROFILE. A JWT (`tokenType`, where given, says so), its
+// header a PUBLIC `jwk` (`crypto.publicJwkProblem()`), an asymmetric `alg`
+// the key allows (and the key's own `alg` where it names one), `typ` absent
+// or `JWT` so that no other typed JWT (`dpop+jwt`, `at+jwt`) is taken for
+// one, and no `jku`, `x5u` or `x5c`: nothing is fetched and no other key is
+// read. Its claims: `iss` and `sub` both `urn:uuid:` of the ONE agent the
+// key is a credential of (a credential names its own holder, the actor
+// profile's rule), no `act`, `aud` the realm's CONFIGURED token endpoint or
+// issuer exactly as for an SVID (below), `exp` and `iat` both present, `exp`
+// and `nbf` with NO leeway (rcbj, 2026-12-30, for a JWT-SVID; an agent's own
+// assertion is held to the same), `iat` at most `oauth2.clockSkewS` ahead,
+// a lifetime from `iat` (or now, if earlier) of at most
+// `oauth2.jwtBearerMaxLifetimeS` (zero switches that ceiling off, as it does
+// for an RFC 7523 grant), and a `jti`.
+//
+// AN ACTOR TOKEN IS SPENT ONCE, EVER. Its `jti` is claimed in
+// `used_assertions.js` (format `jwt`, use `token-exchange`, the agent as
+// issuer), the history every RFC 7523 assertion and every RFC 8693 actor is
+// spent in: an atomic claim in the store (one `INSERT ... ON CONFLICT` on
+// postgres, so two processes cannot both accept one), remembered until its
+// `exp`. With the `request` given, the claim is reserved and becomes spent
+// only when the response succeeds; without one it is spent at once. It is
+// the LAST step, after the agent is placed on the client's host, so a token
+// refused for anything else is not used up, and a history that is full or
+// cannot be asked refuses rather than accepts it unrecorded.
+//
+// A DPoP PROOF IS `dpop.ts`'s. The door verifies it for the request it came
+// with (method, URI, `iat`, `jti` once, nonce) and hands the answer here; a
+// second verification would spend its `jti` twice. Here it has to be an
+// accepted answer whose `jwk` thumbprints to its `jkt`.
+//
+// A CERTIFICATE IS READ OFF THE CONNECTION, by `oauth-oidc/mtls.js`'s
+// `peerCertificate()`, never from anything a request carries. The recorded
+// fingerprint is the trust, as RFC 8705 section 2.2's self-signed method has
+// it, so no chain to the truststore is asked for; it has to be within its
+// validity, with no leeway, and not refused on revocation where `app.js`'s
+// verdict (`req.certificateRevocation`) refused it.
+//
+// NONE OF THIS DIFFERS BETWEEN DEVELOPMENT AND PRODUCT, and there is no
+// setting for it. The proof is what tells two agents on one client apart, so
+// one unverified in development would let any agent's runtime pass for any
+// other; the client is still the host's application, and whatever the mode
+// asks of a client is still asked of it. An agent offers a key or a
+// certificate only once an administrator has recorded it, which is the
+// opt-in, and a new install records none.
 //
 // ONE RULE SAYS WHICH AGENTS ARE ON A HOST, FOR EVERY PATH. An agent is on a
 // host here when it holds a binding to one of the client ids of the host's
@@ -66,21 +127,23 @@
 // the three methods that say it, and the agents on a host are read off the
 // index (`host:<id>`) beside the client's slots, never by a walk.
 //
-// THE VERIFICATION IS SPIFFE'S, NOT THIS FILE'S. The SVID is checked by
-// `spiffe/spiffe_ca.ts`'s `validateJwtSvid()`, the same call
+// THE VERIFICATION IS SPIFFE'S, NOT THIS FILE'S, for an SVID. The SVID is
+// checked by `spiffe/spiffe_ca.ts`'s `validateJwtSvid()`, the same call
 // `oauth-oidc/agent_workload_actor.ts` makes, against this realm's trust
-// domain or a federated one, with no leeway on `exp`. All the cryptography is
-// under it, in `crypto.js`.
+// domain or a federated one, with no leeway on `exp`. An actor token is
+// verified by `crypto.verifyJwsAsync()`, and every thumbprint is
+// `crypto.js`'s: no cryptography is done in this file.
 //
-// AN SVID IS ADDRESSED TO THIS REALM AS IT IS CONFIGURED, never as a request
-// names it. Its audience has to be the realm's token endpoint on the pinned
-// public base (`helpers.pinnedBaseUrl('oauth-oidc')`, `global.publicBaseUrl`
-// or the advertised listener's, with the realm's prefix) or its issuer
+// AN SVID, AND AN ACTOR TOKEN, ARE ADDRESSED TO THIS REALM AS IT IS
+// CONFIGURED, never as a request names it. Its audience has to be the
+// realm's token endpoint on the pinned public base
+// (`helpers.pinnedBaseUrl('oauth-oidc')`, `global.publicBaseUrl` or the
+// advertised listener's, with the realm's prefix) or its issuer
 // (`oauth2.issuer` where it is pinned, the same base otherwise). A `Host`
 // header chooses neither, so an SVID minted for another service's token
 // endpoint is refused whatever the request said. A realm that pins neither has
-// no audience an SVID can be addressed to, and every SVID is refused
-// (STS-AGENT-1045).
+// no audience an SVID or an actor token can be addressed to, and every one
+// is refused (STS-AGENT-1045).
 //
 // THE REALM IS THE AMBIENT ONE. `realm.id`, where it is given, has to be it
 // (STS-AGENT-1046): every register read here is the ambient realm's, and a
@@ -92,9 +155,10 @@
 //     holding a reference; the agent's own entry decides, read once, and the
 //     credential has to be `active` and the agent active or restricted in
 //     that one read;
-//   * for an SVID the register's own check (`Agents.workload()`, which also
-//     asks for a current attestation where the realm requires one) runs
-//     first and the entry is read after it: a credential suspended, revoked
+//   * the register's own check runs first (`Agents.workload()` for an SVID,
+//     which also asks for a current attestation where the realm requires
+//     one; `Agents.resolve()` for a key or a certificate) and the entry is
+//     read after it: a credential suspended, revoked
 //     or rotated away between the two fails the second, and one activated
 //     between them fails the first, so a race refuses and never names the
 //     wrong agent. Asked again, it answers from the state that won;
@@ -110,20 +174,21 @@
 //     index, so one named and its first client issued at once are read
 //     together: a host whose only agent is gaining a client of its own is
 //     still one of several to the count, and the proof decides.
-// Nothing here writes, so two requests at once cannot disturb each other.
+// Nothing here writes but the actor token's claim, which the store makes
+// atomic, so two requests at once cannot disturb each other.
 //
 // WHAT CANNOT BE READ REFUSES (STS-AGENT-1044), as everywhere in the agent
 // registers: a register that throws is never "no agent".
 //
 // A LIBRARY (rule 3): it registers no route and changes nothing. It requires
 // nothing at load beyond `helpers`, `error_codes`, `realms` and
-// `instance_slot`; the registers it reads (`agents.ts`, `agent_hosts.ts`,
-// `spiffe/spiffe_ca.ts`, `oauth-oidc/jwt_access_token.ts`) are required when
-// first asked, and none
-// of them requires this module, so it closes no cycle and its place in the
-// require order is not a place. Nothing calls it yet but its tests
-// (`tests/agent_proof.js`, `tests/agent_names_host.js`); the doors move onto
-// it in later rounds.
+// `instance_slot`; what it reads (`agents.ts`, `agent_hosts.ts`,
+// `spiffe/spiffe_ca.ts`, `oauth-oidc/jwt_access_token.ts`, `crypto.js`,
+// `config.js`, `used_assertions.js`, `oauth-oidc/mtls.js`) is required when
+// first asked, and none of them requires this module, so it closes no cycle
+// and its place in the require order is not a place. Nothing calls it yet
+// but its tests (`tests/agent_proof.js`, `tests/agent_names_host.js`,
+// `tests/agent_proof_keys.js`); the doors move onto it in later rounds.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
@@ -137,16 +202,23 @@ type Json = any;
 type Via = 'jwt-svid' | 'actor-token' | 'mtls' | 'dpop' | 'alone' |
   'own-client';
 
-/** The kinds of proof an agent may give, of which this round knows one. */
+/** The kinds of proof an agent may give. */
 type ProofKind = 'jwt-svid' | 'actor-token' | 'mtls' | 'dpop';
 
 /**
- * A proof an agent gives of itself. `jwt-svid` carries the token as `svid`;
- * what the other kinds carry is for the rounds that implement them.
+ * A proof an agent gives of itself (the table in the header): `jwt-svid`
+ * carries `svid`; `actor-token` carries `token`, and `tokenType` and the
+ * `request` it came with where there are; `dpop` carries `proof`, the
+ * verified answer of `dpop.ts`'s `verifyProof()`; `mtls` carries the
+ * `request` whose connection presented the certificate.
  */
 interface AgentProofInput {
   kind: ProofKind;
   svid?: string;
+  token?: string;
+  tokenType?: string;
+  request?: Json;
+  proof?: Json;
   [member: string]: unknown;
 }
 
@@ -180,10 +252,17 @@ interface ProvedAgent {
   /** For a JWT-SVID: the verified SPIFFE ID. */
   spiffeId?: string;
   /**
-   * For a JWT-SVID: its `exp`, in seconds since the epoch. Nothing issued
-   * on the strength of it may outlive it (the KAIF work, #3625).
+   * For a JWT-SVID and an actor token: its `exp`, in seconds since the
+   * epoch. Nothing issued on the strength of it may outlive it (the KAIF
+   * work, #3625).
    */
   expiresAt?: number;
+  /**
+   * For a key or a certificate: the reference it was matched by, the RFC
+   * 9278 thumbprint URI of the key or `certificate-sha256:` and the hex
+   * SHA-256 of the certificate's DER, for the door that binds a token to it.
+   */
+  reference?: string;
 }
 
 /** A refusal: the code (recorded, never sent) and a sentence. */
@@ -204,6 +283,10 @@ type Verified = { ok: true, spiffeId: string, expiresAt: number } |
 type Named = { ok: true, agent: string, view: Json, credential: string } |
   ProofRefusal;
 
+/** A proved agent with the entry it was decided on, and the actor token's
+ *  claim still to make, neither of them enumerable. */
+type Proved = ProvedAgent & { view?: Json, claim?: Json };
+
 /** The parts of the agent register this module reads. */
 interface AgentsReader {
   agentForReference(kind: string, ref: string): Json;
@@ -211,6 +294,8 @@ interface AgentsReader {
   one(id: string): Json | null;
   viewOf(held: Json): Json;
   holders(kind: string, ref: string): Json[];
+  /** The register's check of a reference against one agent. */
+  resolve(form: Json): Json;
   /** The agents that name a host (#3695), from the index. */
   namingHost(hostId: string): Json[];
   Agents: { bundle(raw: string): Json | null };
@@ -245,6 +330,27 @@ interface ProofDeps {
    * are pinned, for an SVID to be addressed to.
    */
   configuredAudiences(): string[];
+  /** The parts of `crypto.js` the key proofs use. */
+  crypto(): CryptoReader;
+  /** A setting, in the ambient realm. */
+  setting(key: string): unknown;
+  /** `used_assertions.js`'s `claim()`. */
+  claimOnce(opts: Json): Promise<Json>;
+  /** `mtls.js`'s `peerCertificate()`: the connection's, or null. */
+  peerCertificate(request: Json): Json | null;
+  /** Now, in seconds since the epoch. */
+  nowS(): number;
+}
+
+/** The parts of `crypto.js` this module uses. */
+interface CryptoReader {
+  verifyJwsAsync(token: string, key: Json, opts: Json): Promise<Json>;
+  jwsAlgorithmsForKey(key: Json): string[];
+  publicJwkProblem(jwk: Json): string;
+  jwkThumbprint(jwk: Json): string;
+  jwkThumbprintUri(jwk: Json): string;
+  certificateThumbprint(certificate: Json, opts: Json): string;
+  parseCertificate(input: Json): Json;
 }
 
 const NOT_VERIFIED = 'The JWT-SVID did not verify.';
@@ -261,14 +367,35 @@ const ALONE_UNUSABLE = 'The one agent on this client\'s host may not act ' +
   'now: it, or its credential, is not active.';
 const OWN_UNUSABLE = 'The agent whose own client this is may not act now: ' +
   'it, or that credential, is not active.';
-const NOT_YET = 'That kind of agent proof is not supported yet: ';
+const BAD_ACTOR_TOKEN = 'The actor_token is not an agent\'s own signed ' +
+  'actor token for this realm, current and with its key in its header.';
+const NOT_HOLDER = 'The actor_token does not name, as its iss and sub, the ' +
+  'agent whose key signed it, or it names another actor.';
+const REPLAYED = 'The actor_token has been used already.';
+const UNRECORDED = 'Whether the actor_token has been used could not be ' +
+  'recorded, so it is refused.';
+const NOT_KEY_AGENT = 'The key or certificate names no active credential ' +
+  'of exactly one active agent.';
+const NO_CERTIFICATE = 'The connection presented no client certificate ' +
+  'that is current and not refused on revocation.';
+const NOT_DPOP = 'The DPoP proof is not one that was verified for this ' +
+  'request with the key it names.';
 const MALFORMED = 'Name the client, and give the agent\'s proof as a kind ' +
   'and its credential.';
 const UNREADABLE = 'Which agent this is could not be read.';
 const NO_AUDIENCE = 'This realm pins neither its public base URL nor its ' +
-  'issuer, so no JWT-SVID can be addressed to it.';
+  'issuer, so no JWT-SVID or actor token can be addressed to it.';
 const OTHER_REALM = 'An agent\'s proof is checked only in the realm the ' +
   'request came to.';
+
+/** RFC 8693's token type of a JWT. */
+const JWT_TYPE = 'urn:ietf:params:oauth:token-type:jwt';
+
+/** Header members that would name a key other than the header's `jwk`. */
+const OTHER_KEYS = ['jku', 'x5u', 'x5c'];
+
+/** An RFC 7638 SHA-256 thumbprint, unpadded base64url. */
+const JKT = /^[A-Za-z0-9_-]{43}$/;
 
 /** Lifecycles that have ended: an agent in one is on no host. */
 const ENDED = ['expired', 'revoked', 'terminated'];
@@ -316,6 +443,21 @@ class AgentProof {
         const issuer = String(require('../oauth-oidc/jwt_access_token')
           .issuerFor(base) || '');
         return [base ? base + '/oauth2/token' : '', issuer];
+      },
+      crypto: function (): CryptoReader {
+        return require('./crypto');
+      },
+      setting: function (key: string): unknown {
+        return require('./config').value(key);
+      },
+      claimOnce: function (opts: Json): Promise<Json> {
+        return require('./used_assertions').claim(opts);
+      },
+      peerCertificate: function (request: Json): Json | null {
+        return require('../oauth-oidc/mtls').peerCertificate(request);
+      },
+      nowS: function (): number {
+        return Math.floor(Date.now() / 1000);
       }
     };
     helpers.log.debug("Leaving AgentProof.defaultDeps().");
@@ -387,26 +529,18 @@ class AgentProof {
       if (!proof) {
         out = host ? this.alone(hostId, host) :
           this.refuse('STS-AGENT-1040', NO_AGENT_HERE);
-      } else if (proof.kind === 'jwt-svid') {
+      } else {
         // Placed against the client's host below, not against every host.
-        const proved = await this.bySvid(String(proof.svid || ''), false);
+        const proved = await this.byProof(proof);
         // The same rule as the count with no proof: an ACTIVE binding of
         // this agent to one of the host's client ids, read from the one
-        // entry `bySvid()` decided on.
+        // entry the proof was decided on.
         out = proved.ok !== true ? proved
           : !host ? this.refuse('STS-AGENT-1040', NO_AGENT_HERE)
             : !proved.view || !this.bindingsTo(proved.view, host)
               .some((one: Json) => one.usable === true)
               ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
-              : this.answer(proved, hostId);
-      } else if (['actor-token', 'mtls', 'dpop'].indexOf(proof.kind) >= 0) {
-        // TRANSITIONAL (#3597): an actor_token signed with the agent's own
-        // key, mutual TLS with its own certificate and its own key as the
-        // DPoP key are rcbj's other three proofs. Later rounds implement
-        // them here; until then each is refused, saying which.
-        out = this.refuse('STS-AGENT-1042', NOT_YET + proof.kind + '.');
-      } else {
-        out = this.refuse('STS-AGENT-1043', MALFORMED);
+              : await this.spent(proved, this.answer(proved, hostId));
       }
     } catch (e) {
       // A register that cannot say is not "no agent": refused.
@@ -458,18 +592,12 @@ class AgentProof {
       one.kind === 'oauth-client' && one.ref === clientId &&
       one.usable === true);
     let out: ProofAnswer;
-    if (proof && proof.kind === 'jwt-svid') {
-      const proved = await this.bySvid(String(proof.svid || ''), false);
+    if (proof) {
+      const proved = await this.byProof(proof);
       out = proved.ok !== true ? proved
         : proved.agent !== 'urn:uuid:' + String(view.id) || !usable.length
           ? this.refuse('STS-AGENT-1038', NOT_CLIENTS)
-          : this.answerOn(proved, hosts);
-    } else if (proof && ['actor-token', 'mtls', 'dpop']
-      .indexOf(proof.kind) >= 0) {
-      // TRANSITIONAL (#3597), as in `ofClient()`.
-      out = this.refuse('STS-AGENT-1042', NOT_YET + proof.kind + '.');
-    } else if (proof) {
-      out = this.refuse('STS-AGENT-1043', MALFORMED);
+          : await this.spent(proved, this.answerOn(proved, hosts));
     } else {
       out = !usable.length ? this.refuse('STS-AGENT-1061', OWN_UNUSABLE)
         : { ok: true, agent: 'urn:uuid:' + String(view.id),
@@ -543,6 +671,331 @@ class AgentProof {
       out = this.refuse('STS-AGENT-1044', UNREADABLE);
     }
     log.debug("Leaving AgentProof.bySvid().");
+    return out;
+  }
+
+  // One proof of any kind, verified and named, not yet placed: the entry it
+  // was decided on goes with it as `view`, and an actor token's claim still
+  // to make as `claim`, neither enumerable. An unknown kind is 1043.
+  private async byProof(proof: AgentProofInput): Promise<Proved |
+      ProofRefusal> {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.byProof(). " + proof.kind);
+    let out: Proved | ProofRefusal;
+    try {
+      switch (proof.kind) {
+        case 'jwt-svid':
+          out = await this.bySvid(String(proof.svid || ''), false);
+          break;
+        case 'actor-token':
+          out = await this.byActorToken(proof);
+          break;
+        case 'mtls':
+          out = this.byCertificate(proof);
+          break;
+        case 'dpop':
+          out = this.byDpopKey(proof);
+          break;
+        default:
+          out = this.refuse('STS-AGENT-1043', MALFORMED);
+      }
+    } catch (e) {
+      // A register, the history or a key could not be asked.
+      log.debug("Caught in AgentProof.byProof(): " +
+        ((e && (e as Error).message) || e));
+      out = this.refuse('STS-AGENT-1044', UNREADABLE);
+    }
+    log.debug("Leaving AgentProof.byProof(). " + this.outcome(out));
+    return out;
+  }
+
+  // The proved agent with its entry and its claim kept off the copy, as for
+  // an SVID.
+  private proved(named: Named & { ok: true }, via: Via, reference: string,
+      extra?: Json, claim?: Json): Proved {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.proved(). " + via);
+    const out: Proved = Object.assign({ ok: true as const,
+      agent: named.agent, host: '', hosts: [] as string[], via: via,
+      credential: named.credential, reference: reference }, extra || {});
+    Object.defineProperty(out, 'view', { value: named.view,
+      enumerable: false });
+    if (claim) {
+      Object.defineProperty(out, 'claim', { value: claim,
+        enumerable: false });
+    }
+    log.debug("Leaving AgentProof.proved().");
+    return out;
+  }
+
+  /**
+   * An actor token the agent signed with its own key (the profile in the
+   * header). Every check of the token, and the agent it names, before
+   * anything is claimed.
+   *
+   * @param proof - `token`, and `tokenType` and `request` where given
+   * @returns the agent, with the claim of its `jti` still to make, or a
+   *   refusal
+   * @throws where a register cannot say
+   */
+  private async byActorToken(proof: AgentProofInput): Promise<Proved |
+      ProofRefusal> {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.byActorToken().");
+    const crypto = this.deps.crypto();
+    const bad = (why: string): ProofRefusal => {
+      log.debug("Leaving AgentProof.byActorToken(). " + why);
+      return this.refuse('STS-AGENT-1080', BAD_ACTOR_TOKEN);
+    };
+    const token = typeof proof.token === 'string' ? proof.token : '';
+    if (proof.tokenType !== undefined && proof.tokenType !== JWT_TYPE) {
+      return bad('Not a JWT token type.');
+    }
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts.some((one) => !one)) {
+      return bad('Not a compact JWS.');
+    }
+    let header: Json = null;
+    let peeked: Json = null;
+    try {
+      header = helpers.jsonFromB64u(parts[0]);
+      peeked = helpers.jsonFromB64u(parts[1]);
+    } catch (e) {
+      log.debug("Caught in AgentProof.byActorToken(): " +
+        ((e && (e as Error).message) || e));
+      header = null;
+    }
+    if (!header || typeof header !== 'object' || Array.isArray(header) ||
+        !peeked || typeof peeked !== 'object' || Array.isArray(peeked)) {
+      return bad('Unreadable.');
+    }
+    const jwk = header.jwk;
+    if (crypto.publicJwkProblem(jwk)) {
+      return bad('No public key in its header.');
+    }
+    if (header.typ !== undefined &&
+        String(header.typ).toUpperCase() !== 'JWT') {
+      return bad('Another typed JWT.');
+    }
+    if (OTHER_KEYS.some((one) => header[one] !== undefined)) {
+      return bad('Another key named.');
+    }
+    const alg = typeof header.alg === 'string' ? header.alg : '';
+    if (!alg || crypto.jwsAlgorithmsForKey(jwk).indexOf(alg) < 0 ||
+        (jwk.alg !== undefined && jwk.alg !== alg)) {
+      return bad('An algorithm the key does not allow.');
+    }
+    const all = this.deps.configuredAudiences().map(String);
+    const audiences = all.filter((one, i) => !!one && all.indexOf(one) === i);
+    if (!audiences.length) {
+      log.debug("Leaving AgentProof.byActorToken(). No audience.");
+      return this.refuse('STS-AGENT-1045', NO_AUDIENCE);
+    }
+    let claims: Json = null;
+    try {
+      // No leeway on `exp` or `nbf`: the header says why.
+      claims = await crypto.verifyJwsAsync(token, jwk, { algorithms: [alg],
+        audience: audiences, clockTolerance: 0 });
+    } catch (e) {
+      log.debug("Caught in AgentProof.byActorToken(): " +
+        ((e && (e as Error).message) || e));
+      claims = null;
+    }
+    if (!claims) {
+      return bad('Did not verify.');
+    }
+    const now = this.deps.nowS();
+    const skew = Number(this.deps.setting('oauth2.clockSkewS')) || 0;
+    const cap = Number(this.deps.setting('oauth2.jwtBearerMaxLifetimeS'));
+    const exp = claims.exp;
+    const iat = claims.iat;
+    if (typeof exp !== 'number' || !Number.isFinite(exp) || now >= exp) {
+      return bad('No exp, or expired.');
+    }
+    if (typeof iat !== 'number' || !Number.isFinite(iat) ||
+        iat > now + skew) {
+      return bad('No iat, or one in the future.');
+    }
+    if (Number.isFinite(cap) && cap > 0 && exp - Math.min(iat, now) > cap) {
+      return bad('Lives too long.');
+    }
+    const jti = typeof claims.jti === 'string' ? claims.jti : '';
+    if (!jti || jti.length > 256) {
+      return bad('No jti.');
+    }
+    const named = this.byReference('public-key',
+      crypto.jwkThumbprintUri(jwk));
+    if (named.ok !== true) {
+      log.debug("Leaving AgentProof.byActorToken(). No agent.");
+      return named;
+    }
+    const sub = typeof claims.sub === 'string' ? claims.sub.toLowerCase() : '';
+    if (claims.act !== undefined || sub !== named.agent.toLowerCase() ||
+        typeof claims.iss !== 'string' ||
+        claims.iss.toLowerCase() !== sub) {
+      log.debug("Leaving AgentProof.byActorToken(). Not its holder.");
+      return this.refuse('STS-AGENT-1081', NOT_HOLDER);
+    }
+    const out = this.proved(named, 'actor-token',
+      crypto.jwkThumbprintUri(jwk), { expiresAt: exp },
+      { format: 'jwt', use: 'token-exchange', issuer: named.agent,
+        identifier: jti, subject: named.agent, expiresAt: exp * 1000,
+        request: proof.request || undefined });
+    log.debug("Leaving AgentProof.byActorToken().");
+    return out;
+  }
+
+  /**
+   * The agent whose own key a DPoP proof was made with: the door's verified
+   * answer for this request, whose `jwk` thumbprints to its `jkt`.
+   *
+   * @param proof - `proof`, `dpop.ts`'s `verifyProof()` answer
+   * @returns the agent, or a refusal
+   * @throws where a register cannot say
+   */
+  private byDpopKey(proof: AgentProofInput): Proved | ProofRefusal {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.byDpopKey().");
+    const crypto = this.deps.crypto();
+    const given: Json = proof.proof;
+    const jkt = given && typeof given.jkt === 'string' ? given.jkt : '';
+    let matches = false;
+    if (given && given.ok === true && JKT.test(jkt) &&
+        !crypto.publicJwkProblem(given.jwk)) {
+      matches = crypto.jwkThumbprint(given.jwk) === jkt;
+    }
+    if (!matches) {
+      log.debug("Leaving AgentProof.byDpopKey(). Not a verified proof.");
+      return this.refuse('STS-AGENT-1086', NOT_DPOP);
+    }
+    const reference = crypto.jwkThumbprintUri(given.jwk);
+    const named = this.byReference('public-key', reference);
+    const out = named.ok !== true ? named
+      : this.proved(named, 'dpop', reference);
+    log.debug("Leaving AgentProof.byDpopKey().");
+    return out;
+  }
+
+  /**
+   * The agent whose own certificate the connection presented: current, not
+   * refused on revocation, and recorded by its fingerprint.
+   *
+   * @param proof - `request`, the request whose connection it is
+   * @returns the agent, or a refusal
+   * @throws where a register cannot say
+   */
+  private byCertificate(proof: AgentProofInput): Proved | ProofRefusal {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.byCertificate().");
+    const crypto = this.deps.crypto();
+    const request = proof.request;
+    const peer = request ? this.deps.peerCertificate(request) : null;
+    const verdict = request ? request.certificateRevocation : null;
+    let current = false;
+    if (peer && peer.raw && !(verdict && verdict.refused === true)) {
+      try {
+        const parsed = crypto.parseCertificate(peer.raw);
+        const from = Date.parse(String(parsed.validFrom));
+        const to = Date.parse(String(parsed.validTo));
+        const now = this.deps.nowS() * 1000;
+        current = Number.isFinite(from) && Number.isFinite(to) &&
+          from <= now && now <= to;
+      } catch (e) {
+        log.debug("Caught in AgentProof.byCertificate(): " +
+          ((e && (e as Error).message) || e));
+        current = false;
+      }
+    }
+    if (!current) {
+      log.debug("Leaving AgentProof.byCertificate(). None current.");
+      return this.refuse('STS-AGENT-1085', NO_CERTIFICATE);
+    }
+    const reference = 'certificate-sha256:' +
+      crypto.certificateThumbprint(peer.raw, { format: 'hex' });
+    const named = this.byReference('certificate', reference);
+    const out = named.ok !== true ? named
+      : this.proved(named, 'mtls', reference);
+    log.debug("Leaving AgentProof.byCertificate().");
+    return out;
+  }
+
+  /**
+   * The one agent whose ACTIVE credential of this kind is this reference,
+   * read once after the register's own check (CONCURRENT ROTATION, above):
+   * the index nominates, `Agents.resolve()` checks it is that agent's and
+   * nobody else's, and the entry read after it has to hold the same
+   * credential, active and usable.
+   *
+   * @param kind - `public-key` or `certificate`
+   * @param ref - the reference
+   * @returns the agent's urn, its view and the credential, or a refusal
+   * @throws where the register cannot say
+   */
+  private byReference(kind: string, ref: string): Named {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.byReference(). " + kind);
+    const agents = this.deps.agents();
+    const found = agents.agentForReference(kind, ref);
+    const urn = found && found.ok === true ? String(found.agentId || '') : '';
+    const id = urn.replace(/^urn:uuid:/i, '');
+    if (!id) {
+      log.debug("Leaving AgentProof.byReference(). Nominated nobody.");
+      return this.refuse('STS-AGENT-1084', NOT_KEY_AGENT);
+    }
+    const checked = agents.resolve({ kind: kind, ref: ref, id: id });
+    const passed = checked && checked.ok === true && checked.agent
+      ? ((checked.agent.credentials || []) as Json[]).filter((one: Json) =>
+        one.kind === kind && one.ref === ref && one.usable === true)[0]
+      : null;
+    if (!passed) {
+      log.debug("Leaving AgentProof.byReference(). Not usable.");
+      return this.refuse('STS-AGENT-1084', NOT_KEY_AGENT);
+    }
+    const held = agents.one(id);
+    const view = held && agents.Agents.bundle(held.records)
+      ? agents.viewOf(held) : null;
+    const credential = view ? (view.credentials as Json[]).filter(
+      (one: Json): boolean => one.kind === kind && one.ref === ref &&
+        one.status === 'active' && one.usable === true)[0] : null;
+    if (!credential || String(credential.id) !== String(passed.id)) {
+      log.debug("Leaving AgentProof.byReference(). Changed since.");
+      return this.refuse('STS-AGENT-1084', NOT_KEY_AGENT);
+    }
+    log.debug("Leaving AgentProof.byReference().");
+    return { ok: true, agent: 'urn:uuid:' + id, view: view,
+             credential: String(credential.id) };
+  }
+
+  /**
+   * The last step of a placed proof: an actor token's `jti` claimed once in
+   * the used-assertion history (AN ACTOR TOKEN IS SPENT ONCE, above). Any
+   * other proof has nothing to claim and is answered as it is.
+   *
+   * @param proved - the proof, with its `claim` where it has one
+   * @param answer - what to answer once it is claimed
+   * @returns the answer, or the refusal
+   */
+  private async spent(proved: Proved, answer: ProvedAgent):
+      Promise<ProofAnswer> {
+    const { log } = this.deps;
+    log.debug("Entering AgentProof.spent().");
+    if (!proved.claim) {
+      log.debug("Leaving AgentProof.spent(). Nothing to claim.");
+      return answer;
+    }
+    let got: Json = null;
+    try {
+      got = await this.deps.claimOnce(proved.claim);
+    } catch (e) {
+      log.debug("Caught in AgentProof.spent(): " +
+        ((e && (e as Error).message) || e));
+      got = null;
+    }
+    const out: ProofAnswer = got && got.ok === true ? answer
+      : got && got.reason === 'replay'
+        ? this.refuse('STS-AGENT-1082', REPLAYED)
+        : this.refuse('STS-AGENT-1083', UNRECORDED);
+    log.debug("Leaving AgentProof.spent(). " + this.outcome(out));
     return out;
   }
 

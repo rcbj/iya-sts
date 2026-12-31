@@ -771,7 +771,8 @@ class AgentsPage {
   /**
    * The forms that record and change a credential. Each posts to the
    * same page as the lifecycle acts. What a client's or a SPIFFE credential
-   * refers to is searched for; a certificate's thumbprint is typed.
+   * refers to is searched for; a certificate's thumbprint, and a public key
+   * or its thumbprint URI (#3597), are typed.
    *
    * @param t - the translator
    * @param agent - the agent
@@ -786,7 +787,8 @@ class AgentsPage {
       '<div class="fg">' + AgentPeople.cell(t, token,
         t.html('consoleAgents.ref'), value, PAGE, finds, '') + '</div>';
     const id = String(agent.id || '');
-    const kinds = ['oauth-client', 'certificate', 'spiffe', 'workload'];
+    const kinds = ['oauth-client', 'certificate', 'spiffe', 'workload',
+      'public-key'];
     const options = kinds.map(function (kind: string): string {
       return '<option value="' + esc(kind) + '"' +
         (kind === held.kind ? ' selected' : '') + '>' + esc(kind) +
@@ -820,7 +822,7 @@ class AgentsPage {
       const rotate = AgentsPage.form(id, 'rotateCredential', hidden +
         AgentPeople.defaultButton(button) + (cred.kind === 'workload' ?
           AgentsPage.pairRows(t, 'agents-rot-' + credId, token, draft, finds)
-          : cred.kind === 'certificate' ?
+          : cred.kind === 'certificate' || cred.kind === 'public-key' ?
             AgentsPage.textRow('agents-rot-' + credId, 'ref',
               t.html('consoleAgents.ref'), '', 1024) :
             reference(token, draft.ref)), button);

@@ -12,8 +12,9 @@
 // client, a service account, a workload or a device, and this module
 // does not run one. It records the entry, who owns it, who sponsors it,
 // the lifecycle an administrator set, and credentials held as
-// references. An OAuth client id, a certificate fingerprint and a
-// SPIFFE ID are those references. client_id is never the agent's id.
+// references. An OAuth client id, a certificate fingerprint, a
+// SPIFFE ID and a public key's thumbprint (#3597) are those references.
+// client_id is never the agent's id.
 // One live SPIFFE ID is bound to at most one agent. Rotating a
 // reference keeps the agent's id. An attestation is stored as a digest
 // and a replay of that digest is refused. Nothing here confers
@@ -281,11 +282,17 @@ const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema']
   .concat(CREDENTIAL_ACTS);
 
-const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
+// `public-key` (#3597) is an agent's own signing key, recorded by its RFC
+// 9278 thumbprint URI and never kept: the key travels with each proof.
+const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload',
+  'public-key'];
 // A credential whose subject means something only under its issuer.
 const OUTSIDE = 'workload';
 
 const CERT_REF = /^certificate-sha256:[0-9a-f]{64}$/;
+
+const KEY_REF =
+  /^urn:ietf:params:oauth:jwk-thumbprint:sha-256:[A-Za-z0-9_-]{43}$/;
 
 const STATES = ['pending', 'active', 'suspended', 'restricted',
   'quarantined', 'expired', 'revoked', 'terminated'];
@@ -4353,6 +4360,11 @@ class Agents {
         'issuer and a subject.' };
     }
     const text = String(raw == null ? '' : raw);
+    if (kind === 'public-key') {
+      const key = this.keyReference(text);
+      log.debug("Leaving Agents.reference(). A public key: " + key.ok);
+      return key;
+    }
     if (text.length > properties.AGENT_TEXT_MAX || CONTROL.test(text)) {
       log.debug("Leaving Agents.reference(). Rejected.");
       return { ok: false, sentence: kind === 'certificate' ?
@@ -4400,6 +4412,43 @@ class Agents {
     }
     log.debug("Leaving Agents.reference(). A SPIFFE ID.");
     return { ok: true, ref: String(parsed.id) };
+  }
+
+  /**
+   * An agent's public key as the reference it is recorded by (#3597): its
+   * RFC 9278 thumbprint URI, given as that URI or computed from a public JWK
+   * or an SPKI PEM, which is not kept. A private or a symmetric key is
+   * refused rather than stripped.
+   *
+   * @param text - the `ref` sent
+   * @returns the reference, or the sentence that refuses it
+   */
+  private keyReference(text: string): RefOk | RefNo {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.keyReference().");
+    const given = text.trim();
+    if (!given) {
+      log.debug("Leaving Agents.keyReference(). Empty.");
+      return { ok: false, sentence: 'Name the credential.' };
+    }
+    if (given.length > properties.AGENT_TEXT_MAX) {
+      log.debug("Leaving Agents.keyReference(). Long.");
+      return { ok: false, sentence: 'The public key is longer than ' +
+        properties.AGENT_TEXT_MAX + ' characters: record it by its RFC ' +
+        '9278 thumbprint URI.' };
+    }
+    if (KEY_REF.test(given)) {
+      log.debug("Leaving Agents.keyReference(). A thumbprint URI.");
+      return { ok: true, ref: given };
+    }
+    const made = stsCrypto.publicKeyThumbprintUri(given);
+    if (made.ok !== true) {
+      log.debug("Leaving Agents.keyReference(). Rejected.");
+      return { ok: false, sentence: 'The public key was rejected: ' +
+        made.why + '.' };
+    }
+    log.debug("Leaving Agents.keyReference(). Computed.");
+    return { ok: true, ref: String(made.uri) };
   }
 
   /**
@@ -6674,7 +6723,7 @@ class Agents {
    * fit answer the same. It throws where the register cannot say
    * (`holders()`).
    *
-   * @param kind - `certificate`, `spiffe` or `workload`
+   * @param kind - `certificate`, `spiffe`, `workload` or `public-key`
    * @param ref - the reference
    * @returns `{ ok, agentId }`, `agentId` empty when no agent holds it
    */

@@ -29258,11 +29258,12 @@ const CODES = [
       'active (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1042',
-    summary: 'An agent offered a proof of a kind this release does not ' +
-      'check yet (an actor_token signed with its own key, mutual TLS with ' +
-      'its own certificate, or its own key as the DPoP key); only a ' +
-      'JWT-SVID is checked so far (#3597).',
-    spec: 'refused at the door that asked' },
+    summary: 'An agent offered a proof of a kind that was not checked yet ' +
+      '(an actor_token signed with its own key, mutual TLS with its own ' +
+      'certificate, or its own key as the DPoP key). Retired: all four ' +
+      'proofs are checked since #3597\'s second round, and their refusals ' +
+      'are STS-AGENT-1080 to 1086.',
+    spec: 'refused at the door that asked', retired: true },
   { code: 'STS-AGENT-1043',
     summary: 'An agent\'s proof was asked about with no client named, or a ' +
       'proof that is not an object of a known kind (#3597).',
@@ -29273,10 +29274,10 @@ const CODES = [
       'answer, so nothing was decided (#3597).',
     spec: 'refused at the door that asked, as an unreadable register' },
   { code: 'STS-AGENT-1045',
-    summary: 'A JWT-SVID was presented to a realm that pins neither its ' +
-      'public base URL (global.publicBaseUrl or its advertised listener\'s) ' +
-      'nor its issuer (oauth2.issuer), so it has no audience an SVID can be ' +
-      'addressed to (#3597).',
+    summary: 'A JWT-SVID or an agent\'s actor_token was presented to a ' +
+      'realm that pins neither its public base URL (global.publicBaseUrl ' +
+      'or its advertised listener\'s) nor its issuer (oauth2.issuer), so ' +
+      'it has no audience either can be addressed to (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1046',
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
@@ -29323,6 +29324,46 @@ const CODES = [
       'subject is a gateway in front of an agent, or it names an agent\'s ' +
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-1080',
+    summary: 'An agent\'s actor_token was refused: not a JWT, no public ' +
+      'key in its header, a typed JWT of another kind, a key named by ' +
+      'reference, an algorithm the key does not allow, a signature that ' +
+      'does not verify, an audience that is not the realm\'s configured ' +
+      'token endpoint or issuer, expired or not yet valid, no iat or one ' +
+      'ahead of the clock skew, a lifetime over ' +
+      'oauth2.jwtBearerMaxLifetimeS, or no jti (#3597, ' +
+      'common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1081',
+    summary: 'An agent\'s actor_token verified with an agent\'s key and ' +
+      'does not name that agent as both its iss and its sub, or carries an ' +
+      'act (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1082',
+    summary: 'An agent\'s actor_token was presented again: its jti is ' +
+      'already in the used-assertion history (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1083',
+    summary: 'An agent\'s actor_token was refused because its use could ' +
+      'not be recorded: the used-assertion history is full ' +
+      '(oauth2.assertionReplayCacheSize) or could not be asked (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1084',
+    summary: 'An agent\'s key or certificate names no active credential of ' +
+      'exactly one active agent: none holds it, it is not active, the ' +
+      'agent may not act, two agents are filed under it, or it changed ' +
+      'between the register\'s check and the read (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1085',
+    summary: 'An agent\'s mutual TLS proof was refused: the connection ' +
+      'presented no client certificate, or one outside its validity, or ' +
+      'one refused on revocation (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1086',
+    summary: 'An agent\'s DPoP proof was refused: what the door handed on ' +
+      'is not an accepted verification of a DPoP proof, or its key does ' +
+      'not thumbprint to its jkt (#3597).',
+    spec: 'refused at the door that asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

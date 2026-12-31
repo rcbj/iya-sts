@@ -44,9 +44,11 @@
 //     read), a changed payload, another realm's SVID, an expired one (a
 //     `skewS` given is not applied). A
 //     realm that pins neither base nor issuer refuses every SVID (1045).
-// 10. `actor-token`, `mtls` and `dpop`: 1042. An unknown kind, a proof that
-//     is not an object, no client: 1043. A realm id not the ambient one:
-//     1046.
+// 10. `actor-token`, `mtls` and `dpop` carrying nothing of their own (an
+//     SVID in place of their token, connection or DPoP answer): 1080, 1085
+//     and 1086 (`agent_proof_keys.js` has the rest of them). An unknown
+//     kind, a proof that is not an object, no client: 1043. A realm id not
+//     the ambient one: 1046.
 // 11. With the registers wrapped: one that throws is 1044; a credential
 //     rotated between the register's check and the read is 1036; an entry
 //     that cannot be parsed on the client's host is 1044 and not `alone`; a
@@ -576,12 +578,12 @@ async function unverifiable(t, w) {
 async function kinds(t, w) {
   log.debug('Entering kinds().');
   const a = w.a;
-  for (const kind of ['actor-token', 'mtls', 'dpop']) {
-    const got = await proofs.agentOf({ kind: kind, svid: w.aToken },
-      a.client);
-    refusedWith(t, got, 'STS-AGENT-1042', '10. ' + kind + ' is not yet');
-    t.check(got.ok === false && got.sentence.indexOf(kind) >= 0,
-      '10. and the sentence names ' + kind, got.sentence);
+  const own = { 'actor-token': 'STS-AGENT-1080', mtls: 'STS-AGENT-1085',
+    dpop: 'STS-AGENT-1086' };
+  for (const kind of Object.keys(own)) {
+    refusedWith(t, await proofs.agentOf({ kind: kind, svid: w.aToken },
+      a.client), own[kind], '10. ' + kind + ' with an SVID in place of ' +
+      'what it carries');
   }
   refusedWith(t, await proofs.agentOf({ kind: 'password' }, a.client),
     'STS-AGENT-1043', '10. an unknown kind');
