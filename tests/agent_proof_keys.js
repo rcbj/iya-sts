@@ -28,7 +28,8 @@
 //     again it is 1082; sent five times at once one is taken and four are
 //     1082. A token refused for its host (1038) is not spent: with H's
 //     client afterwards it is taken.
-//  3. 1080, each alone: another token type, not a compact JWS, no `jwk`, a
+//  3. 1080, each alone: another token type, not a compact JWS, one over
+//     32768 characters, no `jwk`, a
 //     private `jwk`, `typ: dpop+jwt`, an `x5c`, an `alg` the key does not
 //     allow, a signature by another key, a changed payload, another
 //     service's token endpoint, no `aud`, expired, not yet valid, no `exp`,
@@ -352,6 +353,8 @@ async function malformed(t, w) {
     [asActor(good, { tokenType: 'urn:ietf:params:oauth:token-type:' +
       'access_token' }), 'another token type'],
     [asActor('a.b'), 'not a compact JWS'],
+    [asActor(actorToken(w, w.kE, e, { pad: 'x'.repeat(33000) })),
+      'one longer than 32768 characters'],
     [asActor(actorToken(w, w.kE, e, null, { jwk: undefined })),
       'no jwk in its header'],
     [asActor(jws(leaky, leakyHeader, { iss: e.urn, sub: e.urn, aud: w.token,

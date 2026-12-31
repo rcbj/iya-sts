@@ -29325,7 +29325,8 @@ const CODES = [
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-1080',
-    summary: 'An agent\'s actor_token was refused: not a JWT, no public ' +
+    summary: 'An agent\'s actor_token was refused: not a JWT, longer than ' +
+      '32768 characters, no public ' +
       'key in its header, a typed JWT of another kind, a key named by ' +
       'reference, an algorithm the key does not allow, a signature that ' +
       'does not verify, an audience that is not the realm\'s configured ' +

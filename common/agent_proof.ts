@@ -395,6 +395,10 @@ const JWT_TYPE = 'urn:ietf:params:oauth:token-type:jwt';
 /** Header members that would name a key other than the header's `jwk`. */
 const OTHER_KEYS = ['jku', 'x5u', 'x5c'];
 
+/** The longest actor token read: an ML-DSA-87 one with its key in its
+ *  header is about 11000 characters. */
+const MAX_ACTOR_TOKEN = 32768;
+
 /** An RFC 7638 SHA-256 thumbprint, unpadded base64url. */
 const JKT = /^[A-Za-z0-9_-]{43}$/;
 
@@ -752,7 +756,7 @@ class AgentProof {
     if (proof.tokenType !== undefined && proof.tokenType !== JWT_TYPE) {
       return bad('Not a JWT token type.');
     }
-    const parts = token.split('.');
+    const parts = token.length > MAX_ACTOR_TOKEN ? [] : token.split('.');
     if (parts.length !== 3 || parts.some((one) => !one)) {
       return bad('Not a compact JWS.');
     }
