@@ -6256,8 +6256,8 @@
     "text": "Tvåpersonsgodkännande för högriskåtgärder"
   },
   "admin.dualControl|description": {
-    "en": "f45748a3e6863b70",
-    "text": "På utförs inte en högriskåtgärd av en administratör när den första administratören begär den: att ta bort en sfär, ge en administratörsroll, byta nyckel för eller återkalla en CA, ersätta ett förtroendeankare, rotera, importera eller avveckla en signeringsnyckel, rotera nyckelkrypteringsnyckeln och slå av den här inställningen. Den hålls kvar under Väntande godkännanden tills en andra, annan administratör med samma behörighet godkänner den — då körs den som den förstas åtgärd — eller avslår den. När färre än två personer skulle kunna besluta om en åtgärd körs den direkt och granskningsloggen anger att ingen godkände den, så att en sfär aldrig kan låsas ute. Av, standardvärdet, körs varje åtgärd när dess administratör begär den."
+    "en": "3260eed7d1667901",
+    "text": "På utförs inte en högriskåtgärd av en administratör när den första administratören begär den: att ta bort en sfär, ge en administratörsroll, byta nyckel för eller återkalla en CA, ersätta ett förtroendeankare, rotera, importera eller avveckla en signeringsnyckel, rotera nyckelkrypteringsnyckeln, slå av den här inställningen och ta en sfär ur produktläge, vilket den som godkänner får veta. Den hålls kvar under Väntande godkännanden tills en andra, annan administratör med samma behörighet godkänner den — då körs den som den förstas åtgärd — eller avslår den. När färre än två personer skulle kunna besluta om en åtgärd körs den direkt och granskningsloggen anger att ingen godkände den, så att en sfär aldrig kan låsas ute. Att skapa en sfär utanför produktläge, med den här inställningen av eller med ändrad livslängd, avslås så länge standardsfären är i produktläge: skapa den utan det och ställ sedan in det, vilket hålls kvar. I utvecklingsläge hålls ingenting kvar: varje åtgärd körs när dess administratör begär den, och granskningsloggen anger att ingen annan godkände den. Av, standardvärdet, körs varje åtgärd när dess administratör begär den."
   },
   "admin.dualControlLifetimeHours|label": {
     "en": "9ec729e89e186298",

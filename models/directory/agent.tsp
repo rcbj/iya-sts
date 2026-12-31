@@ -125,6 +125,13 @@ model Agent {
   @link(#{to: "person", cardinality: "multi", owns: false, what: "A person, or a group, who administers this agent."})
   stsAgentOperator?: string[];
 
+  @protectedField(#{why: "It decides which application the agent acts through while it has no OAuth client of its own."})
+  @attr(#{
+    kind: "multi",
+    what: "The id of an agent host this agent runs on, in this realm. While the agent has no OAuth client of its own, the application each host names is the agent's application. Absent when the agent names no host, which places it on a host only through an OAuth client of its own."
+  })
+  stsAgentHost?: string[];
+
   @protectedField(#{why: "It names the rule for a standing approval, a Security Administrator's to set."})
   @attr(#{
     kind: "single",

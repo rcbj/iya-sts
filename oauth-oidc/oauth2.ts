@@ -8274,8 +8274,10 @@ class OAuth2Server {
     }
     helpers.log.debug("Leaving OAuth2Server.originalClientAct(). " +
                       clientId);
-    return OAuth2Server.actChainEntry(
-      OAuth2Server.clientActorSubject(clientId, namespaced), issuer);
+    // The entry itself is the one every agent path writes for the same
+    // party (`agent_act_chain.ts`'s `signInClient()`, rcbj 2026-12-30).
+    return require('./agent_act_chain').signInClient(subject, true,
+                                                     namespaced, issuer);
   }
 
   // ---------------------------------------------------------------------------
@@ -26449,6 +26451,19 @@ class OAuth2Server {
                                            exchanger, agentRelationship,
                                            presentedStandIns)
             : agentActChain.issuedAct(act, issuedSub, actIssuer, exchanger);
+          // AND BENEATH IT, WHAT CAME BEFORE THE FIRST AGENT (rcbj,
+          // 2026-12-30): the client the person signed in to, or the parties
+          // the subject token's own chain names beneath its innermost agent
+          // — off this realm's own verified token only, and never twice
+          // (`agent_act_chain.ts`, *The parties before the first agent*).
+          // Only on a delegation's chain: an agent's own token, and an
+          // exchange the register was not read for, keep theirs. The
+          // outermost actor is unchanged, and nothing decides on the rest.
+          if (agentRelationship && agentActChain.forPerson(issuedSub)) {
+            tokenAct = agentActChain.withPriorParties(tokenAct,
+              agentActChain.priorParties(subject, ownToken,
+                                         namespacedClients, actIssuer));
+          }
           standIns = agentRelationship ? agentActChain.standInsFor(
             agentRelationship, presentedStandIns,
             gatewayEntry ? gatewayEntry.sub : '') : [];

@@ -217,15 +217,19 @@ function twoPerson(action, payload) {
            code: errorCodes.codeOf(built.res) };
 }
 
-// Under two-person approval in this realm, for the length of `fn`.
+// Under two-person approval in this realm, for the length of `fn`, asking
+// as product does: development asks no second administrator, so it would
+// refuse nothing (#3670).
 async function underTwo(on, fn) {
   log.debug('Entering underTwo(). ' + on);
   const realms = require('../common/realms');
   const here = realms.currentId();
   realms.setOverride(here, 'admin.dualControl', on);
+  const putBack = require('./dual_control_kit').asksAsProduct();
   try {
     return await fn();
   } finally {
+    putBack();
     realms.setOverride(here, 'admin.dualControl', false);
     log.debug('Leaving underTwo().');
   }
@@ -1273,5 +1277,8 @@ module.exports = {
   describe: 'An application\'s names are its own, and on a host with rules ' +
     'of its own a Security Administrator changes them (#3586)',
   run: run,
-  inside: inside
+  inside: inside,
+  // The doors, for `client_id_name_claim.js`.
+  api: api,
+  socketOf: socketOf
 };

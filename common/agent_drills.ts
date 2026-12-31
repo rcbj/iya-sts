@@ -348,8 +348,9 @@ class AgentDrills {
     const by = { name: caller.name, realm: caller.realm, sub: caller.sub };
     const urn = 'urn:uuid:' + id;
     const rows = this.delegationsOf(urn);
-    const credentials = view.credentials.filter((one: Json) =>
-      one.status === 'active');
+    // One with no client of its own is let in through its hosts' (#3695).
+    const credentials = view.credentials.concat(register.inheritedOf(held))
+      .filter((one: Json) => one.status === 'active');
     const doors = this.doorsOf(urn, rows.to, credentials);
     const previous = this.deps.governance.drillOf(held.governance);
     const drill: Json = { id: stsCrypto.randomUuid(),

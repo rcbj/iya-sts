@@ -23,6 +23,7 @@ declare namespace IyaDomain {
     description?: string;
     capabilities?: string[];
     operators?: string[];
+    hosts?: string[];
     approvalPolicy?: string;
     unassessedRisk?: string;
     compromised?: string;

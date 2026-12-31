@@ -156,5 +156,7 @@
   "governance.approvers": "Sino ang nag-aapruba",
   "governance.signed": "Nilagdaan",
   "governance.rowSigned": "Gaya ng nilagdaan",
-  "governance.rowChanged": "Hindi nilagdaan sa kasalukuyang anyo"
+  "governance.rowChanged": "Hindi nilagdaan sa kasalukuyang anyo",
+  "hosts": "Mga host ng ahente",
+  "hostsNote": "Itakda ang aplikasyon sa host, at huwag bigyan ang ahenteng ito ng sariling OAuth client maliban kung kailangan nito ng sariling aplikasyon."
 }

@@ -156,5 +156,7 @@
   "governance.approvers": "谁批准",
   "governance.signed": "已签署",
   "governance.rowSigned": "与签署时一致",
-  "governance.rowChanged": "当前内容未经签署"
+  "governance.rowChanged": "当前内容未经签署",
+  "hosts": "代理主机",
+  "hostsNote": "请在主机上设置应用程序；除非此代理需要自己的应用程序，否则不要为它设置自己的 OAuth 客户端。"
 }
