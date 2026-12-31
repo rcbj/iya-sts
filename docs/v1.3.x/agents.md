@@ -372,7 +372,8 @@ realm. In any other realm an agent's token is not accepted at all (below):
   `adminApi.`, `delegation.`, `transactions.`, `scim.agent`, `scim.auth`,
   `scim.scope`, or `portalPages.agent`, and `global.mode`,
   `scim.protectAdministrators`, `oid4vci.agentCredentials`,
-  `oauth2.delegatedPermissionsEnforced`, `oauth2.clientAssertionSkewS`, and
+  `oauth2.delegatedPermissionsEnforced`, `oauth2.clientAssertionSkewS`,
+  `oauth2.clockSkewS`, `oauth2.jwtBearerMaxLifetimeS`, and
   `authn.deviceBoundSessions`
 - policies, and what they read: everything under `/admin-api/xacml` (including
   approving an access request), conditional access policies, an application's

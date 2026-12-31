@@ -66,7 +66,7 @@ const SAME = {
 // kinds the management API takes, and the name of the policy entry that
 // decides an agent's standing approvals when it names none.
 const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe',
-  'workload', 'agent-approval', 'LOW', 'MEDIUM', 'HIGH', 'refuse',
+  'workload', 'public-key', 'agent-approval', 'LOW', 'MEDIUM', 'HIGH', 'refuse',
   // Every tabbed page's own: `WebKit.tabbedPanels()` names its bar, and the
   // documentation link falls back to this when the catalog has no word.
   'Sections of this page', 'Documentation'];
