@@ -209,10 +209,16 @@ function byValue(name, b, m, t) {
      countOf(t) > 1);
 }
 
+// One side's attributes to look up by a name the other side holds, so with no
+// prototype.
+function attributesOf(entry) {
+  return Object.assign(Object.create(null), entry && entry.attributes);
+}
+
 function mergeAttributes(base, mine, theirs) {
-  const b = (base && base.attributes) || {};
-  const m = (mine && mine.attributes) || {};
-  const t = (theirs && theirs.attributes) || {};
+  const b = attributesOf(base);
+  const m = attributesOf(mine);
+  const t = attributesOf(theirs);
   const names = [];
   [m, t, b].forEach(function (side) {
     Object.keys(side).forEach(function (name) {
@@ -221,7 +227,7 @@ function mergeAttributes(base, mine, theirs) {
       }
     });
   });
-  const out = {};
+  const out = Object.create(null);
   names.forEach(function (name) {
     let value;
     if (same(m[name], b[name])) {
@@ -301,9 +307,9 @@ function mergeAttributes(base, mine, theirs) {
  *   'merged'
  */
 function mergeCreations(mine, theirs) {
-  const m = (mine && mine.attributes) || {};
-  const t = (theirs && theirs.attributes) || {};
-  const out = {};
+  const m = attributesOf(mine);
+  const t = attributesOf(theirs);
+  const out = Object.create(null);
   Object.keys(t).forEach(function (name) {
     out[name] = t[name];
   });
@@ -426,7 +432,7 @@ function yieldsOf(clauses) {
 // The merged attributes with `names` put back to theirs.
 function yieldGuarded(attributes, names, theirs) {
   const t = (theirs && theirs.attributes) || {};
-  const out = Object.assign({}, attributes);
+  const out = Object.assign(Object.create(null), attributes);
   names.forEach(function (name) {
     if (t[name] === undefined) {
       delete out[name];
@@ -576,7 +582,7 @@ function mergeIntoWinner(sent, mine, stored) {
   const uuid = uuidOf(stored);
   const as = function (entry) {
     return Object.assign({}, entry, { attributes:
-      Object.assign({}, entry.attributes, { entryuuid: [uuid] }) });
+      Object.assign(attributesOf(entry), { entryuuid: [uuid] }) });
   };
   return mergeEntry(as(sent), as(mine), stored).entry || stored;
 }
