@@ -11152,7 +11152,9 @@ const ENDPOINTS: EndpointEntry[] = [
             'rfc8705', 'rfc8707', 'rfc7523', 'rfc7522', 'rfc9068',
             'oauth-attestation', 'wss-kerberos', 'id-jag', 'wag',
             'jwt-dpop', 'oauth-actor-profile', 'oauth-entity-profiles',
-            'identity-continuation', 'id-assertion-framework', 'rfc10092'],
+            'identity-continuation', 'id-assertion-framework', 'rfc10092',
+            'mcp-enterprise-managed-authorization',
+            'mcp-oauth-client-credentials'],
     what: 'authorization_code, refresh_token, client_credentials, password, ' +
           'token-exchange, RFC 8628\'s device_code (#150), and OID4VCI\'s ' +
           'pre-authorized_code with tx_code ' +
