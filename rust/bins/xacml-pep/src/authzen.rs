@@ -588,17 +588,47 @@ impl Forwarded {
 /// Why one evaluation is the SERVICE'S to decide, or `None` when it is
 /// decided here. Which subjects may be an agent is the catalogue's to say
 /// (`AgentSubjects::may_be()`), so a type or an id the caller chose can only
-/// send MORE to the service.
+/// send MORE to the service. An evaluation whose `context.sts_agent` names
+/// an agent's work is the service's whoever its subject is, and whatever the
+/// catalogue says of agents: the service decides it as the agent of the
+/// delegation it names, or refuses it (`names_agent_work()`). Before the
+/// first catalogue is pulled nothing gets this far (STS-XPEP-0043).
 pub fn forwarding(
     catalogue: &Catalogue,
     application: &str,
     subject_type: &str,
     subject_id: &str,
+    body: &Value,
 ) -> Option<Forwarded> {
-    if catalogue.agent_subjects.may_be(subject_type, subject_id) {
+    if names_agent_work(body)
+        || catalogue.agent_subjects.may_be(subject_type, subject_id)
+    {
         return Some(Forwarded::Agent);
     }
     forwards(catalogue, application).then_some(Forwarded::Application)
+}
+
+/// Whether an evaluation's `context.sts_agent` names an agent's work: an
+/// object with a delegation, a session, a transaction or a client, each
+/// read as the service reads it (a value that is not empty, false, zero or
+/// null). The service's `agent_decision.ts`, `WORK`, is the same list.
+pub fn names_agent_work(body: &Value) -> bool {
+    let Some(named) = body
+        .get("context")
+        .and_then(|context| context.get("sts_agent"))
+        .and_then(Value::as_object)
+    else {
+        return false;
+    };
+    ["delegation", "session", "transaction", "client"]
+        .iter()
+        .any(|member| match named.get(*member) {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(yes)) => *yes,
+            Some(Value::Number(n)) => n.as_f64().is_some_and(|v| v != 0.0),
+            Some(Value::String(text)) => !text.is_empty(),
+            Some(_) => true,
+        })
 }
 
 /// What the service's answer to a forwarded evaluation is to the caller
@@ -1247,6 +1277,7 @@ impl Pep {
             &application,
             &evaluation.subject_type,
             &evaluation.subject_id,
+            body,
         ) {
             let timeout = self.options.now().authzen_forward_timeout_ms;
             let one = forward_to(
@@ -1819,6 +1850,91 @@ mod tests {
         assert!(!forwards(&catalogue, "Payments"), "identifiers are exact");
     }
 
+    /// An evaluation whose `context.sts_agent` names an agent's work is the
+    /// service's whoever its subject is: a person's plain id, and in a realm
+    /// the catalogue says has no agent. A batch item has the top-level
+    /// context merged in first. An `sts_agent` that names nothing, or is no
+    /// object, changes nothing. A gateway's application by its
+    /// `urn:sts:application:` is forwarded under a person's type too, with
+    /// no `sts_agent`.
+    #[test]
+    fn forwards_a_question_about_an_agents_work_whoever_the_subject_is() {
+        let person = |named: Value| {
+            json!({ "subject": { "type": "user", "id": "alice" },
+                    "action": { "name": "read" },
+                    "resource": { "type": "api", "id": "r" },
+                    "context": { "sts_agent": named } })
+        };
+        let mut realm = Catalogue::default();
+        realm.agent_subjects =
+            std::sync::Arc::new(crate::sync::AgentSubjects {
+                held: true,
+                person_types: vec!["user".to_string()],
+            });
+        let no_agents = Catalogue::default();
+        for named in [
+            json!({ "delegation": "d-1" }),
+            json!({ "session": "s-1" }),
+            json!({ "transaction": { "transaction_id": "t-1" } }),
+            json!({ "client": "gw" }),
+        ] {
+            for catalogue in [&realm, &no_agents] {
+                assert_eq!(
+                    forwarding(
+                        catalogue,
+                        "app",
+                        "user",
+                        "alice",
+                        &person(named.clone())
+                    ),
+                    Some(Forwarded::Agent),
+                    "{}",
+                    named
+                );
+            }
+        }
+        for named in [
+            json!({}),
+            json!({ "delegation": "" }),
+            json!({ "session": null, "client": false }),
+            json!("d-1"),
+            json!({ "scopes": ["read"] }),
+        ] {
+            assert_eq!(
+                forwarding(
+                    &realm,
+                    "app",
+                    "user",
+                    "alice",
+                    &person(named.clone())
+                ),
+                None,
+                "{}",
+                named
+            );
+        }
+        let plain = json!({ "subject": { "type": "user", "id": "alice" } });
+        assert_eq!(forwarding(&realm, "app", "user", "alice", &plain), None);
+        let app = "urn:sts:application:payroll-gateway";
+        let gateway = json!({ "subject": { "type": "user", "id": app } });
+        assert_eq!(
+            forwarding(&realm, "app", "user", app, &gateway),
+            Some(Forwarded::Agent)
+        );
+        // A batch: the top-level context is every item's default.
+        let defaults =
+            json!({ "context": { "sts_agent": { "delegation": "d-1" } } });
+        let item = merged(
+            defaults.as_object().unwrap(),
+            &json!({ "subject": { "type": "user", "id": "alice" } }),
+        )
+        .unwrap();
+        assert_eq!(
+            forwarding(&realm, "app", "user", "alice", &item),
+            Some(Forwarded::Agent)
+        );
+    }
+
     /// The forwarded body is the caller's, with `context.application` set
     /// whether or not the caller named it, and every other member kept.
     #[test]
@@ -2356,28 +2472,58 @@ mod tests {
 
     /// AN AGENT IS NEVER DECIDED HERE (#3028). With nobody to ask, every
     /// form of one is a PEP failure, in a batch as alone, and never a
-    /// decision; a person beside it is decided here as before. In a realm
-    /// with no agent the same subjects are ordinary.
+    /// decision, and so is any question whose `context.sts_agent` names an
+    /// agent's work, a person's included, in a realm with no agent too. A
+    /// person whose question names no work is decided here, and in a realm
+    /// with no agent so is every subject.
     #[tokio::test]
     async fn an_agent_is_refused_when_the_service_cannot_be_asked() {
         let pep = edge_pep();
         let urn = "urn:uuid:7c0f2d3e-1111-4222-8333-444455556666";
+        let plain = |subject_type: &str, id: &str| {
+            let mut body = about(subject_type, id);
+            body["context"] = json!({});
+            body
+        };
         let bodies = [
             about("agent", "7c0f2d3e-1111-4222-8333-444455556666"),
             about("user", urn),
             about("client", "payroll-bot"),
             about("user", "cn=x,ou=agents,dc=example"),
             about("user", "alice"),
+            plain("user", "alice"),
         ];
-        let out = decide(&pep, &with_agents(), &bodies).await;
-        for one in &out[..4] {
+        let refused = |one: &ItemResult| {
             assert_eq!((one.status, one.code), (403, "STS-XPEP-0055"));
             assert!(one.error.is_some() && !one.decision);
             let (_, message) = one.error.as_ref().unwrap();
             assert!(message.contains("AI agent"), "{}", message);
-        }
-        assert!(out[4].error.is_none(), "a person is decided here");
+        };
+        let out = decide(&pep, &with_agents(), &bodies).await;
+        out[..5].iter().for_each(refused);
+        assert!(out[5].error.is_none(), "a person is decided here");
+        // Every form of an agent, with no `sts_agent`, is still the
+        // service's in a realm with an agent.
+        let forms = [
+            plain("agent", "7c0f2d3e-1111-4222-8333-444455556666"),
+            plain("user", urn),
+            plain("client", "payroll-bot"),
+            plain("user", "cn=x,ou=agents,dc=example"),
+            plain("user", "urn:sts:application:payroll-gateway"),
+        ];
+        decide(&pep, &with_agents(), &forms)
+            .await
+            .iter()
+            .for_each(refused);
         let none = decide(&pep, &Catalogue::default(), &bodies).await;
+        none[..5].iter().for_each(refused);
+        let ordinary = [
+            plain("agent", "7c0f2d3e-1111-4222-8333-444455556666"),
+            plain("user", urn),
+            plain("client", "payroll-bot"),
+            plain("user", "alice"),
+        ];
+        let none = decide(&pep, &Catalogue::default(), &ordinary).await;
         assert!(none.iter().all(|one| one.error.is_none()));
     }
 

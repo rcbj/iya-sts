@@ -1357,6 +1357,18 @@ app.use(function (req, res, next) {
           authn.stepApplication));
       }
     }
+    // `Pragma: no-cache` ON EVERY TOKEN-ENDPOINT ANSWER (#3682). RFC 6749
+    // section 5.1 says MUST, beside `Cache-Control: no-store`, and RFC 8693
+    // section 2.2 and the ID-JAG draft answer with that response, success
+    // and error alike. It is added HERE, once, rather than in each grant and
+    // each error helper, which is where it would be forgotten. Only the
+    // token endpoint: every other response's headers are unchanged, which
+    // the families' wire snapshots hold. `Pragma` is obsolete in HTTP/1.1
+    // (RFC 9111 section 5.4) and costs nothing; a value a route set stands.
+    if (!res.getHeader('Pragma') &&
+        /\/oauth2\/token\/?$/.test(String(req.path || ''))) {
+      res.setHeader('Pragma', 'no-cache');
+    }
     // CROSS-ORIGIN ISOLATION (#2181), above: a value a route set stands.
     if (!res.getHeader('Cross-Origin-Resource-Policy')) {
       res.setHeader('Cross-Origin-Resource-Policy', 'same-site');

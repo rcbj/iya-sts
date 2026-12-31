@@ -101,6 +101,19 @@ function modify(client, dn, operation, type, values) {
   });
 }
 
+// `entry` with [type, value] rows after its own, which may name an attribute
+// again.
+function addRows(client, dn, entry, rows) {
+  log.debug("Entering addRows(). " + dn);
+  log.debug("Leaving addRows().");
+  return settle(function (done) {
+    client.add(dn, Object.entries(entry).concat(rows).map(function (one) {
+      return new ldapjs.Attribute({ type: one[0],
+                                    values: [].concat(one[1]) });
+    }), done);
+  });
+}
+
 // The values `dn` holds of `type`, or null when there is no such entry.
 function held(client, dn, type) {
   log.debug("Entering held(). " + type);
@@ -176,6 +189,27 @@ async function oneFlag(client, flag, index, applicationsDn) {
   assert.strictEqual(r.code, CONSTRAINT_VIOLATION, flag + ", an empty " +
                      "value and TRUE on a replace: " + r.code + " " + r.text);
   assert.deepStrictEqual(await held(client, dn, flag), ["true"]);
+  const plain = entry(badName, "true");
+  delete plain[flag];
+  for (const rows of [[[flag, "TRUE"], [flag, "FALSE"]],
+                      [[flag, "TRUE"], [flag.toUpperCase(), "FALSE"]],
+                      [[flag + ";binary", "TRUE"]]]) {
+    r = await addRows(client, badDn, plain, rows);
+    assert.strictEqual(r.code, CONSTRAINT_VIOLATION, "an add of " +
+                       JSON.stringify(rows) + ": " + r.code + " " + r.text);
+    assert.strictEqual(await held(client, badDn, "cn"), null,
+                       flag + ": the refused add stored an entry");
+  }
+  for (const again of [flag, flag.toUpperCase()]) {
+    const emptyName = name + (again === flag ? "-empty" : "-empty-upper");
+    const emptyDn = "cn=" + emptyName + "," + applicationsDn;
+    const rest = entry(emptyName, "true");
+    delete rest[flag];
+    r = await addRows(client, emptyDn, rest, [[flag, "TRUE"], [again, []]]);
+    assert.strictEqual(r.code, 0, flag + " and " + again + " with no value: " +
+                       r.text);
+    assert.deepStrictEqual(await held(client, emptyDn, flag), ["TRUE"]);
+  }
   r = await modify(client, dn, "replace", flag, ["false"]);
   assert.strictEqual(r.code, 0, flag + " false on a replace: " + r.text);
   assert.deepStrictEqual(await held(client, dn, flag), ["false"]);

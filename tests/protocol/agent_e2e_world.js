@@ -262,6 +262,9 @@ async function make(root, spec, gateway, state) {
   // What an application of this world may ask for.
   w.allowed = permissions.concat('openid');
   const web = clientOf('web');
+  // The client a person signs in to, which every chain for them ends with
+  // beneath the first agent (rcbj, 2026-12-30; `agent_e2e_kit.js`).
+  w.webClient = web;
   const site = placeOf('web');
   const own = w.gatewayClient = clientOf('gateway');
   // ONE APPLICATION REPRESENTS THE GATEWAY, in both forms (rcbj,
@@ -940,8 +943,10 @@ async function make(root, spec, gateway, state) {
   };
 
   /**
-   * The administrator registers an agent on the console, makes it active,
-   * gives it its client and makes that usable.
+   * The administrator registers an agent on the console, naming the host
+   * it runs on, and makes it active. The application is set on the host
+   * and the agent's own OAuth client is left out (#3695): it acts as its
+   * host's application.
    *
    * @param {string} name - one of the world's `agents`
    * @param {object} fields - the console's form: `purpose`, and `owner` and
@@ -958,14 +963,13 @@ async function make(root, spec, gateway, state) {
       }
     });
     await w.hosted(name);
+    said.host = agent.host;
     agent.displayName = said.displayName;
     agent.id = await w.people.admin.register(said);
     agent.urn = 'urn:uuid:' + agent.id;
-    await w.people.admin.agent(agent.id, 'activate',
-                               { reason: 'Registered for work' });
     log.debug('Leaving register().');
-    return w.people.admin.agent(agent.id, 'issueCredential',
-      { kind: 'oauth-client', ref: agent.client });
+    return w.people.admin.agent(agent.id, 'activate',
+                                { reason: 'Registered for work' });
   };
 
   const called = gateway.title + ' ' + stamp;

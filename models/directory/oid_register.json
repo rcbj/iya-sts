@@ -936,6 +936,7 @@
   "stsAgentDrill": 1812,
   "stsAgentRequestSchema": 1850,
   "stsAgentResponseSchema": 1851,
+  "stsAgentHost": 2160,
   "stsDelegationUnattended": 1840,
   "stsDelegationOperationClass": 1808,
   "oauthResourceAuthorizationServer": 2019,

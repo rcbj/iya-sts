@@ -415,6 +415,8 @@ and discovery does not mention it.
 on December 7, 2026 and that no working group adopted. They may change, and
 this service claims no conformance to it. What an agent holds beyond it is in
 the extension `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent`.
+Its `host` is the agent hosts the agent runs on, by id, as the management
+API's is ([An agent names its host](agents.md#an-agent-names-its-host)).
 
 | Request | What it does in the register |
 |---|---|

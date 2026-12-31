@@ -2489,7 +2489,12 @@ class GnapGrants {
       instanceId: caller.instanceId } }, app);
     const stopped = this.agentRefusal({ client: { identifier: identifier,
       instanceId: caller.instanceId } }, app);
-    if (stopped) {
+    // A client whose stored subject type is not known may still be given a
+    // token about itself, which `skipVerdict()` decides, below.
+    const itselfOnly = !!stopped &&
+      stopped.errorCode === 'STS-OAUTH-1133' && !asked.user &&
+      !asked.subject && !asked.existingAccessToken && !asked.transaction;
+    if (stopped && !itselfOnly) {
       monitor.record(identifier, 'grant.refused',
                      { gnapError: stopped.gnapError });
       log.debug("Leaving GnapGrants.createGrant(). An agent's client.");
@@ -2677,6 +2682,16 @@ class GnapGrants {
     const trusted = this.field(app, 'skipInteraction') === 'TRUE' &&
                     !caller.created && !caller.classInstance;
     const skip = this.skipVerdict(trusted, asked, resolved, requirement);
+    // It may have nothing else: no person is asked, and no agent acts.
+    const agent = itselfOnly ? this.callerAgent(grant, app) : null;
+    if (agent && (!skip.skip || skip.forPerson || agent.ok !== true ||
+                  agent.agentId)) {
+      this.finalize(grant, 'refused: ' + stopped.why, 'rejected');
+      monitor.record(identifier, 'grant.refused',
+                     { gnapError: stopped.gnapError });
+      log.debug("Leaving GnapGrants.createGrant(). Subject type.");
+      return stopped;
+    }
     if (skip.skip) {
       const forPerson = skip.forPerson;
       // AN AGENT ACTS FOR A PERSON ON A DELEGATION (#3028), which this path
@@ -3087,14 +3102,26 @@ class GnapGrants {
     log.debug("Leaving GnapGrants.tellStanding().");
   }
 
-  // An agent's refusal at a release. Its standing approvals are told, which
+  // A refusal at a release. An agent's standing approvals are told, which
   // end on the first error of a kind they have not met. One that only waits
-  // (a hold) leaves a grant of approved transactions as it was; every other
-  // ends the grant.
+  // (a hold) leaves a grant of approved transactions as it was, and a client
+  // to be corrected leaves any grant so; every other ends the grant.
   private async refuseAgent(req, grant, refused, relationshipId?) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.refuseAgent(). " + refused.errorCode);
     const claims = grant.agentClaims || {};
+    // THE CLIENT'S STORED SUBJECT TYPE (STS-OAUTH-1133), which stopped being
+    // known after `continueAccepted()` asked. The grant keeps its decision and
+    // stays as it is, so the next continuation releases it. (A modification
+    // settles this question itself, before it ends the tokens held.) It says
+    // nothing about an agent's approval.
+    if (refused.errorCode === 'STS-OAUTH-1133') {
+      const kept = grant.state === STATE.PENDING
+        ? this.untypedHold(req, grant) || refused
+        : this.keepGrant(req, grant, refused);
+      log.debug("Leaving GnapGrants.refuseAgent(). To be corrected.");
+      return kept;
+    }
     await this.tellStanding(claims.relationshipId || relationshipId, refused);
     // The policies give a delegation that is over before a hold, so a hold
     // as their reason too is one on a delegation that stands. A session that
@@ -3156,17 +3183,22 @@ class GnapGrants {
    *
    * @param req - the request
    * @param grant - the approved grant
+   * @param decided - true where the caller asked the home cells and the
+   *   client's subject type itself, and then ended what was held: the release
+   *   completes on that answer
    * @returns a promise of what `released()` answered
    */
-  private async release(req, grant) {
+  private async release(req, grant, decided?) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.release().");
     const metrics = require('../common/agent_metrics');
     const app = this.deps.applications.get(grant.client.identifier);
-    await this.askHomes(grant, app, grant.agentClaims);
+    if (!decided) {
+      await this.askHomes(grant, app, grant.agentClaims);
+    }
     const caller = this.callerAgent(grant, app);
     metrics.asked({ clientId: caller.name });
-    const answer = await this.released(req, grant);
+    const answer = await this.released(req, grant, decided);
     if (answer.refused || (answer.body || answer).access_token) {
       metrics.answered(!answer.refused, true);
     }
@@ -3175,14 +3207,15 @@ class GnapGrants {
   }
 
   // Tokens and subject information for a grant whose decision is approved.
-  private async released(req, grant) {
+  private async released(req, grant, decided?) {
     const { log, nowSec, config, errorCodes, audit, store, monitor } =
         this.deps;
     log.debug("Entering GnapGrants.released(). grant=" + grant.id);
     const stopped = this.agentRefusal(grant,
       this.deps.applications.get(grant.client.identifier),
       grant.agentClaims && Object.assign({ spends: grant.approval !==
-        'derived' || grant.agentApproval === true }, grant.agentClaims));
+        'derived' || grant.agentApproval === true }, grant.agentClaims),
+      decided);
     if (stopped) {
       const answer = await this.refuseAgent(req, grant, stopped);
       log.debug("Leaving GnapGrants.released(). An agent was refused.");
@@ -3993,17 +4026,86 @@ class GnapGrants {
   }
 
   /**
+   * Whether a client's stored subject type is one this service does not know:
+   * it is issued nothing about a person until that is corrected
+   * (`pairwise_subjects.issuanceRefusal()`, STS-OAUTH-1133). Any client's, an
+   * agent's or not. A grant about the client itself goes on.
+   *
+   * @param grant - the grant, or `{ client }`
+   * @param app - its client's application, or null
+   * @param asksPerson - true where a person is about to be asked, whose grant
+   *   it then is
+   * @returns the refusal, or null
+   */
+  private untypedRefusal(grant, app, asksPerson?) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.untypedRefusal().");
+    const pairwise = require('../oauth-oidc/pairwise_subjects');
+    const untyped = this.clientNames(grant, app).map(function (name) {
+      return pairwise.issuanceRefusal(name);
+    }).filter(Boolean)[0];
+    if (!untyped || (!asksPerson && this.aboutItself(grant, app))) {
+      log.debug("Leaving GnapGrants.untypedRefusal(). None.");
+      return null;
+    }
+    log.debug("Leaving GnapGrants.untypedRefusal(). " + untyped.code);
+    return this.refusal(untyped.code, untyped.description, 'request_denied',
+                        HttpStatus.FORBIDDEN);
+  }
+
+  // Whether a grant is its client's own: approved with nobody asked, about
+  // no person, telling nothing about one, and not an agent's. One waiting for
+  // an approval is not, nor is one derived from a token.
+  private aboutItself(grant, app): boolean {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.aboutItself().");
+    const decision = grant.decision || {};
+    let itself = grant.approval === 'skipped' && !grant.ro &&
+      decision.approved === true && !decision.subject;
+    if (itself) {
+      const agent = this.callerAgent(grant, app);
+      itself = agent.ok === true && !agent.agentId;
+    }
+    log.debug("Leaving GnapGrants.aboutItself(). " + itself);
+    return itself;
+  }
+
+  // A request about a grant whose client waits for a correction: nothing of
+  // the grant is changed but its continuation token — not its state, its
+  // decision, its tokens, its polls or its interaction reference — so the
+  // same request is answered once the client is corrected. `asksPerson` says
+  // that the request would ask one. Null where nothing stops it.
+  private untypedHold(req, grant, asksPerson?) {
+    const { log, applications, store, monitor } = this.deps;
+    log.debug("Entering GnapGrants.untypedHold().");
+    const refused = this.untypedRefusal(grant,
+      applications.get(grant.client.identifier), asksPerson);
+    if (!refused) {
+      log.debug("Leaving GnapGrants.untypedHold(). None.");
+      return null;
+    }
+    monitor.record(grant.client.identifier, 'grant.refused',
+                   { gnapError: refused.gnapError });
+    const extra = { continue: this.continueMember(req, grant) };
+    store.saveContinued(grant, 'refused, and kept: ' + refused.errorCode);
+    log.debug("Leaving GnapGrants.untypedHold(). Kept.");
+    return Object.assign(refused, { extra: extra });
+  }
+
+  /**
    * Whether an agent may still be issued anything through this client
    * (#3028): its credential and its lifecycle, and, for a grant or a token
-   * that stands on a delegation, that delegation again. Asked at every
+   * that stands on a delegation, that delegation again. And, for any client,
+   * whether its stored subject type is one this service knows. Asked at every
    * release and rotation, because a grant outlives the request that made it.
    *
    * @param grant - the grant, or `{ client }`
    * @param app - its client's application, or null
    * @param bound - what carries `relationshipId`, or nothing
+   * @param typed - true where the caller has asked about the subject type
    * @returns the refusal, or null
    */
-  private agentRefusal(grant, app, bound?) {
+  private agentRefusal(grant, app, bound?, typed?) {
     const { log, errorCodes } = this.deps;
     log.debug("Entering GnapGrants.agentRefusal().");
     const agents = require('../common/agents');
@@ -4015,6 +4117,11 @@ class GnapGrants {
         code: String(errorCodes.codeOf(block)),
         sentence: String(block.errors[0]) });
     });
+    const untyped = refused || typed ? null : this.untypedRefusal(grant, app);
+    if (untyped) {
+      log.debug("Leaving GnapGrants.agentRefusal(). Subject type.");
+      return untyped;
+    }
     if (!refused && bound && bound.relationshipId) {
       refused = require('../oauth-oidc/agent_renewal').refusal(
         { relationshipId: bound.relationshipId,
@@ -5116,6 +5223,13 @@ class GnapGrants {
           'continued before the wait period ended (RFC 9635 section 5).',
                                         'too_fast'), { extra: keepGoing });
     }
+    // A CLIENT WHOSE STORED SUBJECT TYPE IS NOT KNOWN is refused before
+    // anything of its grant is read or spent; the DELETE above is not.
+    const untyped = this.untypedHold(req, grant);
+    if (untyped) {
+      log.debug("Leaving GnapGrants.continueAccepted(). Subject type.");
+      return untyped;
+    }
     if (req.method === 'PATCH') {
       const refused = await this.ownerStands(grant) ||
         this.endedMeanwhile(grant);
@@ -5411,6 +5525,22 @@ class GnapGrants {
         !this.deps.rights.limitsRaised(previouslyApproved, requested) &&
         !this.bearerAdded(grant, modified.tokens);
     if (withinApproval) {
+      // The people behind an agent are asked for here rather than in
+      // `release()`, for the request as modified, so that NOTHING IS AWAITED
+      // between the last question about the client's subject type and the end
+      // of the tokens held. The release then completes on that answer.
+      await this.askHomes(Object.assign({}, grant, { request: modified }), app,
+                          grant.agentClaims);
+      const overNow = this.endedMeanwhile(grant);
+      if (overNow) {
+        log.debug("Leaving GnapGrants.modifyGrant(). Ended while asking.");
+        return overNow;
+      }
+      const untyped = this.untypedHold(req, grant);
+      if (untyped) {
+        log.debug("Leaving GnapGrants.modifyGrant(). Subject type.");
+        return untyped;
+      }
       grant.state = STATE.PROCESSING;
       apply();
       // Section 5.3's worked example: narrower access, no new consent.
@@ -5423,7 +5553,7 @@ class GnapGrants {
       }
       store.decide(grant, { approved: true, tokens: grant.request.tokens,
                             subject: false });
-      const body = await this.release(req, grant);
+      const body = await this.release(req, grant, true);
       if (body.refused) {
         log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
         return body.refused;
@@ -5445,6 +5575,12 @@ class GnapGrants {
                                         'request_denied', HttpStatus.FORBIDDEN),
                                           { extra:
           keepGoing });
+    }
+    // Asking a person is refused to a client whose own grant goes on.
+    const forPerson = this.untypedHold(req, grant, true);
+    if (forPerson) {
+      log.debug("Leaving GnapGrants.modifyGrant(). Subject type.");
+      return forPerson;
     }
     const unreachable = await this.pushAddressRefusal(asked.interact);
     if (unreachable) {

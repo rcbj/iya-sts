@@ -1273,8 +1273,18 @@ answers and the same 403 when the service cannot be asked.
   `agentSubjects` carries `held` and `personTypes`, and
   `AgentSubjects::may_be()` asks about everything except a plain id of a
   person's type. That is a SUPERSET of `authzen/agent_decision.ts`'s
-  `agentOf()`, and must stay one: a form the service reads as an agent and this
-  does not is an agent decided from the root.
+  `agentOf()` and `gatewayName()`, and must stay one: a form the service reads
+  as an agent or a gateway and this does not is decided from the root. So
+  `names_no_person()` holds `urn:sts:application:` beside `urn:sts:client:`.
+* **A QUESTION THAT NAMES AN AGENT'S WORK IS FORWARDED WHOEVER ITS SUBJECT
+  IS** (`names_agent_work()`): a `context.sts_agent` with a delegation, a
+  session, a transaction or a client, read as the service's `onBehalf()`
+  reads `WORK`, in a batch after the defaults are merged, and whatever the
+  catalogue says of agents (before the first catalogue every question is
+  refused, STS-XPEP-0043). The service decides it as the agent
+  of the delegation it names, a gateway's included, or refuses it
+  (STS-AGENT-1075). A gateway may be named by any type, a person's included,
+  so the subject cannot say it is not an agent's question.
 * **A LIST OF AGENTS WAS REJECTED**: it is unbounded, building it is a scan on
   each poll, and the agent registered since the last one would be decided here.
 * **FORWARDING BY TYPE ALONE, WITH NO FLAG, WAS REJECTED**: a realm with no

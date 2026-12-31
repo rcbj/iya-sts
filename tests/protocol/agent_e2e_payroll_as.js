@@ -169,17 +169,13 @@ async function signInApplication(s, jwks, n = '3. ') {
     }
   });
   // Where the world gives the assistant ONE client (`signsInAs`), this
-  // application is it already: the credential issued in step 1, the client
-  // its host runs it on, and named the gateway. Otherwise it becomes a
-  // credential of the assistant, and the assistant's host moves onto it: a
-  // person grant counts a host only on the client that asks.
+  // application is it already: the client its host runs it on, and named
+  // the gateway. Otherwise the assistant's host moves onto it, and the
+  // assistant, which names the host and has no client of its own, acts as
+  // it (#3695): a person grant counts a host only on the client that asks.
   const one = s.agents.assistant.client === w.web;
   const host = s.agents.assistant.host;
   assert.ok(host, 'the assistant has no host');
-  if (!one) {
-    await kit.admin(s.base, '/agents/issueCredential', {
-      id: s.agents.assistant.id, kind: 'oauth-client', ref: w.web });
-  }
   const moved = one ? await admins(s, '/agent-hosts?host=' +
     encodeURIComponent(host)) : await kit.admin(s.base,
     '/agent-hosts/update', { id: host, clientId: w.web });

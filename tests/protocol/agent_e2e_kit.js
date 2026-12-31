@@ -448,6 +448,34 @@ function stage(scenario, w, report, uncovered) {
 
   // --- the witnesses -----------------------------------------------------
 
+  // THE AGENTS A CHAIN NAMES, AND BENEATH THEM THE CLIENT THE PERSON SIGNED
+  // IN TO (rcbj, 2026-12-30): a token for a person who signed in to the
+  // world's web application names it beneath the first agent, as
+  // `agent_act_chain.ts` nests it. Not a token about an agent (`subject`),
+  // and not one whose first agent's token came from another organization
+  // (`signedIn: false`). A client is compared by its client_id, whichever
+  // way the realm writes it.
+  function agentsAgree(facts, chain, told) {
+    log.debug('Entering agentsAgree().');
+    const want = facts.agents.map(function (name) {
+      return w.agents[name].urn;
+    });
+    // The realm names the client a person signed in to once: where that
+    // client is the innermost agent's own (one client, the agent signing the
+    // person in itself), the agent's entry is that party, and nothing is
+    // nested beneath it (`agent_act_chain.ts`, `sameParty()`).
+    const innermost = w.agents[facts.agents[facts.agents.length - 1]] || {};
+    if (facts.person && !facts.subject && facts.signedIn !== false &&
+        w.webClient && innermost.client !== w.webClient) {
+      want.push(w.webClient);
+    }
+    const bare = function (one) {
+      return String(one).replace(/^urn:sts:client:/, '');
+    };
+    assert.deepStrictEqual(chain.map(bare), want.map(bare), told);
+    log.debug('Leaving agentsAgree().');
+  }
+
   // What a token says, against the facts.
   function tokenAgrees(facts, claims, whose) {
     log.debug('Entering tokenAgrees(). ' + whose);
@@ -465,13 +493,7 @@ function stage(scenario, w, report, uncovered) {
       assert.strictEqual(claims.sub, w.agents[facts.subject].urn, told);
     }
     if (facts.agents) {
-      // A client is named by its id, or by `urn:sts:client:<id>` in a realm
-      // that writes a client's subject that way: one name.
-      assert.deepStrictEqual(chainOf(claims).map(function (one) {
-        return String(one).replace(/^urn:sts:client:/, '');
-      }), facts.agents.map(function (name) {
-        return w.agents[name].urn;
-      }), told);
+      agentsAgree(facts, chainOf(claims), told);
     }
     if (facts.audience) {
       const party = w.services[facts.audience] || w.peers[facts.audience];
@@ -500,11 +522,10 @@ function stage(scenario, w, report, uncovered) {
       assert.strictEqual(claims.sub, kerberos ? username.replace(/@/g,
         '\\@') + '@' + w.kerberosRealm : username, told);
     }
-    if (facts.agents) {
-      assert.deepStrictEqual(chainOf(claims), kerberos ? []
-        : facts.agents.map(function (name) {
-          return w.agents[name].urn;
-        }), told);
+    if (facts.agents && kerberos) {
+      assert.deepStrictEqual(chainOf(claims), [], told);
+    } else if (facts.agents) {
+      agentsAgree(facts, chainOf(claims), told);
     }
     if (facts.audience) {
       const at = w.backends[facts.audience];

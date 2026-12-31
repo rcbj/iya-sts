@@ -122,15 +122,20 @@ class AgentRiskPage {
   }
 
   /**
-   * The agents marked as compromised.
+   * The agents marked as compromised, a page at a time.
    *
    * @param t - the translator
    * @param marks - the marks
+   * @param paging - optional; the answer's paging
    * @returns the HTML
    */
-  static list(t: Json, marks: Json[]): string {
+  static list(t: Json, marks: Json[], paging?: Json): string {
     const esc = WebKit.esc;
-    return WebKit.frame(AgentRiskPage.table(t, 'marked',
+    const pg = Object.assign({ pages: 1, param: 'page', noun: '' },
+                             paging || {});
+    const nav = WebKit.pageNavPair(PAGE, pg.perPage
+      ? { per: String(pg.perPage) } : {}, pg, t);
+    return WebKit.frame(nav.head + AgentRiskPage.table(t, 'marked',
       ['agent', 'at', 'source', 'reason'], marks.map(function (one: Json):
         string[] {
         return ['<a href="' + PAGE + '?agent=' +
@@ -139,7 +144,7 @@ class AgentRiskPage {
         esc(one.source) +
           (one.by && one.by !== one.source ? '<br>' + esc(one.by) : ''),
         esc(ReasonField.said(one.reason, t) || '—')];
-      })));
+      })) + nav.foot);
   }
 
   /**
@@ -155,7 +160,7 @@ class AgentRiskPage {
     const v = view || {};
     return WebKit.note(t.html(NS + 'lead')) + (v.risk
       ? AgentRiskPage.detail(t, v.risk, c)
-      : AgentRiskPage.list(t, v.compromised || []));
+      : AgentRiskPage.list(t, v.compromised || [], v.paging));
   }
 }
 

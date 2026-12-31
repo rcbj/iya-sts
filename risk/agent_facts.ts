@@ -149,6 +149,13 @@ const ASSESSMENTS = {
 
 const MARKS = {
   persist: 'risk.agentCompromises',
+  // The agents marked now, filed in the order they were marked, so a page of
+  // them is read off the index and not off every row (rcbj, 2026-12-30). A
+  // row whose mark is lifted leaves the index, and one marked again is filed
+  // at the end.
+  indexBy: function (row: MarkRow): string[] {
+    return row.marked !== false ? ['marked'] : [];
+  },
   // Of two processes that wrote at once, the one that marked: an agent is
   // not cleared by losing a race.
   mergeRow: function (mine: MarkRow, theirs: MarkRow): MarkRow {
@@ -561,14 +568,48 @@ class AgentFacts {
    * @returns the first 200, each with who marked it, when and why
    */
   marked(): Json[] {
-    const { log, marks } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AgentFacts.marked().");
-    const out = marks.all().filter((row) => row.marked !== false)
-      .sort((a, b) => b.at - a.at).slice(0, RiskProperties.AGENT_MARKS_LISTED)
-      .map((row) => ({ agentId: row.id, at: new Date(row.at).toISOString(),
-        source: row.source, by: row.by, reason: row.reason }));
+    const out = this.markedPage(0, RiskProperties.AGENT_MARKS_LISTED).rows;
     log.debug("Leaving AgentFacts.marked(). " + out.length);
     return out;
+  }
+
+  /**
+   * How many agents are marked as compromised. No row is read.
+   *
+   * @returns the count
+   */
+  markedCount(): number {
+    const { log, marks } = this.deps;
+    log.debug("Entering AgentFacts.markedCount().");
+    const out = marks.count('marked');
+    log.debug("Leaving AgentFacts.markedCount(). " + out);
+    return out;
+  }
+
+  /**
+   * One page of the agents marked as compromised, newest first, for an
+   * administrator. Read off the index of the marked ones: no other row is.
+   *
+   * @param offset - how many to leave out first
+   * @param limit - the most to answer
+   * @returns `{ rows, total }`, each row with who marked it, when and why
+   */
+  markedPage(offset: number, limit: number): { rows: Json[],
+                                              total: number } {
+    const { log, marks } = this.deps;
+    log.debug("Entering AgentFacts.markedPage().");
+    // Filed oldest first, so the newest page is at the end.
+    const keys = marks.keys('marked');
+    const end = Math.max(0, keys.length - offset);
+    const rows = keys.slice(Math.max(0, end - limit), end).reverse()
+      .map((key) => marks.get(key))
+      .filter((row): row is MarkRow => !!row && row.marked !== false)
+      .map((row) => ({ agentId: row.id, at: new Date(row.at).toISOString(),
+        source: row.source, by: row.by, reason: row.reason }));
+    log.debug("Leaving AgentFacts.markedPage(). " + rows.length);
+    return { rows: rows, total: keys.length };
   }
 
   /**
