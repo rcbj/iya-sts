@@ -224,7 +224,9 @@ or Security Administrator is refused with this setting off too: `403`, recorded
 as `STS-SCIM-0097`, with a detail that says to make the change on the console,
 where a second administrator approves it. Inside a Bulk the operation is refused
 alone. LDAP refuses the same change, and switching
-`scim.protectAdministrators` off then waits for a second administrator.
+`scim.protectAdministrators` off then waits for a second administrator. In
+development mode none of this is held or refused: the write is made and
+recorded as `STS-ADMIN-1161`.
 
 ### Protected fields need ADMIN_WRITE
 

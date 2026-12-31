@@ -235,6 +235,14 @@ one is stored and waits on **Pending approvals** (`/admin/approvals`) until a
 second, different administrator who holds the same authority approves or
 refuses it. Approved, it then runs as the first administrator's act.
 
+**Only in product mode.** A realm in development mode holds nothing: with
+`admin.dualControl` on, every act below runs when its one administrator asks,
+and the audit log records that nobody else approved it and why
+(`STS-ADMIN-1161`). LDAP and SCIM make the changes they would refuse in
+product, recorded the same way. An act that touches a realm in product mode,
+such as one asked in a development realm that runs in a product one, still
+waits. **Mode** (`/admin/mode`) shows the control as on but not in force.
+
 | Act | Held when |
 |---|---|
 | Removing a trust realm | always |
@@ -251,7 +259,21 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Rotating the key-encryption key | always |
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
+| Taking the realm out of product mode (`global.mode` set to anything but `product`, or reset) | always, since development holds nothing; the held act says so to its approver |
 | Turning `scim.protectAdministrators` off, set, reset or removed from a realm | when it is on and would then be off |
+
+**A realm created with the control undone is refused** while the default realm
+is in product mode and somebody else could approve: a `create` whose
+`overrides` hold anything the table above holds on a realm that exists
+(`global.mode` other than `product`, `admin.dualControl` off, a changed
+`admin.dualControlLifetimeHours`) answers `400`, recorded as `STS-ADMIN-1164`,
+and nothing is created. Create the realm without that override (a realm given
+none reads the default realm's settings), then set it on the realm, which waits
+for a second administrator like any other such write. With the default realm in
+development mode, the create goes on.
+
+A value a setting does not take, such as `global.mode` set to `Development`,
+is refused at once by the write itself, never held first.
 
 **LDAP and SCIM refuse what they cannot hold.** Neither can keep a change
 waiting for a second administrator, so while two-person approval is on both
@@ -353,7 +375,11 @@ act's row names both administrators.
 
 **A realm cannot be locked out.** When fewer than two people could decide an
 act (nobody but the requester holds the authority, or the management API is
-open in development), the act runs at once. The service's administrators
+open in development), the act runs at once. So in a fresh configuration, where
+the default realm has one administrator, that administrator's acts run on
+their own word, even in product mode, until a second administrator holds the
+authority. Another realm always has the service's administrators besides its
+own to decide its acts. The service's administrators
 count for an act in any realm, and so does every realm whose administrators
 may decide it. Somebody with the requester's name in the other realm is taken
 for the requester. The audit row says nobody
