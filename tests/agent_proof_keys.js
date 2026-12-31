@@ -83,6 +83,14 @@ function refusedWith(t, got, code, what) {
   log.debug('Leaving refusedWith().');
 }
 
+// A refusal by the register, which is marked with its code and carries none.
+function actRefused(t, got, code, what) {
+  log.debug('Entering actRefused(). ' + code);
+  t.check(!!got && got.ok === false && errorCodes.codeOf(got) === code,
+    what + ' (' + code + ')', JSON.stringify(got));
+  log.debug('Leaving actRefused().');
+}
+
 function setRealm(k, key, value) {
   log.debug('Entering setRealm(). ' + key);
   const id = k.realms.currentId();
@@ -124,10 +132,10 @@ function keyPair(alg) {
   log.debug('Entering keyPair(). ' + alg);
   let out;
   if (alg === 'ML-DSA-44') {
-    const stsCrypto = require('../common/crypto');
-    const made = stsCrypto.generateSigningJwkPair(alg);
-    const jwk = { kty: 'AKP', alg: alg, pub: made.publicJwk.pub };
-    out = { alg: alg, jwk: jwk, made: made };
+    const pqJose = require('../common/pq_jose');
+    const made = pqJose.generate(alg);
+    out = { alg: alg, jwk: pqJose.akpPublicJwk(alg, made.pub),
+      privateKey: made.priv };
   } else {
     const made = alg === 'EdDSA' ? nodeCrypto.generateKeyPairSync('ed25519')
       : nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -145,7 +153,7 @@ function jws(pair, header, claims) {
   let signature;
   if (pair.alg === 'ML-DSA-44') {
     const stsCrypto = require('../common/crypto');
-    const signed = stsCrypto.signJws(claims, pair.made.privateJwk,
+    const signed = stsCrypto.signJws(claims, pair.privateKey,
       { algorithm: pair.alg, header: header });
     log.debug('Leaving jws(). Post-quantum.');
     return signed;
@@ -249,9 +257,9 @@ async function recorded(t, w) {
     ['{"kty":"EC"' + ' '.repeat(1100) + '}', 'one longer than 1024']]) {
     const got = await k.agents.act('issueCredential', { id: extra.id,
       kind: 'public-key', ref: ref }, ADMIN);
-    refusedWith(t, got, 'STS-AGENT-0009', '1. ' + what + ' is refused');
+    actRefused(t, got, 'STS-AGENT-0009', '1. ' + what + ' is refused');
   }
-  refusedWith(t, await k.agents.act('issueCredential', { id: extra.id,
+  actRefused(t, await k.agents.act('issueCredential', { id: extra.id,
     kind: 'public-key', ref: JSON.stringify(w.kE.jwk) }, ADMIN),
   'STS-AGENT-0010', '1. E\'s key on a second agent');
   const contested = keyPair('ES256');

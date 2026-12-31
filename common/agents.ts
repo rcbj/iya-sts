@@ -7245,6 +7245,7 @@ export = {
   anyAgent: slot.forward('anyAgent'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
+  resolve: slot.forward('resolve'),
   workloadOf: slot.forward('workloadOf'),
   madeBy: slot.forward('madeBy'),
   counted: slot.forward('counted'),

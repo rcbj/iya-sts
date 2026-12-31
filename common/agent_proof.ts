@@ -346,6 +346,7 @@ interface ProofDeps {
 interface CryptoReader {
   verifyJwsAsync(token: string, key: Json, opts: Json): Promise<Json>;
   jwsAlgorithmsForKey(key: Json): string[];
+  publicKeyFromJwk(jwk: Json): Json;
   publicJwkProblem(jwk: Json): string;
   jwkThumbprint(jwk: Json): string;
   jwkThumbprintUri(jwk: Json): string;
@@ -793,8 +794,11 @@ class AgentProof {
     }
     let claims: Json = null;
     try {
-      // No leeway on `exp` or `nbf`: the header says why.
-      claims = await crypto.verifyJwsAsync(token, jwk, { algorithms: [alg],
+      // No leeway on `exp` or `nbf`: the header says why. A post-quantum
+      // key is verified as its JWK; any other as the key node reads it as,
+      // which is what the library path of `verifyJws()` takes.
+      const key = jwk.kty === 'AKP' ? jwk : crypto.publicKeyFromJwk(jwk);
+      claims = await crypto.verifyJwsAsync(token, key, { algorithms: [alg],
         audience: audiences, clockTolerance: 0 });
     } catch (e) {
       log.debug("Caught in AgentProof.byActorToken(): " +
