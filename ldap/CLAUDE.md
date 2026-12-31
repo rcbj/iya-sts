@@ -4016,6 +4016,70 @@ an unchanged hash written back, are handled before any of that. A refusal is
 **LDAP_CONSTRAINT_VIOLATION (19)**, what a ppolicy server answers.
 `tests/password_policy.js` drives both handlers in process.
 
+**ONE PASSWORD, UNDER ITS OWN NAME, AND NEVER IN CLEAR (2026-12-30).** An entry
+keeps an attribute under the lower-cased text a client sent, and RFC 4512
+section 2.5 gives a client many texts for one attribute: any case, options, the
+OID. So a password is asked about under all of them, by
+`passwordAttributeOf()`:
+
+* `passwordNameRefusal()` refuses, in both modes and on any entry, a write that
+  GIVES `userPassword` under an option or its OID, and an add that gives more
+  than one value (`STS-LDAP-0010`); in product mode `pwdHistory` and
+  `pwdChangedTime` under any name, their own included, are `STS-LDAP-0009`. A
+  delete is never refused for its name, so an entry can be cleaned up.
+* `namesPassword()` is the same question of EVERY RDN of a DN an add or a
+  modifyDN gives. It reads the parsed DN (`attributeTypesInDn()`, which
+  `operationRequest()` sends beside the text), because the library writes a
+  value ending in a backslash as it is and the text of two RDNs then reads as
+  one.
+* **A modifyDN writes its new RDN to the entry**, so `newNamesRefusal()` and
+  `newValuesRefusal()` ask what a modify is asked. The new RDN is one RDN
+  (`STS-LDAP-0315`) and a new parent exists (`STS-LDAP-0006`).
+  `movedNamesRefusal()` asks an entry that becomes a person only about
+  attributes under an option or an OID. Its credentials under their own names
+  go with it: no client writes those on any entry, and a person moved out of
+  `ou=users` and back has to have theirs.
+* **NO LOG LINE AT `info` AND NO AUDIT ROW HOLDS A CREDENTIAL'S VALUE OUT OF A
+  DN**: `ldapRefusal()` and `auditLdap()` pass every text through
+  `withoutCredentialValues()`, and so does a log line that names a DN a client
+  sent. It is given the request, whose names are read once
+  (`shownNamesOf()`), from the parsed DN and never from its text; the front
+  process sends a worker what it made of them (`shape.shown`). A text with no
+  request ends at the first credential it names. The scans are
+  `ldap/credential_text.ts`. **EACH IS LINEAR IN A TEXT A CLIENT CHOOSES BEFORE
+  IT HAS BOUND**, and written out rather than an expression; a new one owes a
+  row in `tests/ldap_credential_text.js`, which bounds the time at four times
+  the length. A filter goes through `CredentialText.filter()`, and the text of
+  a message the parser could not read is not logged (`ofListenerError()`).
+* What `passwordWriteRefusal()` checked is what is stored: it reads every
+  spelling and writes the hash, the history and the time under one. It is asked
+  of every entry beneath `ou=users`, by an add as by a modify.
+* `clearPasswordRefusal()` stands where entries are stored, in `putEntry()`,
+  `writePersonAttribute()` and `writeStoredPassword()`, and in the three LDAP
+  handlers for a proper answer: in product mode a clear value is on no entry
+  (`STS-LDAP-0314`). A value the entry ALREADY holds under that name is let
+  through, or nobody could edit that entry, and it goes no further: a clear
+  stored value signs nobody in (`STS-AUTHN-0053`). `{SSHA}` and its kind are
+  not clear. **`applyEntry()` and `replaceRealm()` do not ask**: they load what
+  the store holds, and refusing a row there would lose a person.
+
+Development keeps a clear value on an entry that is not a person.
+`tests/ldap_one_password.js`.
+
+**WHICH ATTRIBUTE A NAME MEANS IS ONE FUNCTION, `DirectorySecrets.typeOf()`
+(2026-12-30)**: lower-cased, its options dropped, an `oid.` prefix dropped, and
+an OID of `models/directory/oid_register.json` (or `userPassword`'s,
+`pwdHistory`'s or `pwdChangedTime`'s) turned into the name. `isSecret()` asks
+it, so the search, the filter, the compare and the mask withhold a credential
+attribute under every name; so do the readers that keep a list of their own
+(`withheldValues()` twice, the key tables, a cell's `credentialFree()`,
+`SourcedAttributes`, the portal's export). **A new comparison of an attribute
+a client or a store named goes through it**, and never through
+`toLowerCase()`. `credentialAttributeDoor()` and the pseudonym refusal ask it
+too; `credentialNamesOf()` leaves out a change that only takes such a value
+away. The console's `q` does not look inside a value its page masks.
+`tests/ldap_secret_names.js`.
+
 ## THE LAST SECURITY ADMINISTRATOR, AT THE FUNNEL (#3072, rcbj 2026-12-19)
 
 **"Never the last one", with no door excepted.** `securityRosterRefusal()`
@@ -4152,6 +4216,20 @@ doors, it meets the password policy in `passwordWriteRefusal()`, and it is
 signalled — and since #237 a DELETE of it is `password` `revoke` and a
 pre-hashed value development keeps is `create` or `update`, both of which the
 early return in `passwordWriteRefusal()` used to hide.
+
+**THE THREE LINKS AND A SERVICE PRINCIPAL'S KEYS HAVE A DOOR TOO** (2026-12-31):
+`stsActivation*`, `stsPasswordReset*` and `stsMailVerify*`, each a hash of a
+token that sets a credential or proves an address with what is written beside
+it, and `krb5ServiceKeys` with `krb5ServiceKeyInfo`. **The list is compared
+with the code by `tests/ldap_credential_doors.js`**: an attribute that reads as
+a credential by its name, that `SECRET_ATTRIBUTES` holds, or that a function
+behind the slots of the credential readers reads, has a door or a reason in
+that file.
+
+**`shownBoundDn(req)` is who is bound, for a text; `boundDnOf(req)` is who it
+is, for a decision.** The shown form is made once, at the bind, kept on the
+connection and carried to a request worker. The same test holds every log
+statement above `debug` that has a request to it.
 
 **`pwdReset` stays writable by an administrator**, which is how a directory
 tool forces a change; setting it (not already TRUE) now sends RISC

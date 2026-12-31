@@ -44,6 +44,7 @@
 const model = require('../xacml/xacml_model');
 const json = require('../xacml/xacml_json');
 const store = require('../xacml/xacml_store');
+const DirectorySecrets = require('../ldap/directory_secrets');
 const pip = require('../xacml/xacml_pip');
 require('../xacml/xacml_pdp');
 const xacml = require('../xacml/xacml');
@@ -150,6 +151,17 @@ function checkPip(t) {
           'the explicit URN prefix names one too');
   t.equal(pip.directoryAttributeFor(model.ATTRIBUTE.SUBJECT_ID), null,
           'a standard XACML attribute URI is NOT looked up in the directory');
+  // Nor is a credential, under any name it has.
+  const credentials = ['userPassword', 'USERPASSWORD;x-old', '2.5.4.35',
+    'stsTotpCredential', 'stsBackupCodes', 'stsKrb5Keys', 'stsAppPassword',
+    'pwdHistory', 'oauthClientSecret'].filter(function (name) {
+    return DirectorySecrets.isSecret(name) &&
+      (pip.directoryAttributeFor(name) !== null ||
+       pip.directoryAttributeFor(pip.ATTRIBUTE_PREFIX + name) !== null);
+  });
+  t.check(DirectorySecrets.isSecret('userPassword') && !credentials.length,
+          'a credential attribute is not one a policy reads',
+          credentials.join(' '));
   log.debug("Leaving checkPip().");
 }
 

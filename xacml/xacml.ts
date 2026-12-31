@@ -2583,7 +2583,7 @@ class XacmlSurface {
              pip.ATTRIBUTE_PREFIX + '<name>; a standard XACML URI is ' +
              'deliberately never mapped to an entry, because a policy could ' +
              'then silently read a different subject-id from the one being ' +
-             'decided about.';
+             'decided about. A credential attribute is never answered.';
     }
     if (!subject) {
       log.debug("Leaving XacmlSurface.pipWhy().");
