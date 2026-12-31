@@ -1071,6 +1071,13 @@ const PERSONA_CLAIMS = ['name', 'given_name', 'family_name',
 // ---------------------------------------------------------------------------
 const DIRECTORY_PERSONA_CLAIMS = ['name', 'given_name', 'family_name', 'email'];
 
+// What a token of the client_credentials grant is minted with only where it is
+// about more than the client itself: a person, a sign-in of theirs, or an
+// agent and the delegation it acts on (`untypedRefusal()`).
+const NAMES_A_PERSON = ['relationshipId', 'sts_agent', 'act', 'actor',
+  'subject', 'situation', 'sessionId', 'origin', 'sub_profile', 'session_id',
+  'auth_time', 'claims', 'assertionClaims', 'about_person', 'refresh_jti'];
+
 // A subject token whose cell its ID says, and no `jti` (placeBackChannel()).
 const SAML2_TYPE = 'urn:ietf:params:oauth:token-type:saml2';
 
@@ -5018,6 +5025,34 @@ class OAuth2Server {
   }
 
   /**
+   * Whether a token is refused because its client's stored subject type is
+   * not known (`pairwise_subjects.issuanceRefusal()`). A token of the
+   * client_credentials grant that names the client itself and no person is
+   * not: no `sub` of anybody is told by it. An agent's client is refused
+   * that one too, since what an agent holds may stand on a person's
+   * delegation; so is one that cannot be asked about.
+   *
+   * @param opts - what the token is minted with, or its `client_id` and
+   *   `grant` where nothing more is known yet
+   * @returns the refusal, or null
+   */
+  private untypedRefusal(opts: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.untypedRefusal().");
+    const untyped = pairwiseSubjects.issuanceRefusal(opts.client_id);
+    let out: Json = untyped || null;
+    if (untyped && opts.grant === 'client_credentials' &&
+        !NAMES_A_PERSON.some(function (name: string): boolean {
+          return !!opts[name];
+        })) {
+      const owner = this.exchangeClientAgent(String(opts.client_id));
+      out = owner.ok === true && !owner.agentId ? null : untyped;
+    }
+    log.debug("Leaving OAuth2Server.untypedRefusal(). " + !!out);
+    return out;
+  }
+
+  /**
    * Reserves the token's status-list index, then mints it: `accessToken()`
    * for every caller that can wait.
    *
@@ -5028,6 +5063,14 @@ class OAuth2Server {
   async accessTokenAsync(base: Json, opts: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.accessTokenAsync().");
+    // Behind the doors, which ask it first: a mint with no request of its own
+    // (the policy enforcement proxy's) meets it here.
+    const untyped = this.untypedRefusal(opts);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.accessTokenAsync(). Subject type.");
+      throw new AccessTokenRefused(log, this.deps.errorCodes.mark(untyped,
+                                                                 untyped.code));
+    }
     const reserved = await this.reserveAccessToken(base, opts);
     // Signed on libuv's thread pool (#820): this caller can wait.
     const plan = this.accessTokenUnsigned(base, reserved);
@@ -7427,7 +7470,9 @@ class OAuth2Server {
       log.debug("tokenSet(): the exchanged token's scope carries no " +
                 "openid, so no ID Token.");
     }
-    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid) {
+    if (hasScope(opts.scope, 'openid') && !exchangeWithoutOpenid &&
+        !(opts.grant === 'client_credentials' &&
+          pairwiseSubjects.issuanceRefusal(opts.client_id))) {
       // From `opts` and not from `issuing`: an ID Token carries no scope claim
       // and its audience is the CLIENT, so neither of the two things above
       // applies to it. Passing the derived audience here would readdress it to
@@ -16226,6 +16271,14 @@ class OAuth2Server {
         'tenant ("' + realms.current().id + '"); a tenant is chosen by the ' +
         'path the request is sent to.');
     }
+    // A subject type this service does not know (`issuanceRefusal()`), before
+    // anybody signs in for a response that could not be issued.
+    const untyped = pairwiseSubjects.issuanceRefusal(q.client_id);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). Subject " +
+                "type.");
+      return redirectable(untyped.code, untyped.error, untyped.description);
+    }
     const types = String(q.response_type || '').split(/\s+/).filter(Boolean);
     const known = ['code', 'token', 'id_token', 'none'];
     // OAuth 2.0 Multiple Response Type Encoding Practices section 4 (#125):
@@ -19089,6 +19142,13 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.groupsResponse(). Not live.");
       return;
     }
+    // Its answer names the person as the client knows them, as UserInfo's.
+    const untyped = pairwiseSubjects.issuanceRefusal(claims.client_id);
+    if (untyped) {
+      refuse(untyped.code, untyped.description);
+      log.debug("Leaving OAuth2Server.groupsResponse(). Subject type.");
+      return;
+    }
     // `username` is on every token about a person and on no
     // client_credentials token; the subject names the person now, as at
     // UserInfo, so a rename since the token was issued is answered for.
@@ -19291,6 +19351,18 @@ class OAuth2Server {
         'This access token was issued to a client whose registration was ' +
         'withdrawn or whose entry was deleted since, or that is not ' +
         'registered, and introspection reports it inactive.');
+    }
+    // UserInfo TELLS THE CLIENT A `sub` AND THE PERSON'S CLAIMS, now, so a
+    // client whose stored subject type is not known is answered nothing
+    // (`issuanceRefusal()`). The token itself is not ended: it is answered
+    // again once the client is corrected, and introspection, which tells a
+    // resource server what the token already says, still answers for it.
+    const untyped = pairwiseSubjects.issuanceRefusal(claims.client_id);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      log.debug("Leaving OAuth2Server.userinfoResponse(). Subject type.");
+      // error-code: none — marked above, STS-OAUTH-1133.
+      return challenge(401, 'invalid_token', untyped.description);
     }
     if (!hasScope(claims.scope, 'openid')) {
       errorCodes.mark(res, 'STS-OAUTH-0175');
@@ -19948,6 +20020,20 @@ class OAuth2Server {
       errorCodes.mark(res, replay.errorCode || 'STS-OAUTH-0158');
       log.debug("Leaving OAuth2Server.replayOrRefuseRedemption().");
       return self.oauthError(res, 400, replay.error, replay.description);
+    }
+
+    // THE STORED ANSWER IS AN ISSUANCE, so it is not given to a client whose
+    // stored subject type is not known (`issuanceRefusal()`). Last, so that
+    // every check above that revokes has run; the answer is kept, and is
+    // given once the client is corrected, within the code's lifetime.
+    const untyped = pairwiseSubjects.issuanceRefusal(done.client_id);
+    if (untyped) {
+      errorCodes.mark(res, untyped.code);
+      log.debug("Leaving OAuth2Server.replayOrRefuseRedemption(). Subject " +
+                "type.");
+      // error-code: none — marked above, STS-OAUTH-1133.
+      return self.oauthError(res, untyped.status, untyped.error,
+                             untyped.description);
     }
 
     // Loud, because a client that redeems a code twice is doing something a
@@ -21866,6 +21952,31 @@ class OAuth2Server {
       return;
     }
 
+    // A CLIENT WHOSE STORED SUBJECT TYPE IS NOT KNOWN is issued nothing about
+    // a person by any grant (`untypedRefusal()`; client_credentials is about
+    // the client), asked before a device code, an auth_req_id or an assertion
+    // is spent. The two grants whose credential is presented
+    // twice when it was copied ask it themselves, once their replay checks
+    // have run: those revoke what was issued, which no refusal may prevent.
+    const untypedClient = function (): boolean {
+      log.debug("Entering untypedClient().");
+      const untyped = self.untypedRefusal({ client_id: client.client_id,
+                                            grant: grant });
+      if (untyped) {
+        errorCodes.mark(res, untyped.code);
+        // error-code: none — marked on the line above, STS-OAUTH-1133.
+        self.oauthError(res, untyped.status, untyped.error,
+                        untyped.description);
+      }
+      log.debug("Leaving untypedClient(). " + !!untyped);
+      return !!untyped;
+    };
+    if (grant !== 'authorization_code' && grant !== 'refresh_token' &&
+        untypedClient()) {
+      log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+      return;
+    }
+
     self.hostAtWork(req, String(client.client_id || ''), clientObservation,
                     grant);
     const respond = function (payload) {
@@ -22069,6 +22180,10 @@ class OAuth2Server {
                   "what became of it decides the answer.");
         return self.replayOrRefuseRedemption(res, codeKey, fingerprint,
                                              respond);
+      }
+      if (untypedClient()) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+        return;
       }
       if (record.expires < Date.now()) {
         authzCodes.delete(codeKey);
@@ -22911,6 +23026,12 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_grant',
                                consentProblem.description);
       }
+      // After every check that ends the grant, and before anything claims the
+      // token: it is good again once the client is corrected.
+      if (untypedClient()) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Subject type.");
+        return;
+      }
       // -------------------------------------------------------------------
       // AN ONLINE REFRESH TOKEN ENDS WITH ITS SESSION (#118, OIDC Core
       // section 11). Only `offline_access` asks for access "even when the
@@ -23451,9 +23572,23 @@ class OAuth2Server {
                                                 userFor(client.client_id)),
         grant: 'client_credentials'
       };
+      // Where the client's stored subject type is not known, the token is
+      // about the client and says nothing of any person: nothing is looked up
+      // by its client_id, which a person may have too, and no device is
+      // recognised. What an administrator selected for access tokens is still
+      // added; in development mode an attribute's value is invented, and is
+      // nobody's. `tokenSet()` signs no ID Token beside it.
+      const itselfOnly = !!pairwiseSubjects.issuanceRefusal(client.client_id);
+      if (itselfOnly) {
+        Object.assign(minted, { registered_device: null,
+          authorization_details: grantIdentifiers(requestedDetails,
+                                                  { sub: clientSubject }) });
+      }
       const mintedWith = function (options: Json): Json {
         const all = Object.assign({}, minted, options);
-        all.user = Object.assign(userFor(client.client_id), { sub: all.sub });
+        all.user = itselfOnly
+          ? { sub: all.sub, username: client.client_id }
+          : Object.assign(userFor(client.client_id), { sub: all.sub });
         return all;
       };
       // AN AGENT'S OWN CLIENT (#3028) is asked about as that agent, and its
@@ -28758,6 +28893,13 @@ class OAuth2Server {
       return undefined;
     }
     const clientId = String(caller.clientId);
+    const untyped = pairwiseSubjects.issuanceRefusal(clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.deviceAuthorizationRequest(). " +
+                "Subject type.");
+      return refuse(untyped.code, untyped.status, untyped.error,
+                    untyped.description);
+    }
     const flows = applications.declaredFlowsOf(clientId);
     if (flows && flows.grant_types && flows.grant_types.length &&
         flows.grant_types.indexOf(deviceAuthorization.GRANT_TYPE) < 0) {
@@ -28907,6 +29049,13 @@ class OAuth2Server {
       return undefined;
     }
     const clientId = String(caller.clientId);
+    const untyped = pairwiseSubjects.issuanceRefusal(clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
+                "Subject type.");
+      return refuse(untyped.code, untyped.status, untyped.error,
+                    untyped.description);
+    }
     // FAPI-CIBA section 5.2.2 (#142): the client authenticates as the
     // profile allows, and a client assertion is signed with its algorithms
     // and dated no later than it may be — the token endpoint's own checks.
@@ -29383,6 +29532,11 @@ class OAuth2Server {
     if (agentClient) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). An agent client.");
       throw new Error(agentClient.description);
+    }
+    const untyped = pairwiseSubjects.issuanceRefusal(record.clientId);
+    if (untyped) {
+      log.debug("Leaving OAuth2Server.cibaPushTokens(). Subject type.");
+      throw errorCodes.mark(new Error(untyped.description), untyped.code);
     }
     const asked = record.agentApproval || null;
     const agentPush = asked ? await this.agentApprovalGrant({

@@ -126,6 +126,20 @@ const CAEP_PREFIX = 'https://schemas.openid.net/secevent/caep/event-type/';
  */
 const RISC_PREFIX = 'https://schemas.openid.net/secevent/risc/event-type/';
 
+/**
+ * The event types that only announce access: a session begun or used, an
+ * account enabled. None can end or reduce what a receiver allows, so they are
+ * the ones not sent to a client that is issued nothing until its registration
+ * is corrected (`ssf.ts`'s `untypedReceiver()`). A type that MAY report an end
+ * or a loss is never here, whatever else it reports: a changed claim may be a
+ * role taken away, and a changed credential one revoked.
+ */
+const ANNOUNCES_ACCESS = Object.freeze([
+  CAEP_PREFIX + 'session-established',
+  CAEP_PREFIX + 'session-presented',
+  RISC_PREFIX + 'account-enabled'
+]);
+
 // The `typ` of a Security Event Token (RFC 8417 section 2.3). It is the media
 // type without the `application/` prefix, which is what a JWT header carries.
 /**
@@ -1500,6 +1514,7 @@ module.exports = {
   SSF_PREFIX: SSF_PREFIX,
   CAEP_PREFIX: CAEP_PREFIX,
   RISC_PREFIX: RISC_PREFIX,
+  ANNOUNCES_ACCESS: ANNOUNCES_ACCESS,
   EVENTS: EVENTS,
   SSF_EVENTS: SSF_EVENTS,
   CAEP_EVENTS: CAEP_EVENTS,
