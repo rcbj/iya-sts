@@ -6098,6 +6098,58 @@ class OAuth2Server {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // AN ID TOKEN IS ABOUT A PERSON, SO A CLIENT NEVER GETS ONE ABOUT ITSELF
+  // (#3705). OpenID Connect Core section 2: it says that an End-User
+  // authenticated. `client_credentials` has none, whatever scope was asked
+  // for, and nor has a token exchanged or refreshed from such a token. rcbj's
+  // rule, with no setting and no mode in it.
+  //
+  // DECIDED ON THE SUBJECT, NEVER ON THE GRANT ALONE OR THE SCOPE, and asked by
+  // `idToken()` itself, so a grant added later cannot forget it. A subject
+  // this service knows as a client's is one; so is a SPIFFE ID, which names a
+  // workload. A subject told to one client only is the person behind it
+  // (`personBehind()`).
+  // An agent (#3028) is no person either. Its entry is a `urn:uuid:` as a
+  // person's is, so the register is asked, and only where no person is named
+  // beside it: a token about an agent carries no username, or the agent's own
+  // subject as one.
+  //
+  // The `openid` scope stays on the access token and in the answer's `scope`:
+  // it is what was granted (RFC 6749 section 5.1), and it opens UserInfo,
+  // which answers such a token with its `sub` alone.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether what a grant issues is about somebody an ID Token may be about.
+   *
+   * @param opts - the grant's facts, as `idToken()` is given them
+   * @returns false for a client, an agent or a workload acting as itself
+   */
+  private aboutPerson(opts: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.aboutPerson().");
+    if (opts.about_person) {
+      log.debug("Leaving OAuth2Server.aboutPerson(). Told apart.");
+      return true;
+    }
+    const subject = String(opts.sub || (opts.user && opts.user.sub) || '');
+    const username = String((opts.user && opts.user.username) ||
+                            opts.username || '');
+    const client = opts.grant === 'client_credentials' ||
+      subject.indexOf(CLIENT_SUBJECT_PREFIX) === 0 ||
+      !!this.clientNamedBy(subject);
+    const workload = /^spiffe:\/\//i.test(subject);
+    let agent = false;
+    if (!client && !workload && subject &&
+        (!username || username === subject)) {
+      agent = opts.sts_agent === subject ||
+        require('./agent_act_chain').subjectIsAgent(subject) === true;
+    }
+    const person = !client && !workload && !agent;
+    log.debug("Leaving OAuth2Server.aboutPerson(). " + person);
+    return person;
+  }
+
   // ASYNCHRONOUS, AND THIS IS THE SECOND OF THE TWO SIGNING CALL SITES A CLIENT
   // CAN POINT AT A POST-QUANTUM ALGORITHM. `id_token_signed_response_alg` is
   // chosen out of `id_token_signing_alg_values_supported`, which is the WHOLE
@@ -6118,7 +6170,8 @@ class OAuth2Server {
    * @param opts - the grant's facts: `client_id`, `username` or `user`,
    *   `nonce`, `scope`, `claims`, `acr`, `amr`, `auth_time`, `session_id`,
    *   `code`, `access_token`, `state` and the rest
-   * @returns a promise of the ID Token
+   * @returns a promise of the ID Token, or of '' where the subject is no
+   *   person (`aboutPerson()`)
    */
   async idToken(base: Json, opts: Json): Promise<Json> {
     const { log, nowSec, randomId, signJwtAsAsync, userFor, stats,
@@ -6132,6 +6185,10 @@ class OAuth2Server {
     // entry, and `definedOnly()` then keeps an absent one ABSENT — see
     // both, beside PERSONA_CLAIMS.
     const user = self.personFromDirectory(opts.user || userFor(opts.username));
+    if (!self.aboutPerson(Object.assign({}, opts, { user: user }))) {
+      log.debug("Leaving OAuth2Server.idToken(). About no person.");
+      return '';
+    }
     // THE ALGORITHM FIRST (#118): at_hash and c_hash below are hashed with the
     // hash of the algorithm this token is SIGNED with (OIDC Core 3.1.3.6 and
     // 3.3.2.11), so it has to be known before they are. The refusal of an
@@ -6496,6 +6553,10 @@ class OAuth2Server {
   // from the SAME expressions `tokenSet()` uses to decide — `withRefresh` and
   // the `openid` scope — rather than from a list kept beside them, because two
   // lists that had to agree would eventually not.
+  //
+  // THE `openid` SCOPE IS ASKED ABOUT EVEN WHERE NO ID TOKEN FOLLOWS (#3705,
+  // `aboutPerson()`): an application not declared for OpenID Connect goes on
+  // being refused that scope, so who is issued an access token is unchanged.
   private issuanceKindsOf(opts: Json): Json {
     const { log, hasScope, gate } = this.deps;
     log.debug("Entering OAuth2Server.issuanceKindsOf().");
@@ -7359,10 +7420,14 @@ class OAuth2Server {
       // applies to it. Passing the derived audience here would readdress it to
       // the resource server and every relying party would refuse its own ID
       // Token.
-      body.id_token = await self.idToken(base,
+      const idToken = await self.idToken(base,
         Object.assign({}, opts, { access_token: access,
                                   device_secret: deviceSecret || undefined,
                                   refresh_token: body.refresh_token }));
+      // '' where the token is about a client and no person (#3705).
+      if (idToken) {
+        body.id_token = idToken;
+      }
     }
     log.debug("Leaving OAuth2Server.tokenSet(). Issued: " +
               Object.keys(body).join(', '));
