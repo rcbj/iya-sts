@@ -25,6 +25,9 @@ export interface AccountCaller {
   // The client the token was issued to: `sts-user-portal`, or another client
   // an operator let declare `account:manage`.
   clientId: string;
+  // Whether the token says its issuer did not verify its subject
+  // (`sts_unverified_subject`): it approves nothing.
+  unverified: boolean;
   scopes: string[];
   // When the token stops being accepted (seconds since the epoch).
   expiresAt: number | null;

@@ -164,7 +164,10 @@ protected by its twenty random bytes and the one-shot rule; an
 `AttributeQuery` is protected by nothing — anybody who can reach the port can
 ask for an assertion about anybody, by name, with no credential and no
 attribute release policy. A real attribute authority uses mutual TLS and a
-policy. Every query is logged saying so. **Product mode answers a query only
+policy. Every query is logged saying so, and the assertion says it too, in an
+attribute `sts_unverified_subject` (namespace `urn:iya:sts:subject`): no realm
+of Iya-STS signs anybody in, or issues an ID Token, on one. **Product mode
+answers a query only
 under a release policy**: from a registered relying party (its `Resource`, or
 the responder's path segment), authenticated as it — a signed Request or its
 registered certificate at the TLS handshake — about a person it is signed in

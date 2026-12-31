@@ -350,6 +350,14 @@ class UmaPat {
                      'registration was withdrawn or whose entry was deleted ' +
                      'since, or that is not registered.');
     }
+    // The resource owner is whoever the PAT names, so in product its issuer
+    // has to have verified them.
+    if (require('../common/token_standing').unverifiedRefused(claims,
+        require('../common/realms').currentId())) {
+      log.debug("Leaving UmaPat.authenticate(). An unverified subject.");
+      return invalid('STS-UMA-0508', 'That token was issued about somebody ' +
+                     'its issuer did not verify (sts_unverified_subject).');
+    }
     const problem = mtls.checkBinding(claims, req, true);
     if (problem) {
       log.debug("Leaving UmaPat.authenticate(). Certificate binding.");

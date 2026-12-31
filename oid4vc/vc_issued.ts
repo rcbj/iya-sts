@@ -492,9 +492,9 @@ class VcIssued {
     log.debug("Entering VcIssued.subjectFromToken(). verified=" + !!verified);
     const t = claims || {};
     const sub = String(t.sub || '');
-    if (!verified) {
+    if (!verified || t.sts_unverified_subject === true) {
       log.debug("Leaving VcIssued.subjectFromToken(). Not a token this realm " +
-                "verified.");
+                "verified, or from one it did not.");
       return '';
     }
     if (!/^urn:uuid:/i.test(sub)) {

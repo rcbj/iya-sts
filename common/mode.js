@@ -725,6 +725,20 @@ function refusesTokenForGoneSubject() {
 }
 
 /**
+ * Tells whether a token whose issuer says it did not verify its subject
+ * (`sts_unverified_subject`) is refused at the doors that act for the person
+ * it names: the account, management and report APIs, SCIM, Shared Signals,
+ * grant management, the UMA protection API and OpenID4VCI issuance.
+ *
+ * @returns true in product mode
+ */
+function refusesUnverifiedSubjects() {
+  log.debug("Entering refusesUnverifiedSubjects().");
+  log.debug("Leaving refusesUnverifiedSubjects().");
+  return isProduct();
+}
+
+/**
  * @returns the least scrypt parallelism a new password is hashed with
  */
 function minScryptParallelism() {
@@ -5137,6 +5151,7 @@ module.exports = {
   requiresTlsToMalwareScanner: requiresTlsToMalwareScanner,
   minScryptParallelism: minScryptParallelism,
   refusesTokenForGoneSubject: refusesTokenForGoneSubject,
+  refusesUnverifiedSubjects: refusesUnverifiedSubjects,
   refusesAssertionWithoutAudience: refusesAssertionWithoutAudience,
   warnsWithoutAuditDestination: warnsWithoutAuditDestination,
   omitsUnapprovedSigningCurves: omitsUnapprovedSigningCurves,

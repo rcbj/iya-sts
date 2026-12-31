@@ -1213,7 +1213,7 @@ class GrantManagement {
     log.debug("Entering GrantManagement.handle(). " + req.method);
     res.set('Cache-Control', 'no-store');
     const presented = this.deps.dpop().presentedAccessToken(req, res,
-      'the grant management endpoint');
+      'the grant management endpoint', { actsForSubject: true });
     if (!presented) {
       log.debug("Leaving GrantManagement.handle(). No usable token.");
       return;

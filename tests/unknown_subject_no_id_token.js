@@ -87,10 +87,9 @@ function childMain() {
     const alice = helpers.subjectForName('usn-alice');
     config.setOverride('oauth2.consentRequired', false);
 
-    // With the subject the access token has, where the caller says it.
     const none = function (what, r, sub) {
       const claims = claimsOf(r.json.access_token);
-      note(r.status === 200 && (!sub || claims.sub === sub) &&
+      note(r.status === 200 && claims.sub === sub &&
            /\bopenid\b/.test(claims.scope) && r.json.scope === claims.scope,
            what + ': an access token about them, with its scope',
            r.status + ' ' + r.text.slice(0, 300) + JSON.stringify(claims));
@@ -122,7 +121,7 @@ function childMain() {
          kept.text.slice(0, 200));
     const renewed = await post({ grant_type: 'refresh_token',
       refresh_token: kept.json.refresh_token });
-    none('2. and refreshed', renewed);
+    none('2. and refreshed', renewed, 'usn-ext-2');
     none('3. the access token it was answered with, exchanged',
          await exchange(kept.json.access_token), 'usn-ext-2');
     none('1. and the first token once more', await exchange(stranger),
@@ -141,7 +140,8 @@ function childMain() {
          'of their token another', theirs.text.slice(0, 300));
     none('2. the earlier exchange, refreshed after that', await post({
       grant_type: 'refresh_token',
-      refresh_token: renewed.json.refresh_token || kept.json.refresh_token }));
+      refresh_token: renewed.json.refresh_token || kept.json.refresh_token }),
+    'usn-ext-2');
     const known = await exchange((await signedIn('usn-alice')).json
       .access_token, { requested_token_type: T + 'refresh_token' });
     note(claimsOf(known.json.id_token).sub === alice, '4. a person this ' +

@@ -1666,7 +1666,9 @@ async function verify(opts) {
 const PROTOCOL_ATTRIBUTES = ['scope',
                              // The clients a token descends from (#3426),
                              // which only this service writes.
-                             'sts_oc', 'sts_origin_clients'];
+                             'sts_oc', 'sts_origin_clients',
+                             // Said by a token exchange alone.
+                             'sts_unverified_subject'];
 
 // ---------------------------------------------------------------------------
 // RFC 7522 SECTION 3 ITEM 8 — the other statements, onto the token.

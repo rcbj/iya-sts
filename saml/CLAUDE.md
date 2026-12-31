@@ -146,7 +146,11 @@ implementation:
   twenty random bytes and the one-shot rule, but **an AttributeQuery is protected
   by nothing at all** — in development mode anybody who can reach the port can ask
   for an assertion about anybody, by name. A real attribute authority uses mutual
-  TLS and an attribute release policy. Every query is logged saying so. **Product
+  TLS and an attribute release policy. Every query is logged saying so, **and
+  the answer carries `sts_unverified_subject`** (`assertion_subject.ts`), both
+  queries' and again by its id: another realm that trusts this one's
+  certificate signs nobody in on it. A party that authenticated gets none, its
+  answer resting on a session. **Product
   mode refused both query types outright** from 2026-09-12 — not gated on a
   client certificate, because with no release policy a certificate gate answers
   any holder of any trusted certificate about anybody — **and since #189 it
@@ -1556,6 +1560,8 @@ it was given — which is also what makes a transient NameID answerable; the
 issuance policy; and what that sign-in released, narrowed to what the query
 names. No AuthnStatement, no SubjectConfirmation (`attributeQuery` in
 `saml2.ts`). The SAML 1.1 responder's product policy is the same rule.
+Where the caller's rule lets nobody in particular ask (`via: 'none'`), the
+answer carries `sts_unverified_subject`.
 
 **Exceptions recorded on the tickets, not fixed here**: a SimpleSAMLphp SP
 cannot use the artifact profile at all (it sends an artifact-ProtocolBinding

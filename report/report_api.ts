@@ -612,10 +612,11 @@ function reportAuthenticate(req: any, res: any): any {
     return null;
   }
   const realms = require('../common/realms');
+  const asked = String(realms.currentId());
   let who: any = null;
   if (reportServiceToken(presentation.token)) {
     who = realms.run(realms.get(realms.DEFAULT_ID), function (): any {
-      return reportAuthenticateToken(req, res, presentation);
+      return reportAuthenticateToken(req, res, presentation, asked);
     });
     if (!who) {
       log.debug("Leaving reportAuthenticate(). The default realm refused.");
@@ -633,7 +634,7 @@ function reportAuthenticate(req: any, res: any): any {
     }
     who.realm = realms.DEFAULT_ID;
   } else {
-    who = reportAuthenticateToken(req, res, presentation);
+    who = reportAuthenticateToken(req, res, presentation, asked);
     if (!who) {
       log.debug("Leaving reportAuthenticate(). Refused.");
       return null;
@@ -667,8 +668,9 @@ function reportAuthenticate(req: any, res: any): any {
 
 // The token's own checks, in the realm they are asked in: the ambient one,
 // or the default realm's for a service administrator's token (above).
-function reportAuthenticateToken(req: any, res: any, presentation: any):
-    any {
+// `asked` is the realm the request is about.
+function reportAuthenticateToken(req: any, res: any, presentation: any,
+    asked: string): any {
   log.debug("Entering reportAuthenticateToken().");
   const deps = reportDepsOf();
   let claims: any = null;
@@ -765,6 +767,14 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
                'temporarily_unavailable',
       'Whether that access token still stands could not be read. Try again.');
     log.debug("Leaving reportAuthenticateToken(). Unreadable.");
+    return null;
+  }
+  if (TokenStanding.unverifiedRefused(claims,
+      String(require('../common/realms').currentId()), asked)) {
+    reportUnauthenticated(res, 'STS-REPORT-0066', 'invalid_token',
+      'That access token was issued about somebody its issuer did not ' +
+      'verify (sts_unverified_subject).');
+    log.debug("Leaving reportAuthenticateToken(). An unverified subject.");
     return null;
   }
   if (standing === 'session') {

@@ -1445,6 +1445,68 @@ async function childBody() {
           'H11b. a person\'s token for another application is 403 ' +
           '(STS-XACML-0231)', brief(r));
 
+  // EVIDENCE ABOUT SOMEBODY ITS ISSUER DID NOT VERIFY: what is issued on it
+  // says the same, and in product it is no evidence.
+  const MARK = 'sts_unverified_subject';
+  const oauthOf = require(ROOT + '/oauth-oidc/oauth2');
+  const notVerified = await inRealm(function () {
+    return oauthOf.accessTokenAsync(issuer, {
+      client_id: 'ppx-api', scope: 'openid', audience: AUDIENCE,
+      username: 'ppxalice', unverified_subject: true,
+      sub: require(ROOT + '/common/helpers').subjectForName('ppxalice') });
+  });
+  const saysNot = inRealm(function () {
+    return saml2.buildSamlAssertion('ppxalice', SP, 5,
+      { issuer: issuer, sign: true, unverifiedSubject: true });
+  });
+  const samlEvidence = { kind: 'saml_assertion',
+                         value: Buffer.from(saysNot).toString('base64') };
+  const markedToken = await request(port, 'POST', IDENTITY, pepCred,
+    { route: 'jwt', evidence: { kind: 'access_token', value: notVerified } });
+  const markedSaml = await request(port, 'POST', IDENTITY, pepCred,
+    { route: 'sso', evidence: samlEvidence });
+  const sentOn = Buffer.from(String((markedSaml.json || {}).samlResponse ||
+                                    ''), 'base64').toString('utf8');
+  t.check(markedToken.json && markedToken.json.accessToken &&
+          JSON.parse(Buffer.from(markedToken.json.accessToken.split('.')[1],
+            'base64url').toString('utf8'))[MARK] === true &&
+          !(MARK in issuedRead),
+          'H11c. jwt: a token issued on a token about somebody not verified ' +
+          'says so', brief(markedToken));
+  t.check(sentOn.indexOf('"' + MARK + '"') > 0,
+          'H11d. saml: so does a Response issued on such an assertion',
+          brief(markedSaml));
+  const pepMode = require(ROOT + '/common/mode');
+  const developmentAnswer = pepMode.refusesUnverifiedSubjects;
+  pepMode.refusesUnverifiedSubjects = function () {
+    return true;
+  };
+  const told = [];
+  try {
+    for (const [at, body] of [
+      ['/introspect', { token: notVerified }], ['/introspect',
+                                                { token: issued }],
+      ['/saml', { assertion: samlEvidence.value, audience: SP }],
+      ['/identity', { route: 'jwt', evidence: { kind: 'access_token',
+                                                value: notVerified } }],
+      ['/identity', { route: 'sso', evidence: samlEvidence }]]) {
+      since = marks.length;
+      r = await request(port, 'POST', PREFIX + '/xacml/pep' + at, pepCred,
+                        body);
+      told.push(r.status + ' ' + JSON.stringify(r.json).slice(0, 40) + ' ' +
+                markedSince(since, 'STS-XACML-0366'));
+    }
+  } finally {
+    pepMode.refusesUnverifiedSubjects = developmentAnswer;
+  }
+  t.check(told[0] === '200 {"active":false} true' &&
+          /^200 \{"active":true.* false$/.test(told[1]) &&
+          told[2] === '200 {"valid":false} true' &&
+          /^403 .* true$/.test(told[3]) && /^403 /.test(told[4]),
+          'H11e. in product neither is evidence, for any of the three ' +
+          'questions, and a verified token is (STS-XACML-0366)',
+          told.join(' | '));
+
   // MODE SAML, from a SAML assertion and from the ticket.
   const forSp = inRealm(function () {
     return saml2.buildSamlAssertion('ppxalice', SP, 5,

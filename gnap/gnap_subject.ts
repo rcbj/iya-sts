@@ -978,6 +978,12 @@ class GnapSubject {
         log.debug("Leaving childOf(). None.");
         return null;
       };
+      // Its subject was never verified, so it vouches for nobody.
+      if (require('../saml/assertion_subject').unverified(root)) {
+        log.debug("Leaving GnapSubject.usernameFromAssertion(). Its subject " +
+                  "was not verified.");
+        return { ok: false };
+      }
       const audiences: string[] = [];
       const conditions = childOf(root, 'Conditions');
       const restrictions = conditions ? conditions.childNodes : null;
