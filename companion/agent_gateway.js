@@ -155,7 +155,9 @@ class AgentGateway {
     log.debug("Entering AgentGateway.decide(). " + tool.name);
     const requestId = crypto.randomUUID();
     const caller = read.caller;
-    const named = { session: caller.session, delegation: caller.delegation };
+    const named = Object.assign({ session: caller.session,
+      delegation: caller.delegation },
+    caller.client ? { client: caller.client } : {});
     const details = read.claims.authorization_details;
     if (Array.isArray(details) && details.length === 1) {
       Object.assign(named, { transaction: details[0],
@@ -163,12 +165,10 @@ class AgentGateway {
         audiences: [].concat(read.claims.aud) });
     }
     // A token this gateway was issued standing in for the agent has the
-    // gateway on top of its chain: the agent is the first that is not this
-    // gateway, in either of its subject forms.
-    const self = String(this.lab.config.gateway.client || "");
-    const agent = (caller.chain || []).filter(function (one) {
-      return one !== self && one !== "urn:sts:client:" + self;
-    })[0] || caller.agent;
+    // gateway on top of its chain, and names the agent in its top-level
+    // `actor`, which `agentBearer()` reads (#3683). A nested `act` is never
+    // read for the question (RFC 8693 section 4.1).
+    const agent = caller.agent;
     const got = await this.lab.service.evaluate({
       subject: { type: "agent", id: agent },
       action: { name: operation },

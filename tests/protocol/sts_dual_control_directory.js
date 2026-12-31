@@ -12,7 +12,10 @@
 // the console, where the act is held for a second administrator. LDAP and
 // SCIM cannot hold an act, so both refuse a change that would give one. Asked
 // of a running service, in a realm of each mode, as an administrator who may
-// otherwise make every one of these changes:
+// otherwise make every one of these changes. A development realm asks no
+// second administrator (#3670): after A, both doors make the change, the
+// audit log records STS-ADMIN-1161, the control is switched off at once,
+// and B to F are the product realm's:
 //
 //   A. THE CONTROL OFF: the same change is made over each door, so what B and
 //      C see is the setting and nothing else.
@@ -77,7 +80,11 @@ const CLIENT = "dcd-client-" + STAMP;
 const BOTH = "dcd-both-" + STAMP;
 const PASSWORD = "Dc-" + crypto.randomBytes(9).toString("base64url") +
                  "-Correct.Horse-42";
-const FLOOR = 66;
+// The checks of the product realm, and of the development one, which holds
+// nothing (#3670).
+const FLOOR = 33;
+const DEVELOPMENT_FLOOR = 7;
+const ONE_WORD_CODE = "STS-ADMIN-1161";
 const LDAP_CODE = "STS-LDAP-0310";
 const SCIM_CODE = "STS-SCIM-0097";
 const GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
@@ -540,6 +547,34 @@ async function switchedOff(r) {
   log.debug("Leaving switchedOff().");
 }
 
+// DEVELOPMENT MODE ASKS NO SECOND ADMINISTRATOR (#3670): with the control
+// on, LDAP and SCIM make the change and the audit log says nobody else
+// approved it, and the control itself is switched off at once.
+async function oneWord(r, ldapAs, readId, joins) {
+  log.debug("Entering oneWord(). " + r.realm);
+  const read = "cn=admin-read," + r.groups;
+  const before = await codeCount(r.realm, ONE_WORD_CODE);
+  await done(r, "with the control on, an LDAP modify adds a member to a " +
+             "role's group", ldapAs(function (c) {
+    return modify(c, read, [["add", "member", r[PERSON]]]);
+  }));
+  const ldapSeen = await recorded(r.realm, ONE_WORD_CODE, undefined, before);
+  const writeId = await scimId(r, "Groups", "displayName", "admin-write");
+  await done(r, "and a SCIM PATCH adds one to Admin Write's", function () {
+    return scim(r, "PATCH", "/Groups/" + writeId, joins);
+  });
+  const read2 = await membersOf(r, "admin-write");
+  const off = await call("POST", r.api + "/config/set",
+                         { key: "admin.dualControl", value: "false" });
+  check(r.mode + ": each change is recorded as made on one word, and the " +
+        "control is switched off at once", function () {
+    assert.ok(ldapSeen, "no new " + ONE_WORD_CODE + " row");
+    assert.ok(read2.indexOf(lower(PERSON)) >= 0, read2.slice(0, 600));
+    assert.strictEqual(off.status, HttpStatus.OK, off.text.slice(0, 400));
+  });
+  log.debug("Leaving oneWord(). " + readId);
+}
+
 async function everything(mode, realm) {
   log.debug("Entering everything(). " + mode);
   log.info("=== " + mode + " (" + realm + ") ===");
@@ -577,6 +612,11 @@ async function everything(mode, realm) {
              function () {
     return scim(r, "PATCH", "/Groups/" + readId, leaves);
   });
+  if (mode === "development") {
+    await oneWord(r, ldapAs, readId, joins);
+    log.debug("Leaving everything(). Development mode.");
+    return;
+  }
 
   // B. LDAP
   for (const cn of r.roleGroups) {
@@ -728,9 +768,12 @@ async function everything(mode, realm) {
 async function test() {
   log.debug("Entering test().");
   await everything("development", "dcd" + STAMP);
+  const inDevelopment = checks;
   await everything("product", "dcp" + STAMP);
-  assert.ok(checks >= FLOOR,
-    "only " + checks + " checks ran; a section stopped running.");
+  assert.ok(inDevelopment >= DEVELOPMENT_FLOOR &&
+            checks - inDevelopment >= FLOOR,
+    "only " + inDevelopment + " and " + (checks - inDevelopment) +
+    " checks ran; a section stopped running.");
   log.info(checks + " checks passed.");
   log.debug("Leaving test().");
 }

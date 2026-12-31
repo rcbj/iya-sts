@@ -89,7 +89,9 @@
 // host is a refusal, because a hold there could not be known either.
 // `context.sts_agent.client` names the client whose token the enforcement
 // point was shown. Its hosts are asked for holds AS WELL, and never count as
-// the agent's host, so naming one can only refuse more.
+// the agent's host, so naming one can only refuse more. It has to be the
+// agent's own client or a gateway the agent's application names (#3683,
+// `presentedBy()`), which can only refuse more too.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -1012,6 +1014,44 @@ class AgentDecision {
   }
 
   /**
+   * THE CLIENT THE TOKEN CAME THROUGH (#3683). Where the question names it
+   * (`context.sts_agent.client`), it has to be one of the agent's own OAuth
+   * clients, or a gateway registered as an application that the agent's
+   * application names in `oauthAgentGateway` (`agent_carry_over.ts`,
+   * `presents()`). A token about an agent's delegation that arrived through
+   * any other client is refused (STS-AGENT-1054), whoever the question says
+   * the agent is.
+   *
+   * @param uuid - the agent asked about
+   * @param named - `context.sts_agent`
+   * @throws Refusal when the client may not present it, or the agent's
+   *   credentials could not be read
+   */
+  private presentedBy(uuid: string, named: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.presentedBy().");
+    const client = String((named && named.client) || '').trim();
+    if (!client) {
+      log.debug("Leaving AgentDecision.presentedBy(). None named.");
+      return;
+    }
+    let may = false;
+    try {
+      may = this.deps.carryOver().presents(uuid, client);
+    } catch (e) {
+      log.debug("Caught in AgentDecision.presentedBy(): " +
+                ((e && (e as Error).message) || e));
+      throw new Refusal(UNREADABLE, 'the agents could not be read');
+    }
+    if (!may) {
+      log.debug("Leaving AgentDecision.presentedBy(). Refused.");
+      throw new Refusal('STS-AGENT-1054', 'the token came through a client ' +
+        'that is neither the agent\'s nor a gateway its application names');
+    }
+    log.debug("Leaving AgentDecision.presentedBy().");
+  }
+
+  /**
    * Reads every register about one question and asks the decision.
    *
    * @param held - the agent's record
@@ -1028,6 +1068,7 @@ class AgentDecision {
     const { log, question } = this.deps;
     log.debug("Entering AgentDecision.ask().");
     const uuid = String(held.identifier).toLowerCase();
+    this.presentedBy(uuid, named);
     const id = this.namedIn(named) || this.onlyCovering(uuid, facts);
     const read = this.deps.delegations().read(id);
     if (read && read.ok !== true && AgentDecision.faulty({

@@ -6129,13 +6129,73 @@ function applicationKeysOf(entry) {
   return out;
 }
 
+// DEVELOPMENT MODE ASKS NO SECOND ADMINISTRATOR (#3670, rcbj 2026-12-30),
+// so nothing here is refused there: what the console would run on one
+// administrator's word is made over these doors too. '' or the sentence.
+// The sentence of a change let through is put in `waived.sentence`, and the
+// door that MAKES the write records it once it is made
+// (`recordRoleWaiver()`): asked here, a later refusal could still stop it,
+// and a write asked twice (a claim's retry) would be recorded twice.
+function waivedInDevelopment(sentence, waived) {
+  log.debug('Entering waivedInDevelopment().');
+  if (!sentence || mode.asksSecondAdministrator()) {
+    log.debug('Leaving waivedInDevelopment(). ' +
+              (sentence ? 'Refused.' : 'Nothing to refuse.'));
+    return sentence;
+  }
+  if (waived) {
+    waived.sentence = sentence;
+  }
+  log.debug('Leaving waivedInDevelopment(). Development mode.');
+  return '';
+}
+
+// THE AUDIT ROW OF A CHANGE OF AN ADMINISTRATOR ROLE MADE ON ONE WORD
+// (#3670, STS-ADMIN-1161), written by the door once the write is made, and
+// once: `waived` is what `waivedInDevelopment()` filled, with the door
+// (`ldap`, `scim`, or what the write names itself by), who wrote, and the
+// protocol where there is one.
+function recordRoleWaiver(waived, dn) {
+  log.debug('Entering recordRoleWaiver().');
+  if (!waived || !waived.sentence) {
+    log.debug('Leaving recordRoleWaiver(). Nothing was let through.');
+    return;
+  }
+  const door = String(waived.door || 'the service');
+  const row = {
+    action: 'admin.dual-control.proceeded', category: 'admin',
+    errorCode: 'STS-ADMIN-1161', outcome: 'success',
+    actor: String(waived.who || ''),
+    target: String(dn),
+    summary: 'a change of an administrator role, made by ' + door +
+             ', ran without a second administrator: the realm is in ' +
+             'development mode, which asks no second administrator.',
+    reason: waived.sentence,
+    detail: { door: door }
+  };
+  if (waived.protocol) {
+    row.protocol = waived.protocol;
+  }
+  audit.audit(row);
+  log.debug('Leaving recordRoleWaiver(). ' + door);
+}
+
 // The third of the kinds above by itself: '' or the sentence. `putEntry()`
 // asks it of every door, because an entry is made by more than an
 // administrator: a first sign-in, a registration.
-function entryNamedByRole(before, after) {
+function entryNamedByRole(before, after, waived) {
   log.debug('Entering entryNamedByRole(). dn=' + after.dn);
+  const out = waivedInDevelopment(entryNamedByRoleWhy(before, after),
+                                  waived);
+  log.debug('Leaving entryNamedByRole(). ' + !!out);
+  return out;
+}
+
+// The same, whatever the mode.
+function entryNamedByRoleWhy(before, after) {
+  log.debug('Entering entryNamedByRoleWhy(). dn=' + after.dn);
   if (config.value(TWO_PERSON_SETTING) !== true) {
-    log.debug('Leaving entryNamedByRole(). Two-person approval is off.');
+    log.debug('Leaving entryNamedByRoleWhy(). Two-person approval is off.');
     return '';
   }
   const named = 'This change makes an entry that an administrator role ' +
@@ -6146,7 +6206,7 @@ function entryNamedByRole(before, after) {
     if (consoleGroupsListing(after.dn).some(function (one) {
       return held.indexOf(one) < 0;
     })) {
-      log.debug('Leaving entryNamedByRole(). A DN a group lists.');
+      log.debug('Leaving entryNamedByRoleWhy(). A DN a group lists.');
       return named;
     }
   }
@@ -6162,27 +6222,39 @@ function entryNamedByRole(before, after) {
              listed.has('roleconferredby ' + one);
     });
   })) {
-    log.debug('Leaving entryNamedByRole(). An application a role lists.');
+    log.debug('Leaving entryNamedByRoleWhy(). An application a role lists.');
     return named;
   }
-  log.debug('Leaving entryNamedByRole(). It is not.');
+  log.debug('Leaving entryNamedByRoleWhy(). It is not.');
   return '';
 }
 
 /**
  * Says why a write over LDAP or SCIM is refused while two-person approval is
  * on in the ambient realm: it would give an administrator role to somebody
- * who does not hold it. `''` when it would not, and when the setting is off.
+ * who does not hold it. `''` when it would not, when the setting is off, and
+ * in development mode, where the change is recorded (`waivedInDevelopment()`).
  *
  * @param before - `{ dn, attributes }` as stored, or null for a new entry
  * @param after - the same as the write would leave it, its attribute names
  *   in lower case
+ * @param waived - optional: given `sentence` when development mode lets the
+ *   change through, for the door to record once it is made
  * @returns the sentence for the caller, or ''
  */
-function roleHolderAdded(before, after) {
+function roleHolderAdded(before, after, waived) {
   log.debug('Entering roleHolderAdded(). dn=' + after.dn);
+  const out = waivedInDevelopment(roleHolderAddedWhy(before, after),
+                                  waived);
+  log.debug('Leaving roleHolderAdded(). ' + !!out);
+  return out;
+}
+
+// The same, whatever the mode.
+function roleHolderAddedWhy(before, after) {
+  log.debug('Entering roleHolderAddedWhy(). dn=' + after.dn);
   if (config.value(TWO_PERSON_SETTING) !== true) {
-    log.debug('Leaving roleHolderAdded(). Two-person approval is off.');
+    log.debug('Leaving roleHolderAddedWhy(). Two-person approval is off.');
     return '';
   }
   const added = function (gives, gave, keysOf) {
@@ -6197,26 +6269,35 @@ function roleHolderAdded(before, after) {
   };
   if (added(consoleGroupsOf(after, true), consoleGroupsOf(before, false),
             membersByIndexKey)) {
-    log.debug('Leaving roleHolderAdded(). A group.');
+    log.debug('Leaving roleHolderAddedWhy(). A group.');
     return 'This change adds a member to an administrator role\'s group.' +
            TWO_PERSON_WAITS;
   }
   if (added(consoleRolesOf(after, true), consoleRolesOf(before, false),
             roleClientKeysOf)) {
-    log.debug('Leaving roleHolderAdded(). A role.');
+    log.debug('Leaving roleHolderAddedWhy(). A role.');
     return 'This change adds an application to an administrator role.' +
            TWO_PERSON_WAITS;
   }
-  const named = entryNamedByRole(before, after);
-  log.debug('Leaving roleHolderAdded(). ' + (named ? 'Named.' : 'Nobody.'));
+  const named = entryNamedByRoleWhy(before, after);
+  log.debug('Leaving roleHolderAddedWhy(). ' +
+            (named ? 'Named.' : 'Nobody.'));
   return named;
 }
 
 // The same question at the socket: null, or the recorded LDAP error. 53
-// rather than 50, since no bind would be allowed it here.
+// rather than 50, since no bind would be allowed it here. A change
+// development mode lets through is kept on the request
+// (`req.stsRoleWaived`), and the handler records it once the write is made
+// (`noteLdapRoleWaiver()`).
 function roleHolderLdapRefusal(req, operation, before, after) {
   log.debug('Entering roleHolderLdapRefusal(). ' + operation);
-  const why = roleHolderAdded(before, after);
+  const waived = {};
+  const why = roleHolderAdded(before, after, waived);
+  req.stsRoleWaived = waived.sentence
+    ? { sentence: waived.sentence, door: 'an LDAP ' + operation,
+        who: boundDnOf(req), protocol: 'LDAP' }
+    : null;
   if (!why) {
     log.debug('Leaving roleHolderLdapRefusal(). Not one.');
     return null;
@@ -6227,6 +6308,18 @@ function roleHolderLdapRefusal(req, operation, before, after) {
   return ldapRefusal(req, 'STS-LDAP-0310', 'a ' + operation + ' of ' + dn +
     ' would give an administrator role while two-person approval is on',
     new ldap.UnwillingToPerformError(why), dn);
+}
+
+// The row of a change an LDAP handler's `roleHolderLdapRefusal()` let
+// through, written once that handler has made the write.
+function noteLdapRoleWaiver(req, dn) {
+  log.debug('Entering noteLdapRoleWaiver().');
+  const waived = req && req.stsRoleWaived;
+  if (req) {
+    req.stsRoleWaived = null;
+  }
+  recordRoleWaiver(waived, dn);
+  log.debug('Leaving noteLdapRoleWaiver().');
 }
 
 // Whether `putEntry()` asks that of this write: a person's or an
@@ -6459,8 +6552,11 @@ function putEntry(dn, attributes, options) {
   // LDAP handlers ask it themselves. Every other door holds a grant, and is
   // asked here only about an entry a role names already.
   const writer = ProtectedFields.principal();
+  // What development mode lets through (#3670), recorded below once the
+  // entry is stored: an LDAP add's own handler asked it (`opts.waived`).
+  const waived = {};
   const gives = writer && writer.door === 'scim'
-    ? roleHolderAdded(previous || null, stored) : '';
+    ? roleHolderAdded(previous || null, stored, waived) : '';
   if (gives) {
     // At debug: SCIM writes the audit row, which says it all.
     log.debug(errorCodes.tag('STS-SCIM-0097') + 'ldap: refusing ' +
@@ -6472,7 +6568,7 @@ function putEntry(dn, attributes, options) {
                                     errors: [gives] });
   }
   const named = asksWhetherNamed(previous, stored, opts)
-    ? entryNamedByRole(previous || null, stored) : '';
+    ? entryNamedByRole(previous || null, stored, waived) : '';
   if (named) {
     log.debug('Leaving putEntry(). An administrator role names it.');
     return namedByRoleRefusal(stored, named, writer);
@@ -6500,6 +6596,14 @@ function putEntry(dn, attributes, options) {
   }
   noteFederationCertificateOverwrite(dn, previous, stored, opts);
   entries.set(normalizeDn(dn), stored);
+  recordRoleWaiver(opts.waived !== undefined ? opts.waived
+    : (waived.sentence
+      ? { sentence: waived.sentence,
+          door: writer ? (writer.door === 'scim' ? 'SCIM' : writer.door)
+            : String(opts.origin || 'the service'),
+          who: writer ? writer.who : '',
+          protocol: writer && writer.door === 'scim' ? 'SCIM' : '' }
+      : null), stored.dn);
   // A counter sighting of an entry that already existed (#878). A create is
   // never one: the next request reads the new entry.
   touchDirectory(stored.dn, undefined,
@@ -8025,6 +8129,32 @@ function personNamed(text) {
   return stored && isPersonEntry(stored) ? stored : null;
 }
 
+// What the entry says that was made because an unverified token named somebody
+// (#3711). In development a token exchange reads such a token, and the name in
+// it gets an entry as any other does; the sentence is what tells that entry
+// from a person's, until something else is written beside it.
+const TOLD_ONLY_NOTE = 'named by a token presented to a token exchange that ' +
+  'this service could not verify; nobody has signed in';
+
+// Whether nothing but an unverified token stands behind an entry.
+function isToldOnly(stored) {
+  log.debug('Entering isToldOnly().');
+  const said = (stored && stored.attributes.description) || [];
+  log.debug('Leaving isToldOnly().');
+  return said.length > 0 && said.every(function (one) {
+    return one === TOLD_ONLY_NOTE;
+  });
+}
+
+// Whether a name is a person's this realm knows, behind
+// `helpers.personIsEstablished()`.
+function personEstablished(name) {
+  log.debug('Entering personEstablished().');
+  const stored = personNamed(withoutLegacyPrefix(name));
+  log.debug('Leaving personEstablished().');
+  return !!stored && !isToldOnly(stored);
+}
+
 // ---------------------------------------------------------------------------
 // WHICH PERSON A NAME IS (#3215): the one resolver, behind
 // `helpers.personKeyOf()`, whose header says who asks it. Handed a name with
@@ -8345,6 +8475,7 @@ helpers.setSubjectResolver({ subjectFor: subjectForName,
                              subjectsForAsync: subjectsForNamesAsync,
                              warmNames: warmNamesAsync,
                              keyFor: personKeyFor,
+                             establishedFor: personEstablished,
                              signInFor: signInNameFor });
 
 // An RFC 4514 DN split into its RDNs, leaf first. The split is on commas that
@@ -10308,7 +10439,8 @@ function autoCreateUser(detail) {
   // enrolment is also reachable WITHOUT a sign-in — an administrator
   // registering a key on somebody's behalf — and that is the case the separate
   // event exists for.
-  const note = plan.note || (String(info.event || '') === 'enrolment'
+  const note = info.toldOnly ? TOLD_ONLY_NOTE : plan.note ||
+    (String(info.event || '') === 'enrolment'
     ? 'a security key was enrolled for them (' +
       String(info.protocol || 'WebAuthn') + ') — a credential being GIVEN ' +
       'rather than presented, which is a different act from signing in even ' +
@@ -10321,7 +10453,9 @@ function autoCreateUser(detail) {
     // already say, without growing without bound — and, for a certificate, any
     // fact this one carries that the last one did not: a renewal is a new
     // serial and a new validity for the same person.
-    let changed = addValues(existing, 'description', [note]);
+    // An unverified token says nothing about an entry already here.
+    let changed = info.toldOnly ? false
+      : addValues(existing, 'description', [note]);
     Object.keys(plan.merge).forEach(function (attribute) {
       if (plan.merge[attribute] &&
           addValues(existing, attribute, [String(plan.merge[attribute])])) {
@@ -26209,7 +26343,9 @@ function ldapAddNow(req, res, next) {
   // once it is stored, as a create's are (`applications.nameChangeOf()`).
   const addNames = applications.nameChangeOf(null,
     applicationNamesShape(dn, attributes));
-  const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
+  const addedEntry = putEntry(dn, attributes, { origin: 'ldap add',
+                                                waived: req.stsRoleWaived });
+  req.stsRoleWaived = null;
   if (addedEntry && addedEntry.ok !== false) {
     applications.settleNameChange(addNames, '');
   }
@@ -27336,6 +27472,7 @@ function ldapModifyNow(req, res, next) {
   working.modifytimestamp = [generalizedTime()];
   bindAgentParties(stored.dn, working);
   stored.attributes = working;
+  noteLdapRoleWaiver(req, stored.dn);
   applications.settleNameChange(modifyNames,
     'its application entry no longer answers to it (an LDAP modify)');
   // THE DN IS NAMED (#754). A modify changes the one entry it names, and a
@@ -27794,6 +27931,7 @@ function ldapModifyDnNow(req, res, next) {
   stored.attributes.modifytimestamp = [generalizedTime()];
   bindAgentParties(target, stored.attributes);
   entries.set(normalizeDn(target), stored);
+  noteLdapRoleWaiver(req, target);
   touchDirectory();
   applications.settleNameChange(renameNames,
     'its application entry no longer answers to it (an LDAP rename)');

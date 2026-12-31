@@ -159,6 +159,9 @@ async function heldThenQueued() {
                       { id: held.json.approval.id });
   };
   await K.set(realm, "admin.dualControl", true);
+  // Development asks no second administrator (#3670), so the realm is in
+  // product mode for E; leaving it would be held in turn.
+  await K.set(realm, "global.mode", "product");
 
   const held = await K.send(at + "/admin-api/pki/build-scope",
                             { json: { async: true } });

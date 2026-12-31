@@ -29233,6 +29233,12 @@ const CODES = [
       'away, or name another application on it), which a second ' +
       'administrator approves, then make the change (#3586).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-AGENT-1054',
+    summary: 'A question about an agent was refused because the token it ' +
+      'was asked for came through a client that is neither one of the ' +
+      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
+      'names in oauthAgentGateway (#3683).',
+    spec: 'AuthZEN decision false; ext_authz denied' },
   { code: 'STS-AGENT-1075',
     summary: 'An AuthZEN question about an agent\'s work was refused ' +
       'because the delegation it is on could not be identified: its ' +
@@ -36227,6 +36233,14 @@ const CODES = [
       'not a list of entries that each name one issuer. Nothing ' +
       'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1161',
+    summary: 'An act two-person approval holds ran on one ' +
+      'administrator\'s word, though admin.dualControl is on: the ' +
+      'realm is in development mode, which asks no second ' +
+      'administrator (#3670). An LDAP or SCIM change of an ' +
+      'administrator role is made rather than refused, for the same ' +
+      'reason. Recorded, not refused.',
+    spec: 'none (an audit row; the act\'s own answer)' },
   { code: 'STS-ADMIN-1162',
     summary: 'A token was not restored: it ended when every session in the ' +
       'realm was ended (authn.sessionsEndedBefore), and stays refused.',
@@ -36237,6 +36251,14 @@ const CODES = [
       'the status list, which another cell and a resource server read. ' +
       'Revoke every token on the Tokens page as well.',
     spec: 'an error log line, and the act\'s message' },
+  { code: 'STS-ADMIN-1164',
+    summary: 'Two-person approval is on, and a trust realm was to be ' +
+      'created with an override two-person approval holds on a realm that ' +
+      'exists: outside product mode, with admin.dualControl off, or with ' +
+      'its lifetime changed (#3670). Nothing was created. Create it ' +
+      'without that override, then set it on the realm, which a second ' +
+      'administrator approves.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
