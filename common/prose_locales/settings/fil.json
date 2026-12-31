@@ -5848,8 +5848,8 @@
     "text": "Tumanggap ng Client ID Metadata Document mula sa sinumang tagapaglathala"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "b7c563145efa54ed",
-    "text": "Naka-off, ang default: dokumento lang na pinangalanan ng oauth2.clientIdMetadataAllowed ang tinatanggap. Naka-on: pati ang nasa alinmang ibang pampublikong https address, na kailangan ng Model Context Protocol client na walang nagrehistro. Ang ganoong client ay maaari lang gumamit ng authorization code flow, at tinatanong ang isang tao sa bawat pagkakataon, na may babalang walang sumuri rito, anuman ang sabihin ng oauth2.consentRequired. Ang mga redirect_uris nito ay mula sa sarili nitong dokumento, kaya hanggang hindi pa nasasagot ng tao ang tanong na iyon para sa request, ang anumang error na makaharap ng request ay ipinapakita sa pahina ng serbisyong ito at hindi kailanman ipinapadala sa kanila, sa bawat mode. Habang naka-on ito, walang epekto ang oauth2.clientIdMetadataInternalAddresses."
+    "en": "c90392f4cee32743",
+    "text": "Naka-off, ang default: dokumento lang na pinangalanan ng oauth2.clientIdMetadataAllowed ang tinatanggap. Naka-on: pati ang nasa alinmang ibang pampublikong https address, na kailangan ng Model Context Protocol client na walang nagrehistro. Ang ganoong client ay maaari lang gumamit ng authorization code flow, at tinatanong ang isang tao sa bawat pagkakataon, na may babalang walang sumuri rito, anuman ang sabihin ng oauth2.consentRequired. Ang mga redirect_uris nito ay mula sa sarili nitong dokumento, kaya hanggang hindi pa nasasagot ng tao ang tanong na iyon para sa request, ang anumang error na makaharap ng request ay ipinapakita sa pahina ng serbisyong ito at hindi kailanman ipinapadala sa kliyente, sa bawat mode. Habang naka-on ito, walang epekto ang oauth2.clientIdMetadataInternalAddresses."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",

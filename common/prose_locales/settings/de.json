@@ -5848,8 +5848,8 @@
     "text": "Ein Client ID Metadata Document von jedem Herausgeber annehmen"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "b7c563145efa54ed",
-    "text": "Aus, die Voreinstellung: Nur ein Dokument, das oauth2.clientIdMetadataAllowed nennt, wird angenommen. Ein: Auch eines unter jeder anderen öffentlichen https-Adresse, was ein Model-Context-Protocol-Client braucht, den niemand registriert hat. Ein solcher Client darf nur den Authorization-Code-Flow nutzen, und eine Person wird jedes Mal gefragt, mit dem Hinweis, dass ihn niemand geprüft hat, gleich was oauth2.consentRequired sagt. Seine redirect_uris stammen aus seinem eigenen Dokument, daher wird jeder Fehler, auf den eine Anfrage trifft, bis die Person diese Frage für die Anfrage beantwortet hat, auf der Seite dieses Dienstes angezeigt und nie an sie gesendet, in jedem Modus. Solange dies eingeschaltet ist, hat oauth2.clientIdMetadataInternalAddresses keine Wirkung."
+    "en": "c90392f4cee32743",
+    "text": "Aus, die Voreinstellung: Nur ein Dokument, das oauth2.clientIdMetadataAllowed nennt, wird angenommen. Ein: Auch eines unter jeder anderen öffentlichen https-Adresse, was ein Model-Context-Protocol-Client braucht, den niemand registriert hat. Ein solcher Client darf nur den Authorization-Code-Flow nutzen, und eine Person wird jedes Mal gefragt, mit dem Hinweis, dass ihn niemand geprüft hat, gleich was oauth2.consentRequired sagt. Seine redirect_uris stammen aus seinem eigenen Dokument, daher wird jeder Fehler, auf den eine Anfrage trifft, bis die Person diese Frage für die Anfrage beantwortet hat, auf der Seite dieses Dienstes angezeigt und nie an den Client gesendet, in jedem Modus. Solange dies eingeschaltet ist, hat oauth2.clientIdMetadataInternalAddresses keine Wirkung."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",

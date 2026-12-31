@@ -12395,7 +12395,8 @@ const SETTINGS = [
                  'says. Its redirect_uris are its own document\'s, so ' +
                  'until the person has answered that question for the ' +
                  'request, any error the request meets is shown on this ' +
-                 'service\'s page and never sent to them, in every mode. ' +
+                 'service\'s page and never sent to the client, in every ' +
+                 'mode. ' +
                  'While this is on, ' +
                  'oauth2.clientIdMetadataInternalAddresses has no effect.' },
   { key: 'oauth2.clientIdMetadataMinCacheS', group: 'OAuth 2.0 / OIDC',

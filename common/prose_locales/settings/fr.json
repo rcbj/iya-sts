@@ -5848,8 +5848,8 @@
     "text": "Accepter un Client ID Metadata Document de tout éditeur"
   },
   "oauth2.clientIdMetadataAnyPublisher|description": {
-    "en": "b7c563145efa54ed",
-    "text": "Désactivé, par défaut, seul un document nommé par oauth2.clientIdMetadataAllowed est accepté. Activé, un document à toute autre adresse https publique l'est aussi, ce dont a besoin un client Model Context Protocol que personne n'a enregistré. Un tel client ne peut utiliser que le flux par code d'autorisation, et une personne est sollicitée à chaque fois, avec un avertissement indiquant que personne ne l'a vérifié, quoi que dise oauth2.consentRequired. Ses redirect_uris viennent de son propre document : tant que la personne n'a pas répondu à cette question pour la requête, toute erreur que rencontre la requête est affichée sur la page de ce service et ne lui est jamais envoyée, dans tous les modes. Tant que ce réglage est activé, oauth2.clientIdMetadataInternalAddresses n'a aucun effet."
+    "en": "c90392f4cee32743",
+    "text": "Désactivé, par défaut, seul un document nommé par oauth2.clientIdMetadataAllowed est accepté. Activé, un document à toute autre adresse https publique l'est aussi, ce dont a besoin un client Model Context Protocol que personne n'a enregistré. Un tel client ne peut utiliser que le flux par code d'autorisation, et une personne est sollicitée à chaque fois, avec un avertissement indiquant que personne ne l'a vérifié, quoi que dise oauth2.consentRequired. Ses redirect_uris viennent de son propre document : tant que la personne n'a pas répondu à cette question pour la requête, toute erreur que rencontre la requête est affichée sur la page de ce service et n'est jamais envoyée au client, dans tous les modes. Tant que ce réglage est activé, oauth2.clientIdMetadataInternalAddresses n'a aucun effet."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
