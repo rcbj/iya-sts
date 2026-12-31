@@ -23,8 +23,11 @@
 // The tables with a control are those of Holds, Approvals and Hardware
 // tokens, and the portal's Supervision, so each has a row that asks: an agent
 // held on a host, an act that waits for a second person, a token reported
-// lost. The realm is made in product mode, because development holds no act
-// for a second person (#3670).
+// lost. Development holds no act for a second person (#3670), so the realm
+// is built in development, put in product mode for the act that waits, and
+// taken back out by an approval, which a second administrator signed in
+// beforehand gives: in product its people would need a second factor, a
+// plaintext seed file would be refused, and so on.
 //
 // STS_TEST_SCREENSHOT_DIR keeps pictures; nothing is asserted about one.
 //
@@ -39,6 +42,7 @@ const path = require('path');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const people = require('./agent_e2e_people.js');
+const consoleSignIn = require('./console_signin.js');
 const registry = require('./sts_applications.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_reason_control',
@@ -272,20 +276,39 @@ async function main() {
   log.debug('Entering main().');
   await kit.admin(root, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'Reasons in tables',
-    // Product mode, where an act waits for a second person (#3670).
-    overrides: { 'mail.transport': 'off', 'global.mode': 'product' } });
+    overrides: { 'mail.transport': 'off' } });
   const w = {};
   let held = false;
   try {
     await world(w);
+    // The second administrator, signed in while the realm is in
+    // development, approves the way back out of product below.
+    const second = await consoleSignIn.signInToTheConsole(BASE,
+      'rsn-second-' + STAMP.toLowerCase(), log, { grant: 'write' });
     const on = await twoPersons(true);
     assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
     held = true;
+    // Into product mode, which is not held, for the act that waits.
+    const mode = function (value) {
+      return kit.call('POST', root + '/admin-api/realms/set',
+                      { id: REALM, key: 'global.mode', value: value });
+    };
+    const product = await mode('product');
+    assert.strictEqual(product.status, HttpStatus.OK,
+                       product.text.slice(0, 300));
     const waits = await kit.call('POST', BASE + '/admin-api/rbac/grant',
       { username: w.owner.username, role: 'write' });
     // The realm is in product mode, so the grant waits (#3670).
     assert.strictEqual(waits.status, HttpStatus.ACCEPTED,
                        waits.text.slice(0, 300));
+    // And back out of it, which waits too, approved by the second.
+    const back = await mode('development');
+    assert.strictEqual(back.status, HttpStatus.ACCEPTED,
+                       back.text.slice(0, 300));
+    const approved = await second.api('POST',
+      BASE + '/admin-api/approvals/approve', { id: back.json.approval.id });
+    assert.strictEqual(approved.status, HttpStatus.OK,
+                       JSON.stringify(approved.json).slice(0, 300));
     const one = '/admin/agents?agent=' + w.agent.id;
     const relation = '/admin/agent-delegations?relationship=' + w.delegation;
     for (const language of LANGUAGES) {
