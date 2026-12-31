@@ -5832,8 +5832,8 @@
     "text": "Tanggapin ang mga Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "Kung maaaring ang client_id ay ang https URL ng isang dokumentong naglalarawan sa kliyente (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Kapag naka-off, ang default, itinuturing ang ganoong client_id na tulad ng iba. Kapag naka-on, tinatanggap lamang ang mga URL na pinangalanan ng oauth2.clientIdMetadataAllowed, at sinasabi ng metadata ng authorization server ang client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "Kung ang client_id ay maaaring https URL ng isang dokumentong naglalarawan sa client (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Naka-off, ang default: itinuturing ang ganoong client_id na tulad ng iba. Naka-on: ang mga URL lang na pinangalanan ng oauth2.clientIdMetadataAllowed ang tinatanggap, maliban kung naka-on ang oauth2.clientIdMetadataAnyPublisher, at nakasaad sa metadata ng authorization server ang client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "Aling mga dokumento ang tinatanggap ng realm na ito, pinaghihiwalay ng kuwit: isang eksaktong client_id URL (https://apps.example.com/client.json) o isang origin (https://apps.example.com), na tumatanggap sa bawat dokumentong inihahatid nito. Inihahambing ayon sa pagkakasulat. Kapag walang laman, ang default, walang tinatanggap. Kapag inalis ang isang entry sa listahan, agad na tinatanggihan ang mga kliyente nito."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "Tumanggap ng Client ID Metadata Document mula sa sinumang tagapaglathala"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "95c0ce016dbfd0cb",
+    "text": "Naka-off, ang default: dokumento lang na pinangalanan ng oauth2.clientIdMetadataAllowed ang tinatanggap. Naka-on: pati ang nasa alinmang ibang pampublikong https address, na kailangan ng Model Context Protocol client na walang nagrehistro. Ang ganoong client ay maaari lang gumamit ng authorization code flow, at tinatanong ang isang tao sa bawat pagkakataon, na may babalang walang sumuri rito, anuman ang sabihin ng oauth2.consentRequired. Habang naka-on ito, walang epekto ang oauth2.clientIdMetadataInternalAddresses."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,16 @@
     "text": "Pinakamaraming kliyenteng nairehistro mula sa mga dokumento"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "Ilang kliyente mula sa mga Client ID Metadata Document ang hawak ng realm na ito. Tinatanggihan ang isa pa hanggang alisin ng gawaing paglilinis ang mga hindi nakuha ang dokumento sa loob ng 90 araw, o gawin ito ng administrator."
+    "en": "f6d391f714c99167",
+    "text": "Ilang client mula sa mga Client ID Metadata Document ang hawak ng realm na ito. Tinatanggihan ang isa pa hanggang alisin ng clean-up job ang mga hindi nakuha ang dokumento sa loob ng 90 araw, o gawin ito ng isang administrator. Ang mga client na tinanggap lang dahil sa oauth2.clientIdMetadataAnyPublisher ay maaaring pumuno ng tatlong-kapat nito, at inaalis pagkaraan ng 30 araw."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Kumuha ng mga Client ID Metadata Document mula sa mga panloob na address"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "Kung maaaring kunin ang isang dokumento, ang jwks_uri nito o ang logo nito mula sa loopback, pribado, link-local o nakareserbang address. Naka-off bilang default. Pinapayagan ito ng draft para lamang sa pagbuo at pagsubok. Kapag naka-on, ang security.outboundAllowedHosts pa rin ang nagpapasya."
+    "en": "72a97b244704db13",
+    "text": "Kung ang isang dokumento, ang jwks_uri nito o ang logo nito ay maaaring kunin mula sa loopback, pribado, link-local o nakareserbang address. Naka-off ang default. Pinapayagan lang ito ng draft para sa development at pagsubok. Kapag naka-on, ang security.outboundAllowedHosts pa rin ang nagpapasya. Wala itong epekto habang naka-on ang oauth2.clientIdMetadataAnyPublisher."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

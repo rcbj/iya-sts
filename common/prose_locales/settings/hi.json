@@ -5832,8 +5832,8 @@
     "text": "Client ID Metadata Document स्वीकार करें"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "क्या client_id क्लाइंट का विवरण देने वाले दस्तावेज़ का https URL हो सकता है (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03)। बंद होने पर, जो डिफ़ॉल्ट है, ऐसे client_id को किसी भी अन्य की तरह माना जाता है। चालू होने पर केवल वे URL स्वीकार होते हैं जिनका नाम oauth2.clientIdMetadataAllowed में है, और प्राधिकरण सर्वर का मेटाडेटा client_id_metadata_document_supported बताता है।"
+    "en": "6469761a39e9098d",
+    "text": "क्या client_id क्लाइंट का वर्णन करने वाले दस्तावेज़ का https URL हो सकता है (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03)। बंद (डिफ़ॉल्ट) होने पर ऐसे client_id को किसी भी अन्य की तरह माना जाता है। चालू होने पर केवल वे URL स्वीकार होते हैं जिनके नाम oauth2.clientIdMetadataAllowed में हैं, जब तक oauth2.clientIdMetadataAnyPublisher चालू न हो, और authorization server का मेटाडेटा client_id_metadata_document_supported बताता है।"
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "यह क्षेत्र कौन से दस्तावेज़ स्वीकार करता है, अल्पविराम से अलग: सटीक client_id URL (https://apps.example.com/client.json) या मूल (https://apps.example.com), जो उसके द्वारा दिए गए हर दस्तावेज़ को स्वीकार करता है। जैसा लिखा है वैसा ही मिलाया जाता है। खाली, जो डिफ़ॉल्ट है, कुछ स्वीकार नहीं करता। सूची से प्रविष्टि हटाने पर उसके क्लाइंट तुरंत अस्वीकार हो जाते हैं।"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "किसी भी प्रकाशक का Client ID Metadata Document स्वीकार करें"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "95c0ce016dbfd0cb",
+    "text": "बंद (डिफ़ॉल्ट) होने पर केवल वही दस्तावेज़ स्वीकार होता है जिसका नाम oauth2.clientIdMetadataAllowed में है। चालू होने पर किसी भी अन्य सार्वजनिक https पते का दस्तावेज़ भी स्वीकार होता है, जिसकी ज़रूरत ऐसे Model Context Protocol क्लाइंट को होती है जिसे किसी ने पंजीकृत नहीं किया। ऐसा क्लाइंट केवल authorization code फ़्लो का उपयोग कर सकता है, और व्यक्ति से हर बार पूछा जाता है, इस चेतावनी के साथ कि किसी ने इसकी जाँच नहीं की है, चाहे oauth2.consentRequired कुछ भी कहे। जब तक यह चालू है, oauth2.clientIdMetadataInternalAddresses का कोई प्रभाव नहीं होता।"
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,16 @@
     "text": "दस्तावेज़ों से पंजीकृत अधिकतम क्लाइंट"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "यह क्षेत्र Client ID Metadata Document से आए कितने क्लाइंट रखता है। एक और क्लाइंट तब तक अस्वीकार होता है जब तक सफ़ाई कार्य उन्हें न हटाए जिनका दस्तावेज़ 90 दिनों से प्राप्त नहीं हुआ, या कोई व्यवस्थापक ऐसा न करे।"
+    "en": "f6d391f714c99167",
+    "text": "यह realm Client ID Metadata Documents से आए कितने क्लाइंट रखता है। एक और को तब तक अस्वीकार किया जाता है जब तक सफ़ाई जॉब उन्हें न हटा दे जिनका दस्तावेज़ 90 दिनों से नहीं लाया गया, या कोई व्यवस्थापक ऐसा न करे। केवल oauth2.clientIdMetadataAnyPublisher के कारण स्वीकार किए गए क्लाइंट इसका तीन-चौथाई भर सकते हैं, और 30 दिनों बाद हटा दिए जाते हैं।"
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "आंतरिक पतों से Client ID Metadata Document प्राप्त करें"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "क्या दस्तावेज़, उसका jwks_uri या उसका लोगो लूपबैक, निजी, लिंक-लोकल या आरक्षित पते से प्राप्त किया जा सकता है। डिफ़ॉल्ट रूप से बंद। मसौदा इसकी अनुमति केवल विकास और परीक्षण के लिए देता है। चालू होने पर भी निर्णय security.outboundAllowedHosts का होता है।"
+    "en": "72a97b244704db13",
+    "text": "क्या किसी दस्तावेज़, उसके jwks_uri या उसके लोगो को loopback, निजी, link-local या आरक्षित पते से लाया जा सकता है। डिफ़ॉल्ट रूप से बंद। ड्राफ़्ट इसकी अनुमति केवल विकास और परीक्षण के लिए देता है। चालू होने पर भी निर्णय security.outboundAllowedHosts करता है। जब तक oauth2.clientIdMetadataAnyPublisher चालू है, इसका कोई प्रभाव नहीं होता।"
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

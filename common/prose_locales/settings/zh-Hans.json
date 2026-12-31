@@ -5832,8 +5832,8 @@
     "text": "接受 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "client_id 是否可以是描述客户端的文档的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。关闭（默认）时，此类 client_id 与任何其他 client_id 的处理方式相同。启用时，仅接受 oauth2.clientIdMetadataAllowed 指定的 URL，并且授权服务器元数据会包含 client_id_metadata_document_supported。"
+    "en": "6469761a39e9098d",
+    "text": "client_id 是否可以是描述该客户端的文档的 https URL（OAuth Client ID Metadata Document，draft-ietf-oauth-client-id-metadata-document-03）。关闭（默认）时，这样的 client_id 与其他 client_id 同样处理。开启时，只接受 oauth2.clientIdMetadataAllowed 列出的 URL，除非 oauth2.clientIdMetadataAnyPublisher 已开启，并且授权服务器元数据会声明 client_id_metadata_document_supported。"
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "此领域接受哪些文档，以逗号分隔：确切的 client_id URL（https://apps.example.com/client.json），或源（https://apps.example.com，接受它提供的每个文档）。按书写内容进行比较。为空（默认）则不接受任何文档。从列表中移除条目会立即拒绝其客户端。"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "接受任何发布者的 Client ID Metadata Document"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "95c0ce016dbfd0cb",
+    "text": "关闭（默认）时，只接受 oauth2.clientIdMetadataAllowed 列出的文档。开启时，也接受任何其他公共 https 地址上的文档，这正是无人注册的 Model Context Protocol 客户端所需要的。这样的客户端只能使用授权码流程，并且每次都会询问用户，同时警告没有人检查过它，无论 oauth2.consentRequired 如何设置。开启期间，oauth2.clientIdMetadataInternalAddresses 不起作用。"
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,16 @@
     "text": "从文档注册的客户端的最大数量"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "此领域保存多少个来自 Client ID Metadata Document 的客户端。超出时会拒绝新的客户端，直到清理作业移除 90 天内未获取文档的客户端，或由管理员移除。"
+    "en": "f6d391f714c99167",
+    "text": "此 realm 保存多少个来自 Client ID Metadata Document 的客户端。再多一个会被拒绝，直到清理任务移除文档 90 天未被获取的客户端，或由管理员移除。仅因 oauth2.clientIdMetadataAnyPublisher 而被接受的客户端最多占其四分之三，并在 30 天后移除。"
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "从内部地址获取 Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "是否可以从环回、专用、链路本地或保留地址获取文档、其 jwks_uri 或其徽标。默认关闭。草案仅允许将其用于开发和测试。启用时，仍由 security.outboundAllowedHosts 决定。"
+    "en": "72a97b244704db13",
+    "text": "是否可以从环回、私有、链路本地或保留地址获取文档、其 jwks_uri 或其徽标。默认关闭。草案只允许在开发和测试中这样做。开启时，仍由 security.outboundAllowedHosts 决定。oauth2.clientIdMetadataAnyPublisher 开启期间它不起作用。"
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

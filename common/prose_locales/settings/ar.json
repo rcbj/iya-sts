@@ -5832,8 +5832,8 @@
     "text": "قبول مستندات Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "هل يجوز أن يكون client_id عنوان URL من نوع https لمستند يصف العميل (OAuth Client ID Metadata Document، draft-ietf-oauth-client-id-metadata-document-03). عند الإيقاف، وهو الوضع الافتراضي، يُعامل client_id كهذا مثل أي client_id آخر. عند التفعيل لا تُقبل إلا العناوين التي يذكرها oauth2.clientIdMetadataAllowed، وتتضمن بيانات خادم التفويض الوصفية client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "هل يجوز أن يكون client_id عنوان https لمستند يصف العميل (OAuth Client ID Metadata Document، draft-ietf-oauth-client-id-metadata-document-03). عند الإيقاف، وهو الافتراضي، يُعامل client_id كهذا مثل أي client_id آخر. وعند التشغيل لا تُقبل إلا العناوين التي يذكرها oauth2.clientIdMetadataAllowed، ما لم يكن oauth2.clientIdMetadataAnyPublisher قيد التشغيل، وتذكر بيانات خادم التفويض الوصفية client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "المستندات التي يقبلها هذا النطاق، مفصولة بفواصل: عنوان client_id محدد (https://apps.example.com/client.json) أو أصل (https://apps.example.com) يقبل كل مستند يقدمه. تجري المقارنة كما هو مكتوب. القيمة الفارغة، وهي الافتراضية، لا تقبل أي مستند. إزالة إدخال من القائمة ترفض عملاءه فورًا."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "قبول Client ID Metadata Document من أي ناشر"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "95c0ce016dbfd0cb",
+    "text": "عند الإيقاف، وهو الافتراضي، لا يُقبل إلا مستند يذكره oauth2.clientIdMetadataAllowed. وعند التشغيل يُقبل أيضًا مستند على أي عنوان https عام آخر، وهو ما يحتاجه عميل Model Context Protocol لم يسجله أحد. لا يجوز لهذا العميل استخدام سوى تدفق رمز التفويض، ويُسأل الشخص في كل مرة، مع تحذير بأن أحدًا لم يتحقق منه، مهما كانت قيمة oauth2.consentRequired. ما دام هذا قيد التشغيل، لا تأثير لـ oauth2.clientIdMetadataInternalAddresses."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,16 @@
     "text": "أقصى عدد من العملاء المسجلين من المستندات"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "عدد العملاء القادمين من مستندات Client ID Metadata Document الذين يحتفظ بهم هذا النطاق. يُرفض أي عميل إضافي حتى تزيل مهمة التنظيف من لم يُجلب مستنده منذ 90 يومًا، أو يفعل ذلك مسؤول."
+    "en": "f6d391f714c99167",
+    "text": "عدد العملاء من Client ID Metadata Documents الذين يحتفظ بهم هذا الـ realm. يُرفض عميل إضافي حتى تزيل مهمة التنظيف من لم يُجلب مستندهم منذ 90 يومًا، أو يزيلهم مسؤول. يمكن للعملاء المقبولين فقط بسبب oauth2.clientIdMetadataAnyPublisher أن يشغلوا ثلاثة أرباعه، ويُزالون بعد 30 يومًا."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "جلب مستندات Client ID Metadata Document من عناوين داخلية"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "هل يجوز جلب المستند أو jwks_uri الخاص به أو شعاره من عنوان استرجاع أو خاص أو محلي للارتباط أو محجوز. متوقف افتراضيًا. لا تسمح المسودة بذلك إلا للتطوير والاختبار. عند التفعيل يبقى القرار لـ security.outboundAllowedHosts."
+    "en": "72a97b244704db13",
+    "text": "هل يجوز جلب مستند أو jwks_uri الخاص به أو شعاره من عنوان استرجاع أو خاص أو محلي الارتباط أو محجوز. الافتراضي هو الإيقاف. لا تسمح المسودة بذلك إلا للتطوير والاختبار. عند التشغيل يظل القرار لـ security.outboundAllowedHosts. لا تأثير له ما دام oauth2.clientIdMetadataAnyPublisher قيد التشغيل."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

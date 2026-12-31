@@ -476,8 +476,8 @@
     "text": "Klienter från Client ID Metadata Document som inte används"
   },
   "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
-    "en": "804792c46d39bc18",
-    "text": "Tar bort varje klient som registrerats från sitt Client ID Metadata Document och vars dokument inte har hämtats på 90 dagar, om inte en agents autentiseringsuppgift anger den, samt logotyper som ingen klient använder och utvecklingsdokument som har upphört."
+    "en": "e3c2dc16bc3beea9",
+    "text": "Tar bort varje klient som registrerats från sitt Client ID Metadata Document och vars dokument inte har hämtats på 90 dagar, eller 30 för en som ingen administratör har listat, om inte en agents autentiseringsuppgift namnger den, samt logotyperna som ingen klient använder och de utvecklingsdokument som har upphört."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",

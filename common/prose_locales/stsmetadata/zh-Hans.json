@@ -372,12 +372,12 @@
     "text": "full：注册客户端，返回其凭据和注册访问令牌；软件声明（第 2.3 节）针对本领域的密钥或已声明发布者的密钥进行验证，其声明优先，并原样返回，第 3.2.2 节的两种声明错误都会返回，控制台和 /admin-api 以本领域的身份签发声明。注册的 scope（第 2 节）是可签发给该客户端的列表（oauthAllowedScope），并会返回；注册不得声明本服务自己的受保护范围。第 2 节的默认值会被应用、存储并返回（client_secret_basic、authorization_code、code），grant_types 和 response_types 会相互核对，并在令牌端点和授权端点得到执行，同时提供 jwks 和 jwks_uri 会被拒绝，jwks_uri 按出站策略获取并缓存（#120）。不签发初始访问令牌（第 3 节）；受信任的软件声明是本服务对封闭端点的回答。"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "d44fb502826d8b9a",
-    "text": "partial：只使用，不发布。/admin/applications/new 读取受保护资源的元数据文档——粘贴、上传或从 URL 获取——检查第 2 节的每个成员以及第 3.3 节的资源匹配，并据此创建应用。本服务不发布自己的受保护资源元数据，不读取 WWW-Authenticate 的 resource_metadata 参数（第 5 节），也不验证 signed_metadata。"
+    "en": "e832dab8e214eb64",
+    "text": "partial: 会读取，并为本服务自己的 API 以及管理员在 Resource Authorization Server 上配置的资源发布。/admin/applications/new 读取受保护资源的元数据文档（粘贴、上传或从 URL 获取），检查第 2 节的每个成员和第 3.3 节的资源匹配，并据此创建应用。本服务不会为每个受众发布文档。它自己的是管理、账户、报告、AuthZEN、远程 PEP 和 UMA 保护 API，其 Bearer 和 DPoP 质询带有 resource_metadata（第 5.1 节）。Resource Authorization Server 在 /.well-known/oauth-protected-resource 为其配置的资源发布文档，并在 protected_resources 中列出这些资源。作为客户端，它不读取 WWW-Authenticate 的 resource_metadata 参数，也不验证 signed_metadata。"
   },
   "stsmetadata.specs.client-id-metadata.coverage": {
-    "en": "178b881345926e10",
-    "text": "full 适用于授权服务器，默认在每个领域中关闭（oauth2.clientIdMetadataDocuments）。如果客户端的 client_id 是管理员列表中的 https URL，则从该处的文档读取它：适用于授权、推送授权、令牌、设备和反向通道身份验证端点。可选部分各有自己的设置。比草案更严格：URL 必须以其规范形式书写，并且除非启用 oauth2.clientIdMetadataInternalAddresses，否则地址必须是公共地址。作为客户端，具有 FAPI 配置文件的联合关系会发布自己的文档。"
+    "en": "1bd205d0cd778d50",
+    "text": "full，针对授权服务器，每个 realm 默认关闭 (oauth2.clientIdMetadataDocuments)。client_id 是管理员列表上的 https URL 的客户端，会从该处的文档读取：在授权、推送授权、令牌、设备和后台通道认证端点。oauth2.clientIdMetadataAnyPublisher 开启时，也会读取无人列出的客户端，仅用于授权码流程，并且每次都会询问用户。可选部分有各自的设置。比草案更严格：URL 必须以规范形式书写，地址必须是公共地址，除非 oauth2.clientIdMetadataInternalAddresses 已开启。作为客户端，带有 FAPI 配置文件的联合关系会发布自己的文档。"
   },
   "stsmetadata.specs.rfc7592.coverage": {
     "en": "56a155d6fb4f38e2",
@@ -464,8 +464,16 @@
     "text": "partial：通过 requested_token_type 为 wag 的令牌交换，为代理签发关于其自身的授权，针对其客户端的应用所列出的授权服务器，有效期最长五分钟。已注册代理平台的授权（typ oauth-wag+jwt）在令牌端点作为 RFC 7523 断言兑换，仅可使用一次，针对一个资源，并绑定到 DPoP 或证书密钥，除非其注册不需要密钥。不签发刷新令牌，且令牌的有效期不超过该授权。不支持 aud_tenant，也不支持以令牌端点作为 aud。未注册平台时，不接受任何授权。"
   },
   "stsmetadata.specs.mcp-authorization.coverage": {
-    "en": "a589401aa4928c1c",
-    "text": "minimal：本服务自身不以 MCP 通信；以 MCP 通信的是网关或工具。本服务是 MCP 授权所依赖的授权服务器和受保护资源元数据（RFC 8414、RFC 9728、RFC 8707），代理操作的请求和响应架构是 JSON Schema，与 MCP 的 inputSchema 和 outputSchema 一样。"
+    "en": "3b95a58b96d87fdc",
+    "text": "full，针对授权服务器，这是本服务唯一的角色：它自己不使用 MCP 通信；由客户端、服务器或网关来做。带 PKCE 的 OAuth 2.1、元数据发现（RFC 8414 和 OpenID Connect）、iss 参数 (RFC 9207)、资源指示符 (RFC 8707)、针对其托管或配置的资源的受保护资源元数据 (RFC 9728)，以及识别客户端的全部三种方式：由管理员注册、通过其 Client ID Metadata Document，以及通过 Dynamic Client Registration。第二种默认关闭，接受无人列出的发布者的文档 (oauth2.clientIdMetadataAnyPublisher) 也默认关闭。第三种在产品模式下关闭，除非 oauth2.openRegistration 已开启。开发模式仅在 oauth2.oauth21 或 oauth2.rfc9700 开启时要求 PKCE 和精确的重定向 URI；产品模式始终要求。"
+  },
+  "stsmetadata.specs.mcp-enterprise-managed-authorization.coverage": {
+    "en": "dda788721e9cc602",
+    "text": "full，涵盖两种服务器角色：通过令牌交换签发 Identity Assertion JWT Authorization Grant (ID-JAG) 的企业身份提供者，以及兑换它的授权服务器，在这里即管理员配置的 Resource Authorization Server。"
+  },
+  "stsmetadata.specs.mcp-oauth-client-credentials.coverage": {
+    "en": "f3a1c4fe37a4cdf0",
+    "text": "full，针对授权服务器：使用 private_key_jwt 断言或客户端密钥的 client_credentials 授权，适用于管理员注册或列出的客户端。从任何发布者接受的客户端不能使用它。"
   },
   "stsmetadata.specs.agent-audit-trail.coverage": {
     "en": "aa7eab310899d6d4",
@@ -3568,8 +3576,8 @@
     "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
   },
   "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
-    "en": "edb23dd9f6f6a3e0",
-    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
+    "en": "e25ece412de99971",
+    "text": "RFC 9728 第 3 节将 /.well-known/oauth-protected-resource 插入资源路径之前，包括 realm 前缀。返回的 resource 成员就是该标识符。为本服务自己的 API（/admin-api、/account-api、/report-api、/access/v1、/xacml/pep 和 /uma，各自在接受令牌期间）以及管理员在 Resource Authorization Server 上配置的资源提供，位于路径所指的 realm 中。查询字符串不选择文档。不存在时，该路径返回 404。"
   },
   "stsmetadata.endpoints./.well-known/webfinger.what": {
     "en": "143e0c8f73f41d39",
@@ -4750,6 +4758,10 @@
   "stsmetadata.protocols.OAuth2 / OIDC.what": {
     "en": "bc27f9ea821954f9",
     "text": "一个授权服务器和 OpenID 提供方：全部五种授权、PKCE、DPoP、自省、吊销、动态注册、UserInfo 和 RP 发起的注销，并可按需提供任意数量的命名授权服务器。RFC 9700 模式开启该 BCP 的各项拒绝，OAuth 2.1 模式（draft-ietf-oauth-v2-1-16）开启这些拒绝并增加其自身的拒绝。"
+  },
+  "stsmetadata.protocols.Model Context Protocol (MCP) authorization.what": {
+    "en": "b891ada86a8a6b15",
+    "text": "MCP 的身份提供者和授权服务器。它让用户登录、征求其同意，并签发 MCP 客户端向 MCP 服务器出示的访问令牌，该令牌只发给那一台服务器。它也是 Enterprise-Managed Authorization 扩展中的企业身份提供者。它不是 MCP 客户端或服务器：MCP 消息在这两者之间传递，或经过网关，从不经过这里。"
   },
   "stsmetadata.protocols.User portal.what": {
     "en": "79ba8296456a1fbd",

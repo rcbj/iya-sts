@@ -5832,8 +5832,8 @@
     "text": "Godta Client ID Metadata Document"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "Om ett client_id får vara https-URL:en till ett dokument som beskriver klienten (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Av, som är standard, behandlas ett sådant client_id som alla andra. På godtas bara de URL:er som oauth2.clientIdMetadataAllowed anger, och auktoriseringsserverns metadata innehåller client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "Om ett client_id får vara https-URL:en till ett dokument som beskriver klienten (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Av, som är standard: ett sådant client_id behandlas som vilket annat som helst. På: bara de URL:er som oauth2.clientIdMetadataAllowed namnger godtas, om inte oauth2.clientIdMetadataAnyPublisher är på, och auktoriseringsserverns metadata anger client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "Vilka dokument den här sfären godtar, kommaseparerade: en exakt client_id-URL (https://apps.example.com/client.json) eller ett ursprung (https://apps.example.com), som godtar varje dokument det levererar. Jämförs som skrivet. Tomt, som är standard, godtar inga. Tas en post bort från listan avvisas dess klienter genast."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "Godta ett Client ID Metadata Document från vilken utgivare som helst"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "95c0ce016dbfd0cb",
+    "text": "Av, som är standard: bara ett dokument som oauth2.clientIdMetadataAllowed namnger godtas. På: även ett på vilken annan publik https-adress som helst, vilket är vad en Model Context Protocol-klient som ingen har registrerat behöver. En sådan klient får bara använda flödet med auktoriseringskod, och en person tillfrågas varje gång, med en varning om att ingen har kontrollerat den, oavsett vad oauth2.consentRequired säger. Så länge detta är på har oauth2.clientIdMetadataInternalAddresses ingen verkan."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,16 @@
     "text": "Flest klienter registrerade från dokument"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "Hur många klienter från Client ID Metadata Document den här sfären har. En till avvisas tills rensningsjobbet tar bort dem vars dokument inte har hämtats på 90 dagar, eller en administratör gör det."
+    "en": "f6d391f714c99167",
+    "text": "Hur många klienter från Client ID Metadata Documents denna realm har. Ytterligare en nekas tills städjobbet tar bort dem vars dokument inte har hämtats på 90 dagar, eller en administratör gör det. Klienter som bara godtas genom oauth2.clientIdMetadataAnyPublisher får fylla tre fjärdedelar av det och tas bort efter 30 dagar."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Hämta Client ID Metadata Document från interna adresser"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "Om ett dokument, dess jwks_uri eller dess logotyp får hämtas från en loopback-, privat, länklokal eller reserverad adress. Av är standard. Utkastet tillåter det bara för utveckling och test. På avgör security.outboundAllowedHosts fortfarande."
+    "en": "72a97b244704db13",
+    "text": "Om ett dokument, dess jwks_uri eller dess logotyp får hämtas från en loopback-, privat, länklokal eller reserverad adress. Av är standard. Utkastet tillåter det bara för utveckling och test. När det är på avgör security.outboundAllowedHosts fortfarande. Det har ingen verkan så länge oauth2.clientIdMetadataAnyPublisher är på."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

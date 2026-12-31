@@ -5832,8 +5832,8 @@
     "text": "Client ID Metadata Documents akzeptieren"
   },
   "oauth2.clientIdMetadataDocuments|description": {
-    "en": "663237fb6d6b7304",
-    "text": "Ob eine client_id die https-URL eines Dokuments sein darf, das den Client beschreibt (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Ausgeschaltet, der Standard, wird eine solche client_id wie jede andere behandelt. Eingeschaltet werden nur die URLs akzeptiert, die oauth2.clientIdMetadataAllowed nennt, und die Metadaten des Autorisierungsservers enthalten client_id_metadata_document_supported."
+    "en": "6469761a39e9098d",
+    "text": "Ob eine client_id die https-URL eines Dokuments sein darf, das den Client beschreibt (OAuth Client ID Metadata Document, draft-ietf-oauth-client-id-metadata-document-03). Aus, die Voreinstellung: Eine solche client_id wird wie jede andere behandelt. Ein: Nur die URLs, die oauth2.clientIdMetadataAllowed nennt, werden angenommen, außer oauth2.clientIdMetadataAnyPublisher ist eingeschaltet, und die Metadaten des Autorisierungsservers nennen client_id_metadata_document_supported."
   },
   "oauth2.clientIdMetadataAllowed|label": {
     "en": "380708b2ff63cf61",
@@ -5842,6 +5842,14 @@
   "oauth2.clientIdMetadataAllowed|description": {
     "en": "f91f53f3008a3cab",
     "text": "Welche Dokumente dieser Bereich akzeptiert, durch Kommas getrennt: eine genaue client_id-URL (https://apps.example.com/client.json) oder ein Ursprung (https://apps.example.com), der jedes dort ausgelieferte Dokument akzeptiert. Verglichen wird wie geschrieben. Leer, der Standard, akzeptiert keines. Wird ein Eintrag entfernt, werden seine Clients sofort abgelehnt."
+  },
+  "oauth2.clientIdMetadataAnyPublisher|label": {
+    "en": "2e34afbf0a41bf59",
+    "text": "Ein Client ID Metadata Document von jedem Herausgeber annehmen"
+  },
+  "oauth2.clientIdMetadataAnyPublisher|description": {
+    "en": "95c0ce016dbfd0cb",
+    "text": "Aus, die Voreinstellung: Nur ein Dokument, das oauth2.clientIdMetadataAllowed nennt, wird angenommen. Ein: Auch eines unter jeder anderen öffentlichen https-Adresse, was ein Model-Context-Protocol-Client braucht, den niemand registriert hat. Ein solcher Client darf nur den Authorization-Code-Flow nutzen, und eine Person wird jedes Mal gefragt, mit dem Hinweis, dass ihn niemand geprüft hat, gleich was oauth2.consentRequired sagt. Solange dies eingeschaltet ist, hat oauth2.clientIdMetadataInternalAddresses keine Wirkung."
   },
   "oauth2.clientIdMetadataMinCacheS|label": {
     "en": "ede9c7f2cfbba51b",
@@ -5872,16 +5880,16 @@
     "text": "Höchstzahl aus Dokumenten registrierter Clients"
   },
   "oauth2.clientIdMetadataMaxClients|description": {
-    "en": "418e63a4dff4a531",
-    "text": "Wie viele Clients aus Client ID Metadata Documents dieser Bereich hält. Ein weiterer wird abgelehnt, bis der Bereinigungsauftrag jene entfernt, deren Dokument 90 Tage lang nicht abgerufen wurde, oder ein Administrator es tut."
+    "en": "f6d391f714c99167",
+    "text": "Wie viele Clients aus Client ID Metadata Documents dieser Realm hält. Ein weiterer wird abgelehnt, bis der Aufräumjob diejenigen entfernt, deren Dokument 90 Tage lang nicht abgerufen wurde, oder ein Administrator es tut. Clients, die nur durch oauth2.clientIdMetadataAnyPublisher angenommen werden, dürfen drei Viertel davon füllen und werden nach 30 Tagen entfernt."
   },
   "oauth2.clientIdMetadataInternalAddresses|label": {
     "en": "ef77bdc6e9f8a158",
     "text": "Client ID Metadata Documents von internen Adressen abrufen"
   },
   "oauth2.clientIdMetadataInternalAddresses|description": {
-    "en": "8fe5709ddfd82f48",
-    "text": "Ob ein Dokument, seine jwks_uri oder sein Logo von einer Loopback-, privaten, Link-Local- oder reservierten Adresse abgerufen werden darf. Ausgeschaltet ist der Standard. Der Entwurf erlaubt es nur für Entwicklung und Test. Eingeschaltet entscheidet weiterhin security.outboundAllowedHosts."
+    "en": "72a97b244704db13",
+    "text": "Ob ein Dokument, seine jwks_uri oder sein Logo von einer Loopback-, privaten, Link-Local- oder reservierten Adresse abgerufen werden darf. Aus ist die Voreinstellung. Der Entwurf erlaubt es nur für Entwicklung und Test. Ist es eingeschaltet, entscheidet weiterhin security.outboundAllowedHosts. Es hat keine Wirkung, solange oauth2.clientIdMetadataAnyPublisher eingeschaltet ist."
   },
   "oauth2.clientIdMetadataSameOriginRedirects|label": {
     "en": "0c2cffdd81913477",

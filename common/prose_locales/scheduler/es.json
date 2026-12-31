@@ -476,8 +476,8 @@
     "text": "Clientes de Client ID Metadata Document que no se usan"
   },
   "sched.jobs.oauth2.client-id-metadata-cleanup.describe": {
-    "en": "804792c46d39bc18",
-    "text": "Elimina cada cliente registrado desde su Client ID Metadata Document cuyo documento no se haya obtenido en 90 días, salvo que lo nombre la credencial de un agente, los logotipos que ningún cliente usa y los documentos de desarrollo caducados."
+    "en": "e3c2dc16bc3beea9",
+    "text": "Elimina cada cliente registrado a partir de su Client ID Metadata Document cuyo documento no se ha obtenido en 90 días, o 30 para uno que ningún administrador incluyó en la lista, salvo que la credencial de un agente lo nombre, además de los logotipos que ningún cliente usa y los documentos de desarrollo que terminaron."
   },
   "sched.jobs.oauth2.client-secret-expiry.title": {
     "en": "e4f6d805130bd62e",
