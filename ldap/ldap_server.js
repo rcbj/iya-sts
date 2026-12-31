@@ -4897,13 +4897,21 @@ function withheldNamesOf(req) {
 
 // A TEXT THAT HOLDS A DN, FOR A LOG LINE OR AN AUDIT ROW, without the value of
 // any credential attribute it names. `req` is the operation's request, where
-// there is one: its names were read once and are not looked through again.
+// there is one: its names were read once and are not looked through again, and
+// nor is the name its connection is bound as.
 // `credential_text.ts` says how, and why each scan there is linear.
 function withoutCredentialValues(text, req) {
   // Asked once or more for each operation: no Entering/Leaving pair, which
   // would drown the log.
-  return CredentialText.scanned(text, isCredentialName,
-                                req ? shownNamesOf(req) : []);
+  if (!req) {
+    return CredentialText.scanned(text, isCredentialName);
+  }
+  // Not boundDnOf(), which reads the store the first time it is asked.
+  const bound = req.stsBoundDn === undefined ? rawBoundDn(req)
+    : req.stsBoundDn;
+  return CredentialText.scanned(text, isCredentialName, !bound
+    ? shownNamesOf(req) : shownNamesOf(req).concat(
+      CredentialText.known(bound, shownOfBound(req.connection, bound))));
 }
 
 function passwordRdnRefusal() {
@@ -12461,7 +12469,7 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
     }
     log.info('ldap: refusing a ' + operation + ' of ' +
              withoutCredentialValues(dn, req) + ' by ' +
-             boundDn + ': ' + securityNeed + '.');
+             shownBoundDn(req) + ': ' + securityNeed + '.');
     log.debug('Leaving directoryWriteRefusal(). Not a Security ' +
               'Administrator.');
     return ldapRefusal(req, 'STS-LDAP-0203', boundDn + ' asked for a ' +
@@ -12481,7 +12489,7 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
               getEntry(dn) && isPersonEntry(getEntry(dn));
   if (!own) {
     log.info('ldap: refusing a ' + operation + ' of ' +
-             withoutCredentialValues(dn, req) + ' by ' + boundDn +
+             withoutCredentialValues(dn, req) + ' by ' + shownBoundDn(req) +
              ', who does not hold Admin Write.');
     log.debug('Leaving directoryWriteRefusal(). Not an administrator.');
     return ldapRefusal(req, 'STS-LDAP-0053', boundDn + ' asked for a ' +
@@ -12502,7 +12510,7 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
     return allowed.indexOf(type) < 0 && all.indexOf(type) === index;
   });
   if (refused.length) {
-    log.info('ldap: refusing ' + boundDn + ' a change to ' +
+    log.info('ldap: refusing ' + shownBoundDn(req) + ' a change to ' +
              refused.join(', ') +
              ' on their own entry; ldap.selfWritableAttributes does not name ' +
              'it.');
@@ -12887,7 +12895,7 @@ function unreadableCompareRefusal(req, dn, type, rule) {
   }
   log.info('ldap: refusing a compare of ' + type + ' on ' +
            withoutCredentialValues(dn, req) + ' by ' +
-           (boundDnOf(req) || '(anonymous)') + ', who may not read it.');
+           (shownBoundDn(req) || '(anonymous)') + ', who may not read it.');
   log.debug("Leaving unreadableCompareRefusal(). Not readable.");
   return ldapRefusal(req, 'STS-LDAP-0099', boundDnOf(req) + ' asked to ' +
     'compare ' + type + ' on ' + dn + ', which they may not read',
@@ -12978,6 +12986,22 @@ const CREDENTIAL_ATTRIBUTE_DOORS = {
     '/portal/keys or the sign-in screen, which mints it',
   ststotpcredential: '/portal/mfa, or /admin/users (clear)',
   stsbackupcodes: '/portal/mfa, or /admin/users (clear)',
+  // The three links this service mails or hands over once: each is a scrypt
+  // hash of a token that sets a credential or proves an address, so what is
+  // written beside it (its end, its address, who issued it) goes with it.
+  stsactivationtoken: '/admin/users (issue an activation link)',
+  stsactivationexpires: '/admin/users (issue an activation link)',
+  stspasswordresettoken: '/admin/users (issue a password reset link), or ' +
+    '/portal/forgot-password',
+  stspasswordresetexpires: 'the doors of stsPasswordResetToken, with which ' +
+    'it is written',
+  stspasswordresetsource: 'the doors of stsPasswordResetToken, with which ' +
+    'it is written',
+  stsmailverifytoken: '/portal (verify the address), or /admin/users',
+  stsmailverifyexpires: 'the doors of stsMailVerifyToken, with which it is ' +
+    'written',
+  stsmailverifyaddress: 'the doors of stsMailVerifyToken, with which it is ' +
+    'written',
   stsapppassword: '/portal/app-passwords, or /admin/users',
   hobapublickey: 'the SCIM HOBA registration (/scim/v2 with Hobareg)',
   stsselfissuedsubject: '/portal/self-issued, or /admin/users',
@@ -12995,6 +13019,12 @@ const CREDENTIAL_ATTRIBUTE_DOORS = {
     '/admin/users',
   stskrb5keyinfo: 'a verified sign-in, or the Kerberos keys controls on ' +
     '/admin/users',
+  // A service principal's keys, on an application's entry: made, sealed and
+  // described by the same module as a person's.
+  krb5servicekeys: 'the service principal controls of the Kerberos console ' +
+    'page',
+  krb5servicekeyinfo: 'the service principal controls of the Kerberos ' +
+    'console page',
   stscibausercode: '/portal/ciba',
   stsacmeeabkey: '/portal/certificates, or the ACME console page',
   appacmeeabkey: 'the ACME console page',
@@ -19055,6 +19085,8 @@ function stampBound(req, res, dn, uuid) {
   if (req && req.connection) {
     req.connection.stsBoundAt = Date.now();
     req.connection.stsBoundUuid = who;
+    // What may be shown of the name, once for the connection.
+    shownOfBound(req.connection, String(dn || ''));
   }
   if (res) {
     res.stsBoundUuid = who;
@@ -19500,7 +19532,7 @@ function notePasswordChangeRequired(req, dn, username) {
   try {
     require('../ssf/account_signals').credentialChangeRequired({
       username: String(username || ''), via: ldapChannelOf(req),
-      reasonAdmin: (boundDnOf(req) || 'An LDAP client') + ' set pwdReset ' +
+      reasonAdmin: (shownBoundDn(req) || 'An LDAP client') + ' set pwdReset ' +
                    'on ' + username + ' over LDAP: the password must be ' +
                    'changed at the next sign-in.' });
   } catch (e) {
@@ -19546,6 +19578,36 @@ function boundDnOf(req) {
   // "anonymous" on the users page. It is the absence of a bind, so it is
   // reported as one.
   return text.toLowerCase() === 'cn=anonymous' ? '' : text;
+}
+
+// WHO IS BOUND, AS A LOG LINE, AN AUDIT ROW OR A RECORD MAY SAY IT: the DN
+// without the value of a credential attribute. In development any name binds,
+// so it is what a client sent. Made at the bind (`stampBound()`) and kept on
+// the connection. **`boundDnOf()` answers who it is, for a decision; this one
+// is for a text**, and `tests/ldap_credential_doors.js` holds every log
+// statement in this file to it.
+function shownBoundDn(req) {
+  log.debug("Entering shownBoundDn().");
+  const bound = boundDnOf(req);
+  log.debug("Leaving shownBoundDn().");
+  return bound ? shownOfBound(req.connection, bound) : '';
+}
+
+// The shown form of a DN bound on this connection, which is made again only
+// where a rename gave its person another. No Entering/Leaving pair: asked for
+// every text an operation logs.
+function shownOfBound(connection, bound) {
+  const kept = connection && connection.stsShownBound;
+  if (kept && kept.raw === bound) {
+    return kept.shown;
+  }
+  // From its text, as shownDn() of one would read a name whose value ends in
+  // a backslash otherwise than the parser did: it ends at a credential.
+  const shown = withoutCredentialValues(bound);
+  if (connection) {
+    connection.stsShownBound = { raw: bound, shown: shown };
+  }
+  return shown;
 }
 
 // ---------------------------------------------------------------------------
@@ -19602,8 +19664,17 @@ function dropMemberships(dn) {
 
 function auditLdap(req, given) {
   log.debug("Entering auditLdap().");
-  // No row holds a value a DN gives a credential attribute.
-  const fields = Object.assign({}, given);
+  const boundDn = boundDnOf(req);
+  const channel = ldapChannelOf(req);
+  const fields = Object.assign({
+    channel: channel,
+    address: peerAddressOf(req),
+    protocol: channel === 'ldaps' ? 'LDAPS' : 'LDAP',
+    actor: boundDn ? consoleKeyFor(boundDn, getEntry(boundDn)) : '',
+    actorForm: boundDn
+  }, given);
+  // No row holds a value a DN gives a credential attribute: asked of the
+  // whole row, who acted included.
   ['target', 'summary', 'actor', 'actorForm'].forEach(function (name) {
     if (typeof fields[name] === 'string') {
       fields[name] = withoutCredentialValues(fields[name], req);
@@ -19618,14 +19689,7 @@ function auditLdap(req, given) {
       }
     });
   }
-  const boundDn = boundDnOf(req);
-  audit.recordDirectory(Object.assign({
-    channel: ldapChannelOf(req),
-    address: peerAddressOf(req),
-    protocol: ldapChannelOf(req) === 'ldaps' ? 'LDAPS' : 'LDAP',
-    actor: boundDn ? consoleKeyFor(boundDn, getEntry(boundDn)) : '',
-    actorForm: boundDn
-  }, fields));
+  audit.recordDirectory(fields);
   // A REFUSED BIND IS THE NAMED PERSON'S REFUSED ATTEMPT (rcbj,
   // 2026-11-16): the `directory.bind` row above is the directory's, and
   // the person's Authentications tab lists `authentication.refused`, so a
@@ -19667,8 +19731,9 @@ function ldapRefusal(req, code, summary, err, target, outcome) {
     channel: channel,
     address: peerAddressOf(req),
     protocol: channel === 'ldaps' ? 'LDAPS' : 'LDAP',
-    actor: boundDn ? consoleKeyFor(boundDn, getEntry(boundDn)) : '',
-    actorForm: boundDn,
+    actor: withoutCredentialValues(
+      boundDn ? consoleKeyFor(boundDn, getEntry(boundDn)) : '', req),
+    actorForm: req ? shownBoundDn(req) : '',
     target: withoutCredentialValues(target, req),
     summary: withoutCredentialValues(summary, req),
     outcome: outcome || 'refused',
@@ -19833,6 +19898,9 @@ function operationRequest(operation, req) {
     // reads the DN they have now from.
     boundDn: rawBoundDn(req),
     boundUuid: String((req.connection && req.connection.stsBoundUuid) || ''),
+    // And what may be shown of it: shownBoundDn().
+    boundShown: rawBoundDn(req)
+      ? shownOfBound(req.connection, rawBoundDn(req)) : '',
     channel: ldapChannelOf(req),
     // THE CLIENT'S ADDRESS (2026-09-12), for the failed-bind rate limit. A
     // worker has no socket to read it off, and a stub without it would count
@@ -19922,6 +19990,8 @@ function operationContext(operation, shape) {
     connection: { encrypted: shape.channel === 'ldaps',
                   remoteAddress: shape.remoteAddress || '',
                   stsBoundUuid: shape.boundUuid || '',
+                  stsShownBound: shape.boundDn && shape.boundShown
+                    ? { raw: shape.boundDn, shown: shape.boundShown } : null,
                   ldap: { bindDN: shape.boundDn || 'cn=anonymous' } }
   };
   if (operation === 'bind') {
@@ -20503,8 +20573,9 @@ function verifyInHomeCell(dn, password) {
       if (!home || home === cells.id() || !cells.get(home)) {
         return local();
       }
-      log.info('ldap: a bind as ' + dn + ' names a person homed in cell "' +
-               home + '"; the password is verified there (#98 D2).');
+      log.info('ldap: a bind as ' + withoutCredentialValues(dn) +
+               ' names a person homed in cell "' + home + '"; the password is verified there ' +
+               '(#98 D2).');
       return require('../common/cell_channel').call(home, 'ldap-bind', {
         realm: realmId, dn: dn, password: password
       }).then(function (answer) {
@@ -21103,7 +21174,8 @@ server.bind('', function (req, res, next) {
       return lockedOut ? refuseLockedOut(lockedOut) : finishBind();
     })
     .catch(function (e) {
-      log.error(errorCodes.tag('STS-LDAP-0094') + 'ldap: a bind as ' + dn +
+      log.error(errorCodes.tag('STS-LDAP-0094') + 'ldap: a bind as ' +
+                withoutCredentialValues(dn, req) +
                 ' could not be completed: ' + ((e && e.stack) || e));
       // EXACTLY ONE RESULT: a throw from inside a `next` that already ran
       // (the refusal or `finishBind()`'s own) must not send a second.
@@ -21229,7 +21301,8 @@ server.bind('', function (req, res, next) {
     log.debug("Leaving finishBind(). Asking the person's home cell.");
     return verifyInHomeCell(dn, credentials_value).then(settleBind,
       function (e) {
-        log.error(errorCodes.tag('STS-CELL-0147') + 'ldap: a bind as ' + dn +
+        log.error(errorCodes.tag('STS-CELL-0147') + 'ldap: a bind as ' +
+                  withoutCredentialValues(dn, req) +
                   ' could not be verified in its home cell: ' +
                   ((e && e.message) || e));
         return settleBind(errorCodes.mark({ ok: false, unreachable: true,
@@ -21237,7 +21310,8 @@ server.bind('', function (req, res, next) {
           detail: 'the home cell could not be asked' }, 'STS-CELL-0147'));
       })
       .catch(function (e) {
-        log.error(errorCodes.tag('STS-LDAP-0094') + 'ldap: a bind as ' + dn +
+        log.error(errorCodes.tag('STS-LDAP-0094') + 'ldap: a bind as ' +
+                  withoutCredentialValues(dn, req) +
                   ' could not be completed: ' + ((e && e.stack) || e));
         if (settled) {
           return undefined;
@@ -21549,7 +21623,7 @@ function stampLdapRegistration(req, dn, attributes) {
     log.debug('Leaving stampLdapRegistration(). The author said who.');
     return;
   }
-  const bound = boundDnOf(req);
+  const bound = shownBoundDn(req);
   attributes.appRegisteredBy = [bound ? 'ldap:' + bound : 'ldap'];
   log.debug('Leaving stampLdapRegistration(). ' + attributes.appRegisteredBy);
 }
@@ -21986,7 +22060,7 @@ function ldapAddNow(req, res, next) {
   if (isUnder(addedEntry.dn, applicationsDn()) &&
       normalizeDn(addedEntry.dn) !== normalizeDn(applicationsDn())) {
     applications.noteDirectoryWrite(null, attributeSnapshot(addedEntry),
-                                    { actor: boundDnOf(req),
+                                    { actor: shownBoundDn(req),
                                       via: 'an LDAP add' });
   }
   if (addedPassword.password) {
@@ -22180,7 +22254,8 @@ function screenedThen(req, next, passwords, run) {
     const store = code === 'STS-LDAP-0130' || code === 'STS-LDAP-0131' ||
       code === 'STS-LDAP-0175';
     log.error(errorCodes.tag(store ? code : 'STS-LDAP-0143') + 'ldap: a ' +
-              'screened write to ' + (req.dn ? req.dn.toString() : '') +
+              'screened write to ' +
+              withoutCredentialValues(req.dn ? req.dn.toString() : '', req) +
               ' could not be completed: ' + ((e && e.stack) || e));
     if (answered) {
       return undefined;
@@ -22232,8 +22307,9 @@ server.add('', function (req, res, next) {
     const store = code === 'STS-LDAP-0130' || code === 'STS-LDAP-0131' ||
       code === 'STS-LDAP-0175';
     log.error(errorCodes.tag(store ? code : 'STS-LDAP-0142') + 'ldap: an ' +
-              'add of ' + (req.dn ? req.dn.toString() : '') + ' could not ' +
-              'be completed: ' + ((e && e.stack) || e));
+              'add of ' +
+              withoutCredentialValues(req.dn ? req.dn.toString() : '', req) +
+              ' could not be completed: ' + ((e && e.stack) || e));
     if (answered) {
       return undefined;
     }
@@ -22502,7 +22578,7 @@ server.del('', function (req, res, next) {
              normalizeDn(stored.dn) !== normalizeDn(spiffeEntriesDn())) {
     // #221: a registration entry deleted here, not through the registry,
     // is reported as the registry reports its own (P5's gap).
-    spiffeRegistry.noteEntryRemovedOutside(stored, boundDnOf(req));
+    spiffeRegistry.noteEntryRemovedOutside(stored, shownBoundDn(req));
   }
   // OUT OF EVERY GROUP THAT LISTED IT, whatever kind of entry it was
   // (forgetGroupMemberships(), #1612): a person's was done by
@@ -22510,7 +22586,7 @@ server.del('', function (req, res, next) {
   // asking again finds nothing; a group's and anything else's is done here.
   const membershipsRemoved = deletedPerson ? 0
     : forgetGroupMemberships(dn, 'an LDAP delete');
-  log.info('ldap: deleted ' + dn + '.');
+  log.info('ldap: deleted ' + withoutCredentialValues(dn, req) + '.');
   // The kind is worked out from the DN and not from `stored`, so that a delete
   // and the add that preceded it produce the same word for the same entry.
   //
@@ -22734,7 +22810,7 @@ function ldapModifyNow(req, res, next) {
     const accountRefusal = serviceAccountWriteRefusal(working,
       req.changes.map(function (change) {
         return String(change.modification.type || '').toLowerCase();
-      }), stored.attributes, boundDnOf(req));
+      }), stored.attributes, shownBoundDn(req));
     if (accountRefusal) {
       log.debug('Leaving the LDAP modify handler. The service account was ' +
                 'refused.');
@@ -22857,7 +22933,7 @@ function ldapModifyNow(req, res, next) {
       normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
     applications.noteDirectoryWrite(beforeModify,
                                     attributeSnapshot(stored),
-                                    { actor: boundDnOf(req),
+                                    { actor: shownBoundDn(req),
                                       via: 'an LDAP modify' });
   }
   // `pwdReset` SET BY A WRITE OF THE SOCKET (#237). An administrator's
@@ -22886,7 +22962,7 @@ function ldapModifyNow(req, res, next) {
   } else if (isRoleEntry(stored)) {
     noteRoleChange(stored.dn, beforeModify, stored.attributes);
   }
-  log.info('ldap: modified ' + dn + '.');
+  log.info('ldap: modified ' + withoutCredentialValues(dn, req) + '.');
   // Recorded AFTER the working copy has replaced the stored one, and that is
   // not incidental: a modify is atomic (RFC 4511 section 4.6, which is why the
   // changes were applied to a copy above), so every early return in the loop
@@ -22990,7 +23066,7 @@ function newValuesRefusal(req, dn, target, types, after, stored) {
   log.debug('Entering newValuesRefusal().');
   const account = isPersonEntry({ dn: target })
     ? serviceAccountWriteRefusal(after, types, stored.attributes,
-                                 boundDnOf(req)) : null;
+                                 shownBoundDn(req)) : null;
   if (account) {
     log.debug('Leaving newValuesRefusal(). A service account.');
     return ldapRefusal(req, '', 'a rename of ' + dn + ' was refused by the ' +
@@ -23607,7 +23683,8 @@ server.search('', function (req, res, next) {
       // here, and silently returning nothing would look like an empty
       // directory rather than an unsupported filter.
       log.warn(errorCodes.tag('STS-LDAP-0034') +
-               'ldap: the filter could not be evaluated against ' + stored.dn +
+               'ldap: the filter could not be evaluated against ' +
+               withoutCredentialValues(stored.dn, req) +
                ': ' + e.message);
       matches = false;
     }
@@ -23763,8 +23840,9 @@ server.search('', function (req, res, next) {
     // sent, and the client is told unavailable (52) rather than success —
     // an empty remainder would read as a directory with nothing more in it.
     const code = errorCodes.codeOf(e) || 'STS-LDAP-0141';
-    log.error(errorCodes.tag(code) + 'ldap: a search of ' + base + ' could ' +
-              'not read the store after ' + sent + ' entry/entries: ' +
+    log.error(errorCodes.tag(code) + 'ldap: a search of ' +
+              withoutCredentialValues(base, req) +
+              ' could not read the store after ' + sent + ' entry/entries: ' +
               ((e && e.message) || e));
     const unavailable = coded(code,
       new ldap.UnavailableError('the directory could not be read'));
@@ -23802,8 +23880,9 @@ function searchTimeLimitSeconds(req) {
 // server return with a partial result.
 function searchTimedOut(req, base, scope, filter, counts, next) {
   log.debug('Entering searchTimedOut().');
-  log.info('ldap: the search of ' + base + ' reached its time limit of ' +
-           counts.timeLimit + ' s after ' + counts.sent + ' entry/entries.');
+  log.info('ldap: the search of ' + withoutCredentialValues(base, req) +
+           ' reached its time limit of ' + counts.timeLimit + ' s after ' +
+           counts.sent + ' entry/entries.');
   auditLdap(req, {
     action: counts.users ? 'user.query' : 'directory.search',
     outcome: 'refused', errorCode: 'STS-LDAP-0140',
@@ -24989,7 +25068,7 @@ function ldapAdministrator(req) {
      boundDnHoldsRealmRole(boundDn, 'write'));
   log.debug("Leaving ldapAdministrator(). " + administrator);
   return { administrator: administrator,
-           actor: administrator ? boundDn : '' };
+           actor: administrator ? shownBoundDn(req) : '' };
 }
 
 // THE LDAP REFUSAL OF A WRITE WHOSE END WAS REFUSED (`endGivenUpNames()`):
@@ -33570,6 +33649,7 @@ function registerMemberOfDrop() {
 }
 
 module.exports = {
+  credentialAttributeDoor: credentialAttributeDoor,
   // The search narrowing's filter analysis (#320), for
   // tests/ldap_search_narrowing.js.
   indexedLookupsOf: indexedLookupsOf,

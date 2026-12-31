@@ -207,8 +207,10 @@ class CredentialText {
 
   /**
    * A search filter's text (RFC 4515) without a value sought in a credential
-   * attribute, which is a guess at one. A value ends at a parenthesis, which
-   * is escaped inside one.
+   * attribute, which is a guess at one. An item with no attribute, only a
+   * matching rule, asks for its value in every attribute, a credential's
+   * among them; and a value that is a DN is read as `scanned()` reads one. A
+   * value ends at a parenthesis, which is escaped inside one.
    *
    * @param value - the filter's text
    * @param credential - whether a name is a credential's
@@ -224,9 +226,13 @@ class CredentialText {
     for (let at = 0; at <= text.length; at++) {
       const code = at < text.length ? text.charCodeAt(at) : 41;
       if (code === 40 || code === 41) {
-        if (given >= 0 && text.slice(given, at) !== '*' &&
-            text.slice(item, name).split(':').some(credential)) {
-          out.push(text.slice(copied, given), WITHHELD);
+        const sought = given >= 0 ? text.slice(given, at) : '*';
+        const shown = sought === '*' ? sought
+          : text.charCodeAt(item) === 58 ||
+            text.slice(item, name).split(':').some(credential) ? WITHHELD
+            : CredentialText.scanned(sought, credential);
+        if (shown !== sought) {
+          out.push(text.slice(copied, given), shown);
           copied = at;
         }
         item = code === 40 ? at + 1 : -1;
