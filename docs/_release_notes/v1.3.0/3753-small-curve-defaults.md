@@ -2,6 +2,7 @@
 title: "Defaults stop selecting P-256, Ed25519, X25519 and bbs-2023"
 kind: behaviour-change
 issue: 3753
+pr: 3754
 ---
 
 A new install, and an upgraded install that never stored the old value,
