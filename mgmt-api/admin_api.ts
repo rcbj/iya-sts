@@ -748,6 +748,35 @@ const REAUTHENTICATED_ACTIONS = ['set-password', 'reset-password',
   'add-service-account-owner', 'remove-service-account-owner',
   'set-service-account-destination'];
 
+// ---------------------------------------------------------------------------
+// THE OTHER ACTS THAT NEED A RECENT SIGN-IN (ASVS 5.0.0 7.5.3), as 1.2.x asks
+// it: a family by its row's tag, a route taken whole, or one action of a
+// route. An act marked `writesNothing` (a console form helper) is not asked,
+// and a program never is (`callerIsProgram()`). The window is the same
+// `account.recentAuthMinutes`.
+// ---------------------------------------------------------------------------
+const RECENT_SIGN_IN_TAGS = ['Admin roles', 'Roles', 'Trust realms', 'PKI',
+  'Configuration', 'XACML', 'Applications', 'Federation', 'SAML 2.0',
+  'SAML 1.1', 'Authorization servers', 'SPIFFE', 'Policies', 'Delegation',
+  'Ownership', 'Groups', 'Devices', 'Token lifetimes', 'SAML assertions',
+  'Custom claims', 'UserInfo claims', 'Custom SAML attributes',
+  'Credential claims', 'SCIM', 'Risk', 'UMA', 'OpenID Federation', 'ACME',
+  'EST', 'SCEP'];
+const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
+  '/tls/trust/:action', '/secret-destinations/:action',
+  '/kerberos/trusts/:action', '/kerberos/claims/:action', '/ssf/:action',
+  '/listeners/:action', '/audit-export/:action',
+  '/attribute-sources/:action', '/claim-providers/:action'];
+const RECENT_SIGN_IN_ACTIONS = {
+  '/kerberos/principals/:action': ['rotate-krbtgt', 'rotate-krbtgt-invalidate',
+    'reset-person-keytab'],
+  '/tokens/:action': ['restore', 'restore-artifact', 'restore-set'],
+  '/logout/:action': ['restore-token', 'restore-kerberos'],
+  '/mail/:action': ['save-template'],
+  '/scheduler/:action': ['run'],
+  '/vc-status/:action': ['reinstate']
+};
+
 class AdminApi {
   /**
    * Builds the management API over the given dependencies.
@@ -1779,15 +1808,119 @@ class AdminApi {
     const { log } = this.deps;
     log.debug("Entering AdminApi.reauthenticationOwed().");
     const caller = res && res.locals && res.locals.apiCaller;
-    const limit = Number(require('../common/config')
-      .value('account.recentAuthMinutes')) * 60;
-    if (!limit || !caller || caller.kind !== 'person' ||
-        REAUTHENTICATED_ACTIONS.indexOf(String(action)) < 0) {
+    if (REAUTHENTICATED_ACTIONS.indexOf(String(action)) < 0) {
       log.debug("Leaving AdminApi.reauthenticationOwed(). Not asked.");
       return false;
     }
-    const at = Number(caller.authTime || 0);
     log.debug("Leaving AdminApi.reauthenticationOwed().");
+    return AdminApi.signInIsStale(caller);
+  }
+
+  // Which of the families above a POST to a row is in: the family's name,
+  // or null where the act needs no recent sign-in beyond the list above.
+  /**
+   * Names the recent sign-in family a POST to a route row is in (#2161).
+   *
+   * @param entry - the route row
+   * @param action - the action the request names, '' for none
+   * @param securityChange - what the gate classified the request as, if
+   *   anything (#645)
+   * @returns the family's name, or null
+   */
+  static recentSignInFamilyOf(entry, action, securityChange?) {
+    log.debug("Entering AdminApi.recentSignInFamilyOf().");
+    const asked = String(action || '');
+    const declared = (entry && entry.actions || []).filter(function (one) {
+      return one.action === asked;
+    })[0];
+    if (declared && declared.writesNothing) {
+      log.debug("Leaving AdminApi.recentSignInFamilyOf(). Writes nothing.");
+      return null;
+    }
+    if (securityChange) {
+      log.debug("Leaving AdminApi.recentSignInFamilyOf(). A security " +
+                "change.");
+      return 'security change';
+    }
+    const route = String((entry && (entry.route || entry.path)) || '')
+      .replace(BASE, '');
+    if (entry && RECENT_SIGN_IN_TAGS.indexOf(String(entry.tag)) >= 0) {
+      log.debug("Leaving AdminApi.recentSignInFamilyOf(). " + entry.tag + ".");
+      return String(entry.tag);
+    }
+    if (RECENT_SIGN_IN_ROUTES.indexOf(route) >= 0) {
+      log.debug("Leaving AdminApi.recentSignInFamilyOf(). " + route + ".");
+      return route;
+    }
+    if ((RECENT_SIGN_IN_ACTIONS[route] || []).indexOf(asked) >= 0) {
+      log.debug("Leaving AdminApi.recentSignInFamilyOf(). " + route + " " +
+                asked + ".");
+      return route + ' ' + asked;
+    }
+    log.debug("Leaving AdminApi.recentSignInFamilyOf(). None.");
+    return null;
+  }
+
+  // Whether the caller is a program rather than a person: a
+  // `client_credentials` token, or a service account's. An entry that cannot
+  // be read is a person, who is asked.
+  //
+  // ASKED IN THE REALM THAT ISSUED THE TOKEN (#2767), as the gate resolved
+  // the subject, and never in the realm the request administers: the same
+  // username in another realm is somebody else. A token whose realm is gone is
+  // a person's.
+  /**
+   * Says whether an API caller is a program (#2247).
+   *
+   * @param caller - the gate's `res.locals.apiCaller`
+   * @returns true for an application or a service account
+   */
+  static callerIsProgram(caller): boolean {
+    log.debug("Entering AdminApi.callerIsProgram().");
+    if (!caller || caller.kind === 'application') {
+      log.debug("Leaving AdminApi.callerIsProgram(). " + !!caller);
+      return !!caller;
+    }
+    let service = false;
+    try {
+      const issuedIn = realms.get(String(caller.realm || ''));
+      service = !!issuedIn && realms.run(issuedIn, function () {
+        return serviceAccounts.isServiceAccountName(caller.name) === true;
+      });
+    } catch (e) {
+      log.debug("Caught in AdminApi.callerIsProgram(): " +
+                ((e && e.message) || e));
+      // Unreadable: a person, the stricter reading.
+      service = false;
+    }
+    log.debug("Leaving AdminApi.callerIsProgram(). " + service);
+    return service;
+  }
+
+  // Whether the PERSON behind the token signed in longer ago than
+  // `account.recentAuthMinutes` allows. Zero (development's default) asks
+  // nobody; a program is never asked.
+  //
+  // A PROGRAM IS `callerIsProgram()`, NOT `kind !== 'person'` (#2762). A
+  // service account is a directory person, so its caller's kind is
+  // `person`, and its client-credentials token carries no `auth_time`.
+  /**
+   * Whether the caller must sign in again before a sensitive act.
+   *
+   * @param caller - `res.locals.apiCaller`
+   * @returns true when the sign-in is stale
+   */
+  static signInIsStale(caller) {
+    log.debug("Entering AdminApi.signInIsStale().");
+    const limit = Number(require('../common/config')
+      .value('account.recentAuthMinutes')) * 60;
+    if (!limit || !caller || caller.kind !== 'person' ||
+        AdminApi.callerIsProgram(caller)) {
+      log.debug("Leaving AdminApi.signInIsStale(). Not asked.");
+      return false;
+    }
+    const at = Number(caller.authTime || 0);
+    log.debug("Leaving AdminApi.signInIsStale().");
     return !(at > 0 && Date.now() / 1000 - at <= limit);
   }
 
@@ -5389,13 +5522,21 @@ class AdminApi {
           // is the sentence in CAEP's `reason_admin`. Who ended it — `admin`
           // here — is stated by `sessionsAction()` itself since #242, rather
           // than read out of these words.
-          const result = adminActions.sessionsAction(self.withAction(req, body),
-            { by: 'the management API at /admin-api/sessions' });
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0031');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API sessions action endpoint.");
+          // Ending every one answers with a promise: the tokens they ended
+          // are revoked a page at a time.
+          return Promise.resolve(adminActions.sessionsAction(
+            self.withAction(req, body),
+            { by: 'the management API at /admin-api/sessions',
+              actor: self.callerNameOf(res) }))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                     'STS-API-0031');
+              }
+              self.sendJson(res, result.ok ? 200 : 400, result);
+              log.debug("Leaving the management API sessions action " +
+                        "endpoint.");
+            });
         },
         actions: [
           { action: 'revoke', operationId: 'revokeSession' },
@@ -12773,6 +12914,8 @@ class AdminApi {
           roles: held.slice(0),
           expiresAt: claims.exp ? Number(claims.exp) : null
         };
+        // Read by the recent sign-in check in `registerRoutes()`.
+        res.locals.securityChange = securityChange;
         // ON THE REQUEST TOO (#446): the views a page is drawn from ask
         // `adminViews.gateStateFor(req)` who is looking — a realm
         // administrator's view leaves out what belongs to the service — and
@@ -13008,6 +13151,16 @@ class AdminApi {
                     (entry.operationId || path) + "'s schema.");
           errorCodes.mark(res, 'STS-API-0009');
           self.sendJson(res, 400, { ok: false, errors: checked.errors });
+          return undefined;
+        }
+        // A RECENT SIGN-IN FOR THE FAMILIES THAT NEED ONE, after the body is
+        // known to be well formed and before anything acts.
+        const family = AdminApi.recentSignInFamilyOf(entry, asked,
+                                                     res.locals.securityChange);
+        if (family && AdminApi.signInIsStale(res.locals.apiCaller)) {
+          log.debug("The management API asked for a recent sign-in before " +
+                    (entry.operationId || path) + " (" + family + ").");
+          self.refuseStaleSignIn(req, res);
           return undefined;
         }
         // WHO IS ACTING is not put into the body: each handler hands its
