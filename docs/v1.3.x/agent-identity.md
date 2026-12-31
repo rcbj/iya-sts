@@ -43,6 +43,9 @@ Each arrow that crosses between parties is an open specification:
 | The calls to the gateway and the tool | [Model Context Protocol](https://modelcontextprotocol.io/specification) over HTTP, with a bearer token ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)), or a token bound to the agent's key with a DPoP proof ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) |
 | "May it?" | [AuthZEN Authorization API 1.0](authzen.md), decided with [XACML 3.0](xacml.md) |
 
+[Supported protocols](agent-protocols.md) lists every specification the
+agent features use, with how much of each is supported.
+
 No published standard covers registering an agent, or the delegation, the holds
 and the reviews that go with it. Those are this service's own records.
 
@@ -62,6 +65,7 @@ was given. The gateway holds nothing either way.
 
 | Page | What it covers |
 |---|---|
+| [Supported protocols](agent-protocols.md) | Every specification the agent features use, with its support level |
 | [Agent use cases](agent-use-cases.md) | Eleven things an agent is asked to do, each with what is issued, decided and refused |
 | [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
 | [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
