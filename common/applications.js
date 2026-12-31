@@ -11557,7 +11557,8 @@ function clientDocumentStateOf(clientId) {
  * was registered from its document. A client an administrator registered,
  * or one OpenID Federation registered, whose client_id is an https URL is
  * not one, whatever the list says: its addresses were not taken from a
- * document nobody looked at.
+ * document nobody looked at. Another spelling of such a client's URL is
+ * that client.
  *
  * @param clientId - the client_id
  * @returns true for such a client
@@ -11565,8 +11566,31 @@ function clientDocumentStateOf(clientId) {
 function unlistedDocumentClient(clientId) {
   log.debug("Entering unlistedDocumentClient().");
   const id = String(clientId == null ? '' : clientId).trim();
-  const out = ClientIdUrl.unlisted(id) &&
-    clientDocumentStateOf(id) === 'document';
+  const state = clientDocumentStateOf(id);
+  // ANOTHER SPELLING OF SUCH A CLIENT'S URL IS THAT CLIENT (an upper-case
+  // host, the default port, a dot segment, an empty fragment): the directory
+  // files it under the document client's own name, and whatever reads the
+  // entry reads that client's addresses. So the question is asked of the
+  // name the entry is registered under, which `unlisted()` can answer,
+  // rather than of the spelling, which it refuses as not a document URL.
+  // A spelling the directory does NOT file under that name (the default
+  // port written out, a dot segment, an empty fragment) has no entry of its
+  // own, and would be answered as any unknown client is; it is folded as an
+  // address is (`addressKey()`) and asked about as the client it folds to.
+  // One with an entry of its own is that entry, as before.
+  let named = id;
+  let registered = state === 'document';
+  if (state === 'spelling') {
+    named = String(load(id).record.identifier || '');
+    registered = true;
+  } else if (state === 'none') {
+    const key = addressKey(id);
+    if (key && key !== id && clientDocumentStateOf(key) === 'document') {
+      named = key;
+      registered = true;
+    }
+  }
+  const out = registered && ClientIdUrl.unlisted(named);
   log.debug("Leaving unlistedDocumentClient(). " + out);
   return out;
 }

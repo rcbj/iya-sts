@@ -1394,6 +1394,24 @@ function childMain() {
            return one.status + ' ' + (one.headers.location || '');
          }).join(' | '));
 
+    // AND SO ARE THEY UNDER ANOTHER SPELLING OF ITS client_id, which the
+    // directory files as the same client.
+    const spellings = ['https://STRANGER.example/mcp.json',
+      'https://stranger.example:443/mcp.json',
+      'https://stranger.example/./mcp.json',
+      'https://stranger.example/mcp.json#'];
+    const spelt = [];
+    for (const one of spellings) {
+      const out = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+        client_id: one, post_logout_redirect_uri: LOGOUT_TO, state: 'l5' }));
+      const asked = await ask('s8', { client_id: one, prompt: 'none' });
+      spelt.push([one, outOf(out), out.status, where(asked).indexOf(LOCAL)]);
+    }
+    note(spelt.every(function (row) {
+      return row[1] === false && row[2] < 300 && row[3] !== 0;
+    }), 'O14p. another spelling of its client_id is neither signed out to ' +
+         'its address nor sent an error', JSON.stringify(spelt));
+
     const heldNow = require(ROOT + '/common/realms')
       .handleFor('oauth2.clientIdDocuments');
     const rowCount = heldNow ? heldNow.dump('default').length : 0;
