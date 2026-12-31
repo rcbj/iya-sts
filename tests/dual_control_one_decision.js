@@ -623,10 +623,14 @@ async function run(t) {
   log.debug("Leaving run().");
 }
 
+// ASKED AS PRODUCT ASKS IT (#3670): development asks no second
+// administrator (`dual_control_kit.js`).
 module.exports = {
   name: 'dual_control_one_decision',
   describe: 'an administrator act held for approval is decided once, on any ' +
             'node: approved, refused, withdrawn or expired, rolled back or ' +
             'left by a node that stopped (#1590)',
-  run: run
+  run: function (t) {
+    return require('./dual_control_kit').inProduct(t, run);
+  }
 };

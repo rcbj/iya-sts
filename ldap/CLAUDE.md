@@ -3458,7 +3458,13 @@ runs the write again inside the claim, the same way the roster's claim does.
 An OpenID Federation registration takes the same claim on its client_id
 (`oauth2.ts`, `registerFederatedClient()`, STS-AGENT-1033), because that
 client_id is the remote Entity Identifier, a name another writer could be
-giving another application at the same moment. `writeApplication()` itself is
+giving another application at the same moment. So does a registration from a
+Client ID Metadata Document (#3618, `oauth-oidc/client_id_metadata.ts`,
+STS-OAUTH-1114). **Where a door also takes the claim on a client_id's document
+(`aloneForClientIds()` here), it takes that one first and keeps it until the
+write has answered**, so an add claims its names in `ldapAddNow()`, as a modify
+and a rename do, and only its DN and usernames in `claimingTheAdd()`.
+`writeApplication()` itself is
 synchronous and cannot wait for a claim, so its async callers take it.
 
 **On an application that a host with Agent Supervisors or operation classes

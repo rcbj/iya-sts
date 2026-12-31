@@ -336,6 +336,8 @@ class CommonProperties {
   static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
   // common/agents.ts: named operators stored on one agent
   static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agents.ts: the agent hosts one agent names (#3695)
+  static readonly AGENT_HOST_MAX = 16;
   // common/agent_schemas.ts: the values of each of an agent's two schema
   // attributes and their characters together, when a warning of either is
   // given, one schema a caller registers, and how deep and how many members

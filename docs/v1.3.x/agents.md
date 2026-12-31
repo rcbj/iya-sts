@@ -1018,18 +1018,72 @@ its client id, all of which have to match, or by its whole id. It does not
 find the middle of a word.
 
 `?host=<id>` is one host, with a page of its live `sessions` and one of the
-`agents` that run on it: those with an active or suspended credential of the
-host's client, or of an outside platform registered to run there.
+`agents` that run on it: those that name it, those with an active or
+suspended credential of the host's client, and those of an outside platform
+registered to run there.
 `sessionsPage` and `agentsPage` choose the page. `agents` is `null` when they
 could not be read, which is not the same as none. The `id` of a session is
 what `end-session` takes. It is no token and opens nothing.
 
 In the answer of `GET /admin-api/agents?agent=<id>`, `hosts` says where that
 agent runs: one row for each such credential, with the hosts registered for
-it. An empty list in a row means that no host is registered. `null` means that
+it, and one for each host it names whose application it acts as. An empty list in a row means that no host is registered. `null` means that
 it could not be read.
 
 A realm holds at most 1000 hosts.
+
+### An agent names its host
+
+**Set the application on the host, and leave the agent's own OAuth client
+out unless the agent needs an application of its own.** An agent's `host`
+names the hosts it runs on, by host id, on `create` and `update` in
+`/admin-api/agents`, on the console's agent form, and in SCIM's agent
+extension. At most 16 are named. A host that is not in the realm, a
+host of another realm among them, is refused (STS-AGENT-1060), and so is an
+id longer than 128 characters. Leaving `host` out of an update keeps the
+hosts the agent names; an empty list takes them all off.
+
+- **An agent that names a host and has no OAuth client and no outside
+  platform's workload of its own acts as the host's application.** The
+  host's client ids are the agent's, for every door that asks which agent a
+  client is: the token endpoint, token exchange, the identity assertion and
+  workload grants, GNAP, WS-Trust, the renewal of an agent's token,
+  introspection, an AuthZEN subject and the external authorization check.
+  It is asked the same delegation and audience questions as a bound
+  client, and its tokens name it the same way.
+- **The one agent on a host is that host's client.** With two or more
+  agents acting as the host's application, a request with no proof of which
+  agent it is, is refused (STS-AGENT-1039), and each agent proves itself
+  with a JWT-SVID of its own SPIFFE credential.
+- **An agent with an OAuth client of its own uses that application**, and
+  the host it names is still its host. Its own client may be of any
+  application in the realm, one no host names included. It is how agents
+  on one host get different delegated permissions: each that needs its own
+  has its own application, and the others act as the host's. Such an agent
+  is not counted among the host's client's agents.
+- **A client of its own that is suspended or revoked is still its own**:
+  the agent does not fall back to the host's application, which could do
+  more. Its own client then may not act (STS-AGENT-1061).
+- **Suspending an agent that acts as its host's application** stops it at
+  every one of those doors (STS-AGENT-0302), and stops nobody else. There
+  is no credential of its own to suspend; take the host off the agent, or
+  disable the host's application, to stop it otherwise.
+- **An agent stored before agents named hosts** keeps working as it did: it
+  is on the host its own client's application is named by.
+
+Naming a host is judged as binding the host's application to the agent: an
+owner or an operator of the agent may name a host only where they could
+bind its application. When a host's client becomes an agent's this way, what
+it was issued as an ordinary client is revoked, as for a client bound to an
+agent. **Pointing a host at another application while agents act as its
+application is the same question for each of them**, so a host's owner may
+not widen what an agent may do by moving its host; an administrator may.
+Where whether they may cannot be read, the host is not changed
+(STS-AGENT-1062).
+
+Several writes to agents that name one host, on any nodes, are each kept:
+the hosts an agent names are merged by value, and an agent is found under a
+host from an index, never by reading every agent.
 
 ### Host sessions
 

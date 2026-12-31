@@ -58,10 +58,13 @@
 //
 // **AN APPLICATION'S NAMES TOO (#3586)**: its identifier, GNAP instance
 // identifiers and OAuth client ids are each one application's, and a write
-// that brings one is claimed under `applicationNames` — an LDAP add here, a
+// that brings one is claimed under `applicationNames` — an LDAP add, a
 // modify and a rename in `ldap_server.js`'s `withApplicationNamesClaimed()`,
 // and `/admin-api/applications/*` in `runClaimed()` — so two writers giving
-// one name to two applications cannot both pass `applicationNameClash()`.
+// one name to two applications cannot both pass `applicationNameClash()`. An
+// OpenID Federation registration and a Client ID Metadata Document's (#3618)
+// claim their client_id the same way. **A door that also takes the claim on a
+// client_id's document (`ClientIdMetadata.alone()`) takes that one FIRST.**
 //
 // The doors: an LDAP add (`ldap_server.js`, at registration), a SCIM create
 // (`scim/scim.ts`), `POST /admin-api/users/create` and
@@ -733,7 +736,7 @@ class DirectoryCreateClaims {
    * `ldap_server.js`'s `claimCreate()`; where the directory is not loaded,
    * answers a claim that holds nothing.
    *
-   * @param what - `{ username }` or `{ group }`
+   * @param what - `{ username }`, `{ group }` or `{ applicationNames }`
    * @returns a promise of the claim, as `claim()` answers it
    */
   claimFor(what: unknown): Promise<HeldClaim> {

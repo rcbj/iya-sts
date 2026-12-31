@@ -53468,6 +53468,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `capabilities`: string[];
   @js(#{`description`:"The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list."})
   `operators`: string[];
+  @js(#{`description`:"The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own."})
+  `host`?: string[];
   @js(#{`description`:"The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority."})
   `approvalPolicy`: string | null;
   @js(#{`description`:"What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH or refuse. Null when the realm's agents.unassessedRisk applies."})
@@ -53717,6 +53719,8 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `capabilities`?: string[];
   @js(#{`description`:"The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list."})
   `operators`?: string[];
+  @js(#{`description`:"The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application.",`maxItems`:16})
+  `host`?: string[];
   @js(#{`description`:"When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry.",`maxLength`:64})
   `validFrom`?: string;
   @js(#{`description`:"`autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision.",`maxLength`:32})

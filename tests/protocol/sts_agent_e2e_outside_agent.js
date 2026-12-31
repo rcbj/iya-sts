@@ -147,7 +147,7 @@ async function registered(s) {
     s.agents.procurement.displayName] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
-  audit: { action: 'agent.credential', q: s.agents.procurement.id } });
+  audit: { action: 'agent.update', q: s.agents.procurement.id } });
 
   await kit.admin(s.base, '/rbac/grant', {
     username: s.people.security.username, role: 'security' });

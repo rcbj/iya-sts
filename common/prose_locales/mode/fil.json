@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "Tinatanggihan ang publicBaseUrl na hindi https (STS-XACML-0188): nagbabalik doon ang sign-in ng session mechanism ng authorization code at Secure ang session cookie nito."
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "Ang aksyong hinahawakan ng two-person approval ay naghihintay ng ikalawang administrator"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "Kapag naka-on ang admin.dualControl, tumatakbo ang bawat ganitong aksyon kapag hiniling ng nag-iisang administrator nito, at itinatala ng audit log na walang ibang nag-apruba at kung bakit (STS-ADMIN-1161). Ginagawa ng LDAP at SCIM ang mga pagbabagong tinatanggihan nila sa product mode."
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "Kapag naka-on ang admin.dualControl, hinahawakan ang aksyon hanggang aprubahan ito ng ikalawa at ibang administrator. Tumatakbo pa rin ito sa salita ng isa kapag walang ibang makapagpapasya rito, gaya sa bagong configuration na may iisang administrator (STS-ADMIN-0976)."
+  },
   "mode.requirements.own-audiences.what": {
     "en": "81c80061e9773cbd",
     "text": "Tinatanggap lamang ang isang assertion na nilagdaan ng ibang partido kapag pinangangalanan nito ang serbisyong ito"

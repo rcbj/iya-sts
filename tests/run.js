@@ -231,12 +231,13 @@ function patchChildProcess() {
 // the software YubiKey that attests its PIV keys for `piv_attestation.js`.
 // `agent_grant_kit.js` (#3028) is the realm, the platform and the assertions
 // the `workload_grant*.js` tests, `identity_assertion_grant.js` and
-// `identity_assertion_transaction.js` share.
+// `identity_assertion_transaction.js` share. `dual_control_kit.js` (#3670)
+// answers the two-person approval tests' one question as product does.
 const NOT_A_TEST = ['run.js', 'harness.js', 'wallet_kit.js',
                     'scheduler_kit.js', 'webauthn_attestation_kit.js',
                     'sync_query_kit.js', 'piv_attestation_kit.js',
                     'agent_grant_kit.js',
-                    'openpgp_attestation_kit.js'];
+                    'openpgp_attestation_kit.js', 'dual_control_kit.js'];
 
 // `patterns` is the `--only` filter: a file is kept when its name contains any
 // one of them. Empty means every file, which is what `npm test` asks for.

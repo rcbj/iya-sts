@@ -3883,6 +3883,8 @@ Scope: `admin:read`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -3971,6 +3973,8 @@ Scope: `admin:read`.
 | `agents[].forbiddenOperations[]` | string |  |  |
 | `agents[].forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agents[].forbiddenResources[]` | string |  |  |
+| `agents[].host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agents[].host[]` | string |  |  |
 | `agents[].id` | string | yes |  |
 | `agents[].lastDrill` | object, or null | yes |  |
 | `agents[].lastDrill.at` | string | yes |  |
@@ -4132,6 +4136,8 @@ Scope: `admin:read`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -4227,6 +4233,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -4293,6 +4301,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -4403,6 +4413,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -4469,6 +4481,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -4579,6 +4593,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -4645,6 +4661,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -4755,6 +4773,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -4821,6 +4841,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -4991,6 +5013,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -5057,6 +5081,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -5167,6 +5193,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -5233,6 +5261,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -5343,6 +5373,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -5409,6 +5441,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -5551,6 +5585,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -5617,6 +5653,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -5765,6 +5803,8 @@ Scope: `admin:security`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -5875,6 +5915,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -5941,6 +5983,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -6051,6 +6095,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -6117,6 +6163,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -6227,6 +6275,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -6293,6 +6343,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -6403,6 +6455,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -6469,6 +6523,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -6631,6 +6687,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -6741,6 +6799,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -6807,6 +6867,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -6917,6 +6979,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -6983,6 +7047,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -7093,6 +7159,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -7159,6 +7227,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -7304,6 +7374,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -7449,6 +7521,8 @@ Scope: `admin:security`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -7594,6 +7668,8 @@ Scope: `admin:security`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -7704,6 +7780,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -7770,6 +7848,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -7880,6 +7960,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -7946,6 +8028,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -8056,6 +8140,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -8122,6 +8208,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -8232,6 +8320,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -8298,6 +8388,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |
@@ -8408,6 +8500,8 @@ Scope: `admin:write`.
 | `forbiddenOperations[]` | string |  |  |
 | `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `forbiddenResources[]` | string |  |  |
+| `host` | list |  | The agent hosts this agent runs on, by id, in this realm. Set the application on the host and leave the agent's OAuth client credential out: an agent with none of its own uses each host's application as its own. Give the agent a credential of its own only where it needs an application of its own, such as several agents on one host with different delegated permissions. An empty list clears it. Omitted on update keeps the stored list. At most 16. Naming a host is judged as binding its application. |
+| `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
@@ -8474,6 +8568,8 @@ Scope: `admin:write`.
 | `agent.forbiddenOperations[]` | string |  |  |
 | `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
 | `agent.forbiddenResources[]` | string |  |  |
+| `agent.host` | list |  | The agent hosts this agent names, by id. While it has no OAuth client credential of its own, the application each host names is its application. Empty when it names none, and is placed on a host only by an OAuth client credential of its own. |
+| `agent.host[]` | string |  |  |
 | `agent.id` | string | yes |  |
 | `agent.lastDrill` | object, or null | yes |  |
 | `agent.lastDrill.at` | string | yes |  |

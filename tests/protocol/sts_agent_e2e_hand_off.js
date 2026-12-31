@@ -144,7 +144,7 @@ async function registered(s) {
     s.agents.helper.displayName] },
   token: { none: 'Nothing was issued yet.' },
   received: { none: 'Nothing was called yet.' },
-  audit: { action: 'agent.credential', q: s.agents.helper.id } });
+  audit: { action: 'agent.update', q: s.agents.helper.id } });
   log.debug('Leaving registered().');
 }
 
