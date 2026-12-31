@@ -279,8 +279,9 @@ not.
 ## Client credentials
 
 A service gets a token for itself. No person is involved, and no refresh
-token or ID Token is issued. The token's `sub` is the client_id; in RFC 9700
-mode, and so in product, it is `urn:sts:client:<client_id>`.
+token or ID Token is issued, whatever scope is asked for, `openid` included:
+an ID Token says that a person signed in. The token's `sub` is the client_id;
+in RFC 9700 mode, and so in product, it is `urn:sts:client:<client_id>`.
 
 Taken from `sts_scope_policy.js`, which suffixes each identifier with its
 realm's name.
