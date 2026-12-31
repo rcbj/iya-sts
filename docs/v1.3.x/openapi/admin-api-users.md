@@ -3117,9 +3117,9 @@ Scope: `admin:write`.
 
 **Make an app password for somebody, returned once**
 
-Generates an APP PASSWORD for the person — twenty-four characters, printed in groups of four — names it, scopes it to one or more of the five password-only doors (`ldap`, `wstrust`, `scim`, `ssf`, `est`), stores a scrypt hash of it on their entry and **returns it ONCE** in `appPassword`. Nothing can show it again.
+Generates an APP PASSWORD for the person — thirty characters, printed in groups of five — names it, scopes it to one or more of the six password-only doors (`ldap`, `wstrust`, `scim`, `ssf`, `est`, `xacml-pep`), stores a scrypt hash of it on their entry and **returns it ONCE** in `appPassword`. Nothing can show it again.
 
-**What it is for**: in product mode a person who holds a second factor, or of whom one is required, is refused their own password at those five doors, which cannot ask for the second factor; an app password scoped to a door is accepted there instead. It is ONE factor, it is accepted ONLY at the doors it names, and NEVER at the sign-in screen or any browser sign-in. A disabled account refuses it; a password reset leaves it alone.
+**What it is for**: in product mode a person who holds a second factor, or of whom one is required, is refused their own password at those six doors, which cannot ask for the second factor; an app password scoped to a door is accepted there instead. It is ONE factor, it is accepted ONLY at the doors it names, and NEVER at the sign-in screen or any browser sign-in. A disabled account refuses it; a password reset leaves it alone.
 
 **Shared Signals**: a CAEP `credential-change` (`password`, `create`) with its name as `friendly_name`.
 

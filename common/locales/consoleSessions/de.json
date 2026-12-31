@@ -92,5 +92,6 @@
   "accounts.switched": "Standard gewechselt",
   "accounts.forgotten": "Konten vergessen",
   "accounts.expired": "gespeicherte Konten abgelaufen",
-  "endAll": "Jede Sitzung in diesem Vertrauensbereich beenden"
+  "endAll": "Jede Sitzung in diesem Vertrauensbereich beenden",
+  "endAllRealms": "Jede Sitzung in jedem Vertrauensbereich beenden"
 }

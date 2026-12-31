@@ -730,7 +730,16 @@ async function childBody() {
           'P3. a map selecting more than 256 elements is STS-WSTRUST-0087',
           brief(r));
   set('wstrustSignRequestElements', []);
-  set('wstrustSignRequest', 'yes please');
+  // Written past the registry, which refuses such a value (#3619): an entry
+  // that held one before is what this is about.
+  const slot = applications.directoryInstalled();
+  slot.writeApplication('wmiback', Object.assign({},
+    slot.readApplication('wmiback').attributes,
+    { wstrustSignRequest: ['yes please'] }));
+  t.check(String([].concat(applications.get('wmiback').fields
+    .wstrustSignRequest)[0]) === 'yes please',
+          'precondition: P4. the entry holds a wstrustSignRequest that is ' +
+          'neither');
   r = await ask('development', envelope({}));
   t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
     .errorCode === 'STS-WSTRUST-0084',

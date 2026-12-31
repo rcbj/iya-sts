@@ -47,7 +47,6 @@
 #   ADMIN_API_CLIENT_SECRET  sts-api-client's secret; default: read from
 #                            OpenBao with the seeder's operator token
 #   STS_BAO_CONTAINER        default sts-openbao
-#   STS_BAO_SEED_CONTAINER   default sts-openbao-seed
 #   RCBJ0002_SECRET          rcbj0002's client secret. Unset: one is generated
 #                            and printed ONCE (no secret is kept in this file)
 #   RCBJ_PASSWORD            the user rcbj's password when the user is created.
@@ -66,7 +65,6 @@ set -euo pipefail
 BASE="${STS_BASE:-https://localhost:8081}"
 BASE_DN="${STS_BASE_DN:-dc=example,dc=com}"
 BAO_CONTAINER="${STS_BAO_CONTAINER:-sts-openbao}"
-SEED_CONTAINER="${STS_BAO_SEED_CONTAINER:-sts-openbao-seed}"
 RESOURCE=rcbj0003
 CLIENT=rcbj0002
 USER_NAME=rcbj
@@ -92,21 +90,22 @@ ADMIN_SECRET="${ADMIN_API_CLIENT_SECRET:-}"
 if [ -z "$ADMIN_SECRET" ]; then
   # The compose stack keeps the secret in OpenBao (secret/sts-admin, field
   # adminApiClientSecret); the file it hands the service is deleted once read.
-  # The seeder prints an operator token, good for 24h, on every `docker
-  # compose up` — that token reads this one secret and nothing else.
-  OPERATOR_TOKEN="$(docker logs "$SEED_CONTAINER" 2>/dev/null |
-    grep 'OPERATOR TOKEN' | tail -1 | jq -r .msg | sed -E 's/.*: //')"
+  # The seeder makes an operator token only when asked (13.3.1), on a run whose
+  # container and log are removed. That token reads this one secret, for 24h.
+  OPERATOR_TOKEN="$(cd "$(dirname "$0")/.." &&
+    docker compose run --rm -T -e STS_BAO_PRINT_CREDENTIALS=true \
+      openbao-seed 2>/dev/null |
+    grep 'OPERATOR TOKEN' | tail -1 | jq -r .msg | sed -E 's/.*: //')" || true
   if [ -z "$OPERATOR_TOKEN" ]; then
-    echo "no operator token in ${SEED_CONTAINER}'s log; run \`docker compose up\`" \
-         "in iya-sts to print a fresh one" >&2
+    echo "the seeder gave no operator token; run \`docker compose up\` in" \
+         "iya-sts first" >&2
     exit 1
   fi
   ADMIN_SECRET="$(docker exec -e BAO_TOKEN="$OPERATOR_TOKEN" "$BAO_CONTAINER" \
     bao kv get -address=https://127.0.0.1:8200 \
       -ca-cert=/openbao/file/tls/server.crt \
       -field=adminApiClientSecret secret/sts-admin)" || {
-    echo "could not read secret/sts-admin from OpenBao (operator token" \
-         "expired? run \`docker compose up\` in iya-sts)" >&2
+    echo "could not read secret/sts-admin from OpenBao" >&2
     exit 1
   }
 fi

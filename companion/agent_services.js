@@ -189,6 +189,9 @@ class AgentServices {
         supported_obligations: ["custom"],
         sts_agent: Object.assign({ session: caller.session,
           delegation: caller.delegation },
+        // The client the token came through, which the realm checks is the
+        // agent's own or a gateway its application names (#3683).
+        caller.client ? { client: caller.client } : {},
         Array.isArray(details) && details.length === 1 ? {
           transaction: details[0],
           scopes: String(read.claims.scope || "").split(" "),

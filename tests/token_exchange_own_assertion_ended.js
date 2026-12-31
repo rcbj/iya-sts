@@ -65,9 +65,10 @@
 //       the name (p); and a realm holding applications.tokenEndsMax records
 //       of ends takes an administrator's edit over the bound and ends the
 //       name, and refuses an anonymous LDAP write that would add one,
-//       changing nothing (q); an application nested a level below
-//       ou=applications gives its names up the same way, and a delete of
-//       its parent is refused and ends nothing (r); and an RFC 7592
+//       changing nothing (q); no appIdentifier may be written on an entry
+//       nested a level below ou=applications, and one there that carries
+//       only an entityID gives it up the same way, and a delete of its
+//       parent is refused and ends nothing (r); and an RFC 7592
 //       update the directory does not take is not answered as stored (s);
 //       and a listed client_id an edit lists only in another case is given
 //       up, so its old token is inactive to the entry that lists it next (t).
@@ -84,7 +85,7 @@
 // `TOS-E11-RV`, `tos-e11-rd`, `tos-e11-qb`, `tos-e11-rr`,
 // `tos-e11-ur`, `tos-e11-px`, `tos-e11-pz`,
 // the client_id `Tos-E11-Pay`, `tos-e11-nest`,
-// `tos-e11-na` to `tos-e11-nc`, `tos-e11-cn`
+// `tos-e11-na` to `tos-e11-nc`, `tos-e11-nx`, `tos-e11-cn`
 // (renamed `tos-e11-cn2`), `tos-e11-in-p` and `tos-e11-in`, the client_ids
 // `tos-e11-xc` and `tos-e11-xd`, the entityID `urn:tos:e11:five` and the
 // `https://tos-e11-*.example.invalid` names.
@@ -974,9 +975,13 @@ function childMain() {
       JSON.stringify(rrAnswer).slice(0, 600));
 
       // --- E11r. nested entries --------------------------------------------
-      // The registry reads every entry below ou=applications, so an
-      // application one level further down gives its names up the same way:
-      // a rename moving it out, a delete, a modify. A delete of its parent
+      // An application is a direct child of ou=applications (#3586): an add
+      // or a modify that would put an appIdentifier below one is refused,
+      // namingViolation (STS-AGENT-1034), and nothing is stored. An entry
+      // there that carries none of an application's own names is still
+      // allowed, and the registry reads the whole subtree, so the entityID
+      // it carries is given up the same way as one directly beneath: by a
+      // rename moving it out, a delete and a modify. A delete of its parent
       // is refused while it has entries beneath it, and ends nothing.
       const NEST = 'cn=tos-e11-nest,' + APPS;
       const nestName = function (x) {
@@ -985,20 +990,34 @@ function childMain() {
       const nestDn = function (x) {
         return 'cn=tos-e11-n' + x + ',' + NEST;
       };
+      const NESTED_REFUSAL = 'direct child of ou=applications';
       const nestMade = [await ldapAdd(NEST, {
         objectClass: ['top', 'applicationProcess'], cn: 'tos-e11-nest' })];
       for (const x of ['a', 'b', 'c']) {
         nestMade.push(await ldapAdd(nestDn(x), {
           objectClass: ['top', 'applicationProcess'], cn: 'tos-e11-n' + x,
-          appIdentifier: 'tos-e11-n' + x, samlEntityId: [nestName(x)] }));
+          samlEntityId: [nestName(x)] }));
       }
+      const nestNamed = [
+        await ldapAdd(nestDn('x'), {
+          objectClass: ['top', 'applicationProcess'], cn: 'tos-e11-nx',
+          appIdentifier: 'tos-e11-nx', samlEntityId: [nestName('x')] }),
+        await ldapReplace(nestDn('c'), 'appIdentifier', 'tos-e11-nc')];
+      note(nestNamed.every(function (one) {
+        return !okOf(one) &&
+          JSON.stringify(one).indexOf(NESTED_REFUSAL) >= 0;
+      }) && !applications.get('tos-e11-nx') &&
+           !applications.audienceTokensEnded(nestName('x'), Date.now()),
+      'E11r. an add or a modify that would put an appIdentifier on an ' +
+           'entry below an application is refused (namingViolation), and ' +
+           'nothing is stored',
+      JSON.stringify(nestNamed).slice(0, 900));
       await sleep(5);
       const beforeNest = Date.now();
       await sleep(5);
       const parentGone = await ldapOp('del', { dn: NEST });
       const parentEnded = ['a', 'b', 'c'].some(function (x) {
-        return applications.audienceTokensEnded(nestName(x), beforeNest) ||
-          applications.tokensEnded('tos-e11-n' + x, beforeNest);
+        return applications.audienceTokensEnded(nestName(x), beforeNest);
       });
       const nestGiven = [
         await ldapOp('modifyDN', { dn: nestDn('a'), newRdn: 'cn=tos-e11-na',
@@ -1010,14 +1029,12 @@ function childMain() {
            nestGiven.every(okOf) &&
            ['a', 'b', 'c'].every(function (x) {
              return applications.audienceTokensEnded(nestName(x), beforeNest);
-           }) && applications.tokensEnded('tos-e11-na', beforeNest) &&
-           applications.tokensEnded('tos-e11-nb', beforeNest) &&
-           !applications.tokensEnded('tos-e11-nc', beforeNest),
-      'E11r. an application nested below ou=applications gives its names up ' +
-           'like one directly beneath it: a rename moving it out and a ' +
-           'delete end its identifier and entityID, a modify ends the ' +
-           'entityID it drops, and a delete of the parent is refused while ' +
-           'it has entries beneath it and ends nothing',
+           }),
+      'E11r2. an entry below an application that carries an entityID and ' +
+           'none of an application\'s own names gives it up like one ' +
+           'directly beneath ou=applications: a rename moving it out, a ' +
+           'delete and a modify end it, and a delete of the parent is ' +
+           'refused while it has entries beneath it and ends nothing',
       JSON.stringify([nestMade, parentGone, parentEnded, nestGiven])
         .slice(0, 900));
       await ldapOp('del', { dn: nestDn('c') });

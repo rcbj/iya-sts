@@ -134,6 +134,12 @@ const CREDENTIAL_ACTIONS = Object.freeze(['regenerate-secret',
   'add-certificate', 'remove-certificate', 'generate-did-key', 'create',
   'import-ldif', 'forget', 'revoke-registration']);
 
+// THE NAMES AN APPLICATION ANSWERS TO (#3586), lower-cased: a credential
+// finds its agent's host through any of them (`agent_hosts.ts`,
+// `hostsOfClient()`).
+const APPLICATION_NAMES = Object.freeze(['appidentifier', 'gnapinstanceid',
+                                         'oauthclientid']);
+
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
 const ROSTER_ROLE = 'security';
@@ -178,6 +184,11 @@ interface SecurityHooks {
   changesStanding(body: Record<string, any>): boolean;
   // Whether a `reset-all` here would clear this setting; absent is yes.
   resetAllClears?(setting: string): boolean;
+  // The hosts an application is bound to that name rules of their own for
+  // its agents (#3586, `agent_hosts.ts`, `ownRuleHostsOf()`); optional.
+  // `clientIds`, when given, are client ids beyond those the application
+  // holds now: a create's or an import's.
+  ownRuleHostsOf?(identifier: string, clientIds?: string[]): string[];
 }
 
 /**
@@ -781,8 +792,48 @@ class SecurityOperations {
         }
       });
     }
+    // A RE-POINT (#3586): the names the application answers to are which
+    // agents are on its host, so a change of them on a host that names rules
+    // of its own moves agents under, or out from under, those rules.
+    const hostsOf = hooks.ownRuleHostsOf;
+    // AN APPLICATION MADE OR FORGOTTEN (#3586) that a host with rules of its
+    // own names, by its identifier or a client id the host was stored under:
+    // a host keeps naming an application after it is forgotten, so a forget
+    // and a create of the same identifier would be a re-point by two acts
+    // that each needed nobody. Both are the re-point's, wherever a policy
+    // reference is also changed.
+    const arriving = typeof hostsOf === 'function'
+      ? SecurityOperations.applicationArrivals(action, body, current) : [];
+    const arrived = arriving.reduce(function (all: string[], one) {
+      return all.concat((hostsOf as any)(one.identifier, one.clientIds)
+        .filter(function (host: string) {
+          return all.indexOf(host) < 0;
+        }));
+    }, []);
+    if (arrived.length) {
+      log.debug("Leaving SecurityOperations.applicationChange(). An " +
+                "application a host with rules of its own names.");
+      return { kind: 'agent-operations', detail: 'it ' +
+        (action === 'forget' ? 'removes' : 'makes') + ' the application ' +
+        arriving.map(function (one) {
+          return one.identifier;
+        }).join(', ') + ', which moves agents onto or off the agent host ' +
+        arrived.join(', ') + ', and that host names Agent Supervisors of ' +
+        'its own' };
+    }
+    const moved = changed.length || !identifier ||
+      typeof hostsOf !== 'function' ? []
+      : SecurityOperations.applicationNamesChanged(action, body, current);
+    const bound = moved.length && typeof hostsOf === 'function'
+      ? hostsOf(identifier) : [];
     log.debug("Leaving SecurityOperations.applicationChange(). " +
               changed.length);
+    if (bound.length) {
+      return { kind: 'agent-operations', detail: 'it changes ' +
+        moved.join(', ') + ' of ' + identifier + ', which moves agents ' +
+        'onto or off the agent host ' + bound.join(', ') + ', and that ' +
+        'host names Agent Supervisors or operation classes of its own' };
+    }
     return changed.length
       ? { kind: 'reference', detail: 'it changes the policy the application ' +
           (identifier || '(new)') + ' names in ' + changed.join(', ') }
@@ -792,6 +843,137 @@ class SecurityOperations {
             SecurityOperations.applicationHolderChange(name, hooks);
         }, null)
         : null);
+  }
+
+  /**
+   * The applications a create, an LDIF import or a forget makes or removes,
+   * with the client ids each brings or takes (#3586): what a host with rules
+   * of its own may already name.
+   *
+   * @param action - the `/admin/applications` action
+   * @param body - the parsed body
+   * @param current - the values the application holds now, by attribute
+   * @returns `{ identifier, clientIds }` per application, none for another
+   *   action
+   */
+  static applicationArrivals(action: string, body: Record<string, any>,
+                             current: (attribute: string) => string[]):
+      Array<{ identifier: string; clientIds: string[] }> {
+    log.debug("Entering SecurityOperations.applicationArrivals(). " + action);
+    const given = body || {};
+    const listed = function (values: unknown): string[] {
+      log.debug("Entering listed().");
+      log.debug("Leaving listed().");
+      return [].concat(values === undefined || values === null ? [] : values)
+        .reduce(function (all: string[], one: unknown): string[] {
+          return all.concat(String(one).split(/\r?\n/));
+        }, []).map(function (one) {
+          return one.trim();
+        }).filter(function (one, n, all) {
+          return one !== '' && all.indexOf(one) === n;
+        });
+    };
+    let out: Array<{ identifier: string; clientIds: string[] }> = [];
+    if (action === 'create' || action === 'forget') {
+      const identifier = String(given.application || given.identifier || '')
+        .trim();
+      out = identifier ? [{ identifier: identifier, clientIds:
+        listed(action === 'create'
+          ? SecurityOperations.bodyValues(given, 'oauthClientId')
+          : current('oauthclientid')) }] : [];
+    } else if (action === 'import-ldif') {
+      const file = given.file && typeof given.file === 'object'
+        ? String(given.file.text || '')
+        : String(given.file || given.ldif || '');
+      require('../persistence/persistence_ldif').fromLdif(file, log)
+        .forEach(function (entry: any) {
+          const of = function (wanted: string): string[] {
+            log.debug("Entering of().");
+            log.debug("Leaving of().");
+            return listed(Object.keys(entry.attributes).filter(
+              function (name) {
+                return name.split(';')[0].toLowerCase() === wanted;
+              }).reduce(function (all: unknown[], name) {
+              return all.concat(entry.attributes[name]);
+            }, []));
+          };
+          const identifier = of('appidentifier')[0] || '';
+          if (identifier) {
+            out.push({ identifier: identifier,
+                       clientIds: of('oauthclientid') });
+          }
+        });
+    }
+    log.debug("Leaving SecurityOperations.applicationArrivals(). " +
+              out.length);
+    return out;
+  }
+
+  /**
+   * Which of the names an application answers to a write changes (#3586):
+   * `appIdentifier`, `gnapInstanceId` and `oauthClientId`, compared exactly,
+   * since a client id is. A `set`, `add` or `remove` of one, or an
+   * `update-fields` that covers one with other values; a create and an
+   * import make an application no host names yet.
+   *
+   * @param action - the `/admin/applications` action
+   * @param body - the parsed body
+   * @param current - the values the application holds now, by attribute
+   * @returns the attributes it changes, lower-cased
+   */
+  static applicationNamesChanged(action: string, body: Record<string, any>,
+                                 current: (attribute: string) => string[]):
+      string[] {
+    log.debug("Entering SecurityOperations.applicationNamesChanged(). " +
+              action);
+    const exact = function (values: unknown): string {
+      log.debug("Entering exact().");
+      log.debug("Leaving exact().");
+      return [].concat(values === undefined || values === null ? [] : values)
+        .reduce(function (all: string[], one: unknown): string[] {
+          return all.concat(String(one).split(/\r?\n/));
+        }, []).map(function (one) {
+          return one.trim();
+        }).filter(function (one, n, all) {
+          return one !== '' && all.indexOf(one) === n;
+        }).sort().join('\n');
+    };
+    const given = body || {};
+    const covered: string[] = [];
+    [].concat(given.present === undefined ? [] : given.present)
+      .forEach(function (one: unknown) {
+        String(one).split(/[\s,]+/).forEach(function (name) {
+          covered.push(name.trim().replace(/\.\d+$/, '').toLowerCase());
+        });
+      });
+    const out = APPLICATION_NAMES.filter(function (attribute) {
+      const before = current(attribute);
+      if (action === 'set' || action === 'add' || action === 'remove') {
+        if (String(given.attribute || '').trim().toLowerCase() !==
+            attribute) {
+          return false;
+        }
+        const value = String(given.value === undefined ? '' : given.value)
+          .trim();
+        const after = action === 'set' ? [value]
+          : (action === 'add' ? before.concat([value])
+            : before.filter(function (one) {
+              return String(one).trim() !== value;
+            }));
+        return exact(before) !== exact(after);
+      }
+      if (action !== 'update-fields') {
+        return false;
+      }
+      const after = SecurityOperations.bodyValues(given, attribute);
+      if (after === undefined && covered.indexOf(attribute) < 0) {
+        return false;
+      }
+      return exact(before) !== exact(after || []);
+    });
+    log.debug("Leaving SecurityOperations.applicationNamesChanged(). " +
+              out.length);
+    return out;
   }
 
   /**

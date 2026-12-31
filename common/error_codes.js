@@ -14251,6 +14251,12 @@ const CODES = [
       'is not http or https), so nothing built ' +
       'from it can name this service as the assertion\'s audience.',
     spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-OAUTH-1135',
+    summary: 'An authorization code, a device code, a CIBA request or ' +
+      'a credential offer was granted on a sign-on session that ended when ' +
+      'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
+      'it was not redeemed.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -21222,6 +21228,13 @@ const CODES = [
       'tries again at its next run; once the old one expires every caller ' +
       'refuses the listener.',
     spec: 'an error log line' },
+  { code: 'STS-SPIFFE-0162',
+    summary: 'An sshpop or tpm_devid attestation was refused because a key ' +
+      'or signature in it is too weak to rely on: SHA-1 (an ssh-rsa ' +
+      'signature, or an attestation key that signs over SHA-1) or an RSA ' +
+      'key under 2048 bits (ASVS 5.0.0 11.4.3). ' +
+      'spiffe.allowWeakAttestation admits it.',
+    spec: 'gRPC PERMISSION_DENIED' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -26262,6 +26275,11 @@ const CODES = [
       'from, because its resource owner is nobody the directory holds now, ' +
       'or could not be read.',
     spec: 'HTTP 401, or 503 where they could not be read' },
+  { code: 'STS-GNAP-0915',
+    summary: 'A GNAP grant or token was not used, because the sign-on ' +
+      'session it was approved on ended when every session in the realm was ' +
+      'ended (authn.sessionsEndedBefore).',
+    spec: 'HTTP 400 invalid_continuation; at introspection, inactive' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -29105,7 +29123,45 @@ const CODES = [
       'username or its sub; or the agent\'s own token with nobody present ' +
       'is on a delegation that does not let it run so (#3028).',
     spec: 'RFC 8693 section 2.2.2 (invalid_request)' },
-  // 1014-1019 and 1025-1034 are taken by work on other branches.
+  { code: 'STS-AGENT-1030',
+    summary: 'A write was refused because it gave an application an ' +
+      'identifier, a GNAP instance identifier or an OAuth client id that ' +
+      'is already a name of another application in the realm, so an ' +
+      'agent\'s credential would answer for both (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP constraintViolation ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1031',
+    summary: 'A write that gives an application a name was refused because ' +
+      'whether another application already answers to it could not be ' +
+      'read (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP unavailable ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1032',
+    summary: 'An LDAP write that changes the identifier, a GNAP instance ' +
+      'identifier or an OAuth client id of an application bound to an ' +
+      'agent host naming Agent Supervisors or operation classes of its ' +
+      'own (#3584) was refused while ' +
+      'two-person approval is on; the console and /admin-api refuse it too ' +
+      '(STS-AGENT-1047) (#3586). An add of an application such a host ' +
+      'already names, and a delete of one it names, are refused the same ' +
+      'way.',
+    spec: 'LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1033',
+    summary: 'An OpenID Federation registration could not claim its ' +
+      'client_id as an application name across the processes that write ' +
+      'one store: another writer held it past the wait, the coordination ' +
+      'store could not be asked, or the name is longer than it holds. ' +
+      'Nothing was registered (#3586).',
+    spec: 'HTTP 503 temporarily_unavailable, or 400 ' +
+      'invalid_client_metadata for a name too long' },
+  { code: 'STS-AGENT-1034',
+    summary: 'An LDAP add, modify or rename would have put an ' +
+      'appIdentifier, a GNAP instance identifier or an OAuth client id on ' +
+      'an entry below an application entry, not directly under ' +
+      'ou=applications, where every check of an application\'s names and ' +
+      'agent hosts is made; it was refused (#3586).',
+    spec: 'LDAP namingViolation (RFC 4511 section 4.1.9)' },
+  // 1014-1019 and 1025-1029 are taken by work on other branches.
   { code: 'STS-AGENT-1035',
     summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
       'domain this realm holds a bundle for, expired, without an exp, or ' +
@@ -29167,6 +29223,22 @@ const CODES = [
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
       'one the request came to (#3597).',
     spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1047',
+    summary: 'Two-person approval is on, and an /admin-api act would have ' +
+      'changed the identifier, a GNAP instance identifier or an OAuth ' +
+      'client id of an application, or created, imported or deleted one, ' +
+      'that an agent host naming Agent Supervisors or operation classes of ' +
+      'its own names (#3584), moving agents onto or off it. It is refused, ' +
+      'not held: first change that host (take its supervisors and classes ' +
+      'away, or name another application on it), which a second ' +
+      'administrator approves, then make the change (#3586).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-AGENT-1054',
+    summary: 'A question about an agent was refused because the token it ' +
+      'was asked for came through a client that is neither one of the ' +
+      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
+      'names in oauthAgentGateway (#3683).',
+    spec: 'AuthZEN decision false; ext_authz denied' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -36155,6 +36227,16 @@ const CODES = [
       'not a list of entries that each name one issuer. Nothing ' +
       'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1162',
+    summary: 'A token was not restored: it ended when every session in the ' +
+      'realm was ended (authn.sessionsEndedBefore), and stays refused.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
+  { code: 'STS-ADMIN-1163',
+    summary: 'Every session was ended and this service refuses the tokens ' +
+      'that ended with them, but not every one could be read to be put on ' +
+      'the status list, which another cell and a resource server read. ' +
+      'Revoke every token on the Tokens page as well.',
+    spec: 'an error log line, and the act\'s message' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -38657,6 +38739,13 @@ const CODES = [
       'which bounds only the writes a remote party drives. Raise the ' +
       'setting if this recurs.',
     spec: 'none — audited; the write is taken' },
+  { code: 'STS-REG-0394',
+    summary: 'A write of an application\'s true-or-false attribute was ' +
+      'refused: the value is neither, or an LDAP add would have given it a ' +
+      'second one. Such a value used to be stored and read as not set. ' +
+      'Write TRUE or FALSE, replacing the value held, or clear the ' +
+      'attribute (#3619).',
+    spec: 'LDAP constraintViolation (19); HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
