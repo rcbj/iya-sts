@@ -1384,8 +1384,9 @@ function childMain() {
     r = await send('POST', '/oauth2/logout', { client_id: S,
       post_logout_redirect_uri: LOGOUT_TO, state: 'l3' });
     const posted = r;
-    note(!outOf(bare) && bare.status < 300 && !outOf(hinted) &&
-         hinted.status < 300 && !outOf(posted) && posted.status < 300 &&
+    note(!outOf(bare) && bare.status < HttpStatus.MULTIPLE_CHOICES &&
+         !outOf(hinted) && hinted.status < HttpStatus.MULTIPLE_CHOICES &&
+         !outOf(posted) && posted.status < HttpStatus.MULTIPLE_CHOICES &&
          codes.filter(function (c) { return c === 'STS-OAUTH-1138'; })
            .length - before1138 >= 3,
          'O14o. a sign-out for it ends on this service\'s page, with nobody ' +
