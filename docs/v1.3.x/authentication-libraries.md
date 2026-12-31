@@ -344,11 +344,11 @@ Each repository also has a `conanfile.py` at its root, so a
 package in their own local cache, then require it as usual. For example:
 
 ```sh
-git clone --branch v0.2.1 https://github.com/rcbj/saml2-sp-c.git
-conan create saml2-sp-c --version=0.2.1 --build=missing
+git clone --branch v0.5.0 https://github.com/rcbj/saml2-sp-c.git
+conan create saml2-sp-c --version=0.5.0 --build=missing
 ```
 
-That gives `iya-saml2-sp/0.2.1`. The `--version` must be the tag's own
+That gives `iya-saml2-sp/0.5.0`. The `--version` must be the tag's own
 version: the recipe reads it from the checkout's `VERSION` file and refuses
 another. The packages are `iya-gnap-caep-risc`,
 `iya-oidc-caep-risc`, `iya-saml2-sp` and `iya-wsfed-caep`; each README's
@@ -385,12 +385,12 @@ release when this page was written.
 | Language | Package | Version | Repository |
 |---|---|---|---|
 | Java | [`com.iyasec:iya-pep`](https://central.sonatype.com/artifact/com.iyasec/iya-pep) on Maven Central | 0.1.0 | [rcbj/iya-pep-java](https://github.com/rcbj/iya-pep-java) |
-| Rust | [`iya-pep`](https://crates.io/crates/iya-pep) on crates.io | 0.1.1 | [rcbj/iya-pep-rust](https://github.com/rcbj/iya-pep-rust) |
-| Node.js | [`iya-pep`](https://www.npmjs.com/package/iya-pep) on npm | 0.1.1 | [rcbj/iya-pep-nodejs](https://github.com/rcbj/iya-pep-nodejs) |
+| Rust | [`iya-pep`](https://crates.io/crates/iya-pep) on crates.io | 0.2.0 | [rcbj/iya-pep-rust](https://github.com/rcbj/iya-pep-rust) |
+| Node.js | [`iya-pep`](https://www.npmjs.com/package/iya-pep) on npm | 0.1.2 | [rcbj/iya-pep-nodejs](https://github.com/rcbj/iya-pep-nodejs) |
 | Python | [`iya-pep`](https://pypi.org/project/iya-pep/) on PyPI | 0.1.0 | [rcbj/iya-pep-python](https://github.com/rcbj/iya-pep-python) |
 | C# | [`IyaSec.IyaPep`](https://www.nuget.org/packages/IyaSec.IyaPep) on NuGet | 0.1.0 | [rcbj/iya-pep-csharp](https://github.com/rcbj/iya-pep-csharp) |
 | Go | `github.com/rcbj/iya-pep-go`, through the Go module proxy | v0.1.0 | [rcbj/iya-pep-go](https://github.com/rcbj/iya-pep-go) |
-| C and C++ | A [GitHub Release](https://github.com/rcbj/iya-pep-c/releases/tag/v0.1.0), built with CMake | v0.1.0 | [rcbj/iya-pep-c](https://github.com/rcbj/iya-pep-c) |
+| C and C++ | A [GitHub Release](https://github.com/rcbj/iya-pep-c/releases/tag/v0.1.1), built with CMake | v0.1.1 | [rcbj/iya-pep-c](https://github.com/rcbj/iya-pep-c) |
 
 Each repository's README is its documentation: the modes, the
 configuration keys, and how the PEP follows the service's policy revisions.
@@ -399,11 +399,11 @@ configuration keys, and how the PEP follows the service's policy revisions.
 
 `OIDCCAEPClient` is an OpenID Connect public client (PKCE, PAR, DPoP) and
 a CAEP receiver for native macOS apps, the native counterpart of
-`oidc-caep-client`. Releases are tagged on GitHub; the first is
-[0.1.0](https://github.com/rcbj/swift-oidc-caep-native-app/releases/tag/0.1.0).
+`oidc-caep-client`. Releases are tagged on GitHub; the latest is
+[0.2.0](https://github.com/rcbj/swift-oidc-caep-native-app/releases/tag/0.2.0).
 Add `https://github.com/rcbj/swift-oidc-caep-native-app` to Swift Package
 Manager, for example
-`.package(url: "https://github.com/rcbj/swift-oidc-caep-native-app", from: "0.1.0")`,
+`.package(url: "https://github.com/rcbj/swift-oidc-caep-native-app", from: "0.2.0")`,
 and depend on the `OIDCCAEPClient` product. The detailed guide is
 [OpenID Connect and CAEP clients](client-libraries.md).
 
