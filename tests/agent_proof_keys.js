@@ -31,10 +31,11 @@
 //  3. 1080, each alone: another token type, not a compact JWS, no `jwk`, a
 //     private `jwk`, `typ: dpop+jwt`, an `x5c`, an `alg` the key does not
 //     allow, a signature by another key, a changed payload, another
-//     service's token endpoint, no `aud`, expired, no `exp`, no `iat`, an
-//     `iat` past the skew, a life past `oauth2.jwtBearerMaxLifetimeS`, no
-//     `jti`; an expired one with a `skewS` given (not applied). With the
-//     ceiling at zero a long one is taken. A realm that pins neither base nor
+//     service's token endpoint, no `aud`, expired, not yet valid, no `exp`,
+//     no `iat`, an `iat` past the skew, a life past
+//     `oauth2.jwtBearerMaxLifetimeS`, no `jti`; an expired one with a
+//     `skewS` given (not applied). With the ceiling at zero a long one is
+//     taken. A realm that pins neither base nor
 //     issuer: 1045.
 //  4. 1081: `sub` another agent's, `iss` not `sub`, an `act`.
 //  5. 1084: a key nobody recorded; E's credential suspended (and taken
@@ -369,6 +370,7 @@ async function malformed(t, w) {
     [asActor(actorToken(w, w.kE, e, { aud: undefined })), 'no aud'],
     [asActor(actorToken(w, w.kE, e, { iat: now - 100, exp: now - 1 })),
       'expired'],
+    [asActor(actorToken(w, w.kE, e, { nbf: now + 60 })), 'not yet valid'],
     [asActor(actorToken(w, w.kE, e, { exp: undefined })), 'no exp'],
     [asActor(actorToken(w, w.kE, e, { iat: undefined })), 'no iat'],
     [asActor(actorToken(w, w.kE, e, { iat: now + 120, exp: now + 180 })),
