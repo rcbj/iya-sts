@@ -179,14 +179,79 @@ class OwnResourceMetadata {
       return;
     }
     const pointed = ([] as string[]).concat(sent).map(function (one: string) {
-      const text = String(one);
-      return /^(Bearer|DPoP)\b/i.test(text) &&
-        text.indexOf('resource_metadata=') < 0
-        ? text + (/^\S+$/.test(text) ? ' ' : ', ') + 'resource_metadata="' +
-          at + '"' : text;
+      return OwnResourceMetadata.withPointer(String(one), at);
     });
     res.setHeader('WWW-Authenticate',
                   Array.isArray(sent) ? pointed : pointed[0]);
+  }
+
+  // ONE WWW-Authenticate VALUE MAY CARRY SEVERAL CHALLENGES (RFC 9110
+  // section 11.6.1), `DPoP algs="ES256 PS256", Bearer` among them, and a
+  // parameter belongs to the challenge it follows. So the value is read
+  // challenge by challenge: split at each comma outside a quoted string, a
+  // piece that starts with a token NOT followed by `=` opens a challenge
+  // (its scheme), and every other piece is a parameter of the one before.
+  // Each Bearer and DPoP challenge that names no resource_metadata gains
+  // one; every other challenge, and every other piece, is left as written.
+  /**
+   * Adds `resource_metadata` to each Bearer and DPoP challenge of one
+   * WWW-Authenticate value that has none.
+   *
+   * A HOT PATH, asked as every refusal of these APIs leaves: no
+   * Entering/Leaving pair.
+   *
+   * @param value - the header's value: one challenge or several
+   * @param at - the metadata document's URL
+   * @returns the value, each such challenge pointed at the document
+   */
+  static withPointer(value: string, at: string): string {
+    const pieces: string[] = [];
+    let piece = '';
+    let quoted = false;
+    for (let i = 0; i < value.length; i++) {
+      const c = value.charAt(i);
+      if (quoted && c === '\\') {
+        piece += c + value.charAt(i + 1);
+        i++;
+        continue;
+      }
+      if (c === '"') {
+        quoted = !quoted;
+      }
+      if (c === ',' && !quoted) {
+        pieces.push(piece);
+        piece = '';
+        continue;
+      }
+      piece += c;
+    }
+    pieces.push(piece);
+    const TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
+    const opens = new RegExp('^' + TOKEN + '(\\s+(?!=)|$)');
+    const challenges: string[][] = [];
+    pieces.forEach(function (one: string): void {
+      const text = one.trim();
+      if (!text) {
+        return;
+      }
+      if (opens.test(text) || !challenges.length) {
+        challenges.push([text]);
+      } else {
+        challenges[challenges.length - 1].push(text);
+      }
+    });
+    return challenges.map(function (parts: string[]): string {
+      const scheme = parts[0].split(/\s/)[0];
+      const named = parts.some(function (part: string): boolean {
+        return /(^|\s)resource_metadata\s*=/i.test(part);
+      });
+      const text = parts.join(', ');
+      if (!/^(Bearer|DPoP)$/i.test(scheme) || named) {
+        return text;
+      }
+      return text + (parts.length === 1 && parts[0] === scheme ? ' ' : ', ') +
+        'resource_metadata="' + at + '"';
+    }).join(', ');
   }
 }
 

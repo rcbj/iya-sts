@@ -128,6 +128,28 @@ function childMain() {
              issuer + ' ' + r.status + ' ' + r.json.issuer);
       }
     }
+    // One value with several challenges: the pointer goes on each Bearer
+    // and DPoP challenge, after its own parameters, and nowhere else.
+    const AT = 'https://sts.test/.well-known/oauth-protected-resource/x';
+    const P = 'resource_metadata="' + AT + '"';
+    const pointed = [
+      ['DPoP algs="ES256 PS256", Bearer',
+       'DPoP algs="ES256 PS256", ' + P + ', Bearer ' + P],
+      ['Bearer error="invalid_token", error_description="a, b", ' +
+       'Basic realm="r"',
+       'Bearer error="invalid_token", error_description="a, b", ' + P +
+       ', Basic realm="r"'],
+      ['Basic realm="r", DPoP', 'Basic realm="r", DPoP ' + P],
+      ['Bearer ' + P, 'Bearer ' + P],
+      ['Bearer', 'Bearer ' + P]
+    ].map(function (row) {
+      return [row[0], Own.withPointer(row[0], AT), row[1]];
+    });
+    note(pointed.every(function (row) { return row[1] === row[2]; }),
+         'A0. a value with several challenges is pointed challenge by ' +
+         'challenge', JSON.stringify(pointed.filter(function (row) {
+           return row[1] !== row[2];
+         })));
     let r = await send('GET', '/oauth2/userinfo');
     note(!!r.headers['www-authenticate'] && pointer(r) === '',
          'A4. UserInfo, which takes another resource, has no pointer',

@@ -7684,7 +7684,8 @@ identity provider and no more: no MCP message is read or sent here.
   goes in it, and in `common/hosted_applications.js`'s `OWN_METADATA`, which
   sends the document to the listener its API is on. The challenge gains
   `resource_metadata` as the response leaves (`common/app.js`), never at the
-  place that writes it.
+  place that writes it, and a value of several challenges gains it on each
+  Bearer and DPoP challenge (`withPointer()`).
 
 Tests: `tests/mcp_authorization.js` in process; `sts_mcp_authorization.js` and
 `sts_mcp_agentgateway.js` in `tests/protocol/`, over `mcp_kit.js`, which shares
