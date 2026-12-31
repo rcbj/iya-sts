@@ -152,7 +152,8 @@ async function clientCredentials() {
   check("c. iss is this realm's issuer and aud, for a token asking for " +
         "nothing, the client itself (#550)", function () {
     assert.strictEqual(c.iss, ISS);
-    assert.strictEqual(c.aud, ID, JSON.stringify(c.aud));
+    // An absolute URI since #3682 (RFC 9068 section 3).
+    assert.strictEqual(c.aud, "urn:sts:client:" + ID, JSON.stringify(c.aud));
   });
   check("d. section 2.2.3: a token granted no scope carries no scope claim",
         function () {

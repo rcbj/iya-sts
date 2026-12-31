@@ -3580,6 +3580,40 @@ so somebody homed elsewhere is made no second entry.
 token is still answered, never with whoever has their name since. A token
 about a deleted person introspects `active: false`.
 
+## THE ERROR A REFUSED EXCHANGE ANSWERS (#3682, 2026-12-30)
+
+**A refused `subject_token` or `actor_token` is `invalid_request`**, whatever
+the reason (RFC 8693 section 2.2.2's MUST): not a token at all, about nobody,
+from a home cell that refused it, a session that has ended, a refresh token
+this server did not issue, an SVID that does not verify. The STS code says
+which; the OAuth error is the same for all of them, and
+`temporarily_unavailable` stays for a check that could not be READ, because
+that is no refusal of the token. This covers the token-exchange branch of
+`oauth2.ts`, `identity_assertion_issue.ts` (the refresh checks are the refresh
+grant's, so their codes are shared and their spec strings say both) and
+`identity_continuation.ts`. **Kept as they were, deliberately**: an ID Token
+bound to another key (`invalid_dpop_proof`, RFC 9449), an approval that does
+not match (it refuses the approval, not the token), and the workload grant's
+other-client refusal (it is not an exchange).
+
+The ID-JAG grant (`agent_platform_grant.ts`) follows draft -06: one audience,
+no list, else `invalid_request` (4.3.3; the same value twice is two values);
+a `resource` the assertion names that no application here maps, or that maps
+to another, `invalid_grant` (4.4.1; `STS-AGENT-1053`, `-0905`); and a client
+that did not authenticate `invalid_client` 401 (4.4; `STS-AGENT-0621`).
+
+**Every token-endpoint answer carries `Pragma: no-cache`** (RFC 6749 5.1),
+added in ONE place: `common/app.js`'s `writeHead` wrapper adds it to any
+answer of a path ending `/oauth2/token` that set none, so a new grant or error
+helper cannot forget it. It is not added to every `no-store` response: the
+other families' wire snapshots (`tests/*_model_wire.js`) hold their headers,
+and the MUST is the token response's. **A client's own `client_credentials` token is addressed to
+`urn:sts:client:<client_id>`** where it asked for nothing and declares no
+`oauthAudience` (RFC 9068 section 3: `aud` is a resource indicator, an
+absolute URI; `OAuth2Server.clientUrn()`), a client id that is already a URI
+kept as it is. Its readers all take both forms: `clientAudienceNames()` (an
+actor_token addressed to its client) and `applications.audienceNamesEntry()`.
+
 ## RFC 8693 IS TWO MECHANISMS, AND THE TOKEN ENDPOINT RECORDS THEM AS TWO
 
 Section 1.1 is explicit that impersonation and delegation are different things,
