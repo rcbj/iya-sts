@@ -1643,6 +1643,18 @@
     "en": "3c64430130525f3e",
     "text": "不是 https 的 publicBaseUrl 會被拒絕（STS-XACML-0188）：工作階段機制的登入在那裡傳回授權碼，且其工作階段 Cookie 帶有 Secure。"
   },
+  "mode.requirements.second-administrator.what": {
+    "en": "83b84d2c2d151d63",
+    "text": "雙人審批暫緩的操作等待第二位管理員"
+  },
+  "mode.requirements.second-administrator.development": {
+    "en": "e1b2d1fe9ee89ffe",
+    "text": "開啟 admin.dualControl 時，每項此類操作在其唯一的管理員提出時即執行，稽核日誌會記錄沒有其他人核准及其原因（STS-ADMIN-1161）。LDAP 和 SCIM 會進行它們在產品模式下拒絕的變更。"
+  },
+  "mode.requirements.second-administrator.product": {
+    "en": "6e14c8e883ae6dd0",
+    "text": "開啟 admin.dualControl 時，該操作會被暫緩，直到另一位不同的管理員核准它。當沒有其他人能夠決定它時（例如只有一位管理員的全新設定），它仍憑一人之言執行（STS-ADMIN-0976）。"
+  },
   "mode.requirements.own-audiences.what": {
     "en": "81c80061e9773cbd",
     "text": "另一方簽署的斷言，只有在其指明本服務時才會被接受"

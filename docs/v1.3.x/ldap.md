@@ -409,7 +409,9 @@ settings give them), such a group added or renamed with members in it, and an
 application added to one of those roles under `ou=roles`. The diagnostic
 message says to make the change on the console, where it is held for a second
 administrator. Taking a member away, writing the members as they are, and
-creating the group with nobody in it are allowed.
+creating the group with nobody in it are allowed. In development mode nothing
+is refused for this: the change is made and recorded as `STS-ADMIN-1161`,
+since the console would not hold it either.
 
 **A group grants nothing by being a group.** The exceptions are the groups a
 role or roster names: the console's `cn=admin-read`,

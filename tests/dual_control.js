@@ -807,10 +807,14 @@ async function run(t) {
   log.debug("Leaving run().");
 }
 
+// ASKED AS PRODUCT ASKS IT (#3670): development asks no second
+// administrator (`dual_control_kit.js`).
 module.exports = {
   name: 'dual_control',
   describe: 'two-person approval for high-risk administrator acts: held, ' +
             'decided by a second administrator, refused, withdrawn, ' +
             'expired, and the single-administrator rule (#2166)',
-  run: run
+  run: function (t) {
+    return require('./dual_control_kit').inProduct(t, run);
+  }
 };

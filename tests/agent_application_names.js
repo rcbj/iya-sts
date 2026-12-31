@@ -217,15 +217,19 @@ function twoPerson(action, payload) {
            code: errorCodes.codeOf(built.res) };
 }
 
-// Under two-person approval in this realm, for the length of `fn`.
+// Under two-person approval in this realm, for the length of `fn`, asking
+// as product does: development asks no second administrator, so it would
+// refuse nothing (#3670).
 async function underTwo(on, fn) {
   log.debug('Entering underTwo(). ' + on);
   const realms = require('../common/realms');
   const here = realms.currentId();
   realms.setOverride(here, 'admin.dualControl', on);
+  const putBack = require('./dual_control_kit').asksAsProduct();
   try {
     return await fn();
   } finally {
+    putBack();
     realms.setOverride(here, 'admin.dualControl', false);
     log.debug('Leaving underTwo().');
   }
