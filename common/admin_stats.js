@@ -4596,6 +4596,9 @@ function recordAuthenticationNow(detail) {
         key: identity.key, name: identity.name, realm: identity.realm,
         presented: identity.form, protocol: protocol, method: method,
         isClient: record.isClient, sub: info.sub || '',
+        // Named by a token nobody verified, and known by nothing else
+        // (#3711): an entry made for it says so.
+        toldOnly: info.toldOnly === true,
         // HOW they authenticated, in RFC 8176's vocabulary, passed through
         // untouched for the same reason `certificate` is: this file counts and
         // the directory decides what to do about it. It is what lets an entry
