@@ -29254,6 +29254,12 @@ const CODES = [
       'whether the agents that act as its application may be given the ' +
       'new one could not be read (#3695).',
     spec: '' },
+  { code: 'STS-AGENT-1075',
+    summary: 'An AuthZEN question about an agent\'s work was refused ' +
+      'because the delegation it is on could not be identified: its ' +
+      'subject is a gateway in front of an agent, or it names an agent\'s ' +
+      'work, and it names no delegation of that agent (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

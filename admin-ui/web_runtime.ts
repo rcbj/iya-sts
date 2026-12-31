@@ -4211,6 +4211,12 @@ class ConsoleRuntime extends SpaClient {
     Object.keys(row.fixed || {}).forEach(function (name) {
       delete mapped[name];
     });
+    // Nor is the first page a page asks when its address names none.
+    Object.keys(row.defaults || {}).forEach(function (name) {
+      if (query[name] === undefined) {
+        delete mapped[name];
+      }
+    });
     if (format === 'svg') {
       mapped.format = 'svg';
     }

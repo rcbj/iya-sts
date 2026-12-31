@@ -244,6 +244,9 @@ async function make(root, spec, gateway, state) {
     w.model.retrieval = at.name + '-' + spec.retrieval;
   }
   const web = clientOf('web');
+  // The client a person signs in to, which every chain for them ends with
+  // beneath the first agent (rcbj, 2026-12-30; `agent_e2e_kit.js`).
+  w.webClient = web;
   const site = placeOf('web');
   const pep = clientOf('pep');
   const own = w.gatewayClient = clientOf('gateway');

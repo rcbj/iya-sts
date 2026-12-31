@@ -498,13 +498,13 @@ class AuthzenSurface {
    * @returns `{ verdict, facts }`, or null
    */
   private decideAgent(evaluation: any, caller: any,
-                      application?: string): any {
+                      application?: string, binding?: boolean): any {
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.decideAgent().");
     log.debug("Leaving AuthzenSurface.decideAgent().");
     return agentDecision.decide(evaluation, caller, application
       ? { application: application, own: this.deps.caller.ownNames(caller) }
-      : null);
+      : null, binding);
   }
 
   /**
@@ -663,12 +663,14 @@ class AuthzenSurface {
    */
   private agentGate(evaluation: any, caller: any, application: string,
                     batchId: string, where: string,
-                    approvable: boolean): AgentGate | null {
+                    approvable: boolean, party?: boolean): AgentGate | null {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AuthzenSurface.agentGate().");
+    // The token-exchange binding's requesting party is decided as itself:
+    // this service's own token exchange decides the delegation.
     const answer = self.decideAgent(evaluation, caller,
-                                    approvable ? application : '');
+                                    approvable ? application : '', !!party);
     if (!answer) {
       log.debug("Leaving AuthzenSurface.agentGate(). Not an agent.");
       return null;
@@ -918,7 +920,7 @@ class AuthzenSurface {
     const naming = bodies.filter(function (one: any): boolean {
       const said = one && one.context && one.context.sts_agent;
       return !!said && !!said.transaction &&
-        agentDecision.names(one.subject);
+        agentDecision.names(one.subject, said);
     });
     // A question naming the token an approval was spent on (#3730) is
     // answered on that approval only while its spend's claim stands, which
@@ -955,7 +957,8 @@ class AuthzenSurface {
     const store = require('../xacml/xacml_store');
     const waits = store.revisionState().pending &&
       bodies.some(function (one: any): boolean {
-        return agentDecision.names(one && one.subject);
+        return agentDecision.names(one && one.subject,
+          one && one.context && one.context.sts_agent);
       });
     if (!waits) {
       log.debug("Leaving AuthzenSurface.numbered(). At once.");
@@ -1354,8 +1357,11 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
+    // A party tuple's subject is the requesting party; a subject tuple's is
+    // decided as at any evaluation.
+    const party = entry.kind === 'party-gate' || entry.kind === 'party-scope';
     const agent = self.agentGate(evaluation, caller, scoped.application,
-                                 batchId, where, false);
+                                 batchId, where, false, party);
     if (agent && agent.denied) {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " +
                 "An agent denial.");

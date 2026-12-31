@@ -32,6 +32,7 @@ import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import AgentDoor = require('./agent_door');
 import ApiRows = require('../common/api_rows');
+import CommonProperties = require('../common/properties');
 
 type Json = any;
 
@@ -59,7 +60,21 @@ const AGENT_QUERY = [
   { name: 'agent', in: 'query', required: false,
     schema: { type: 'string', maxLength: 128 },
     description: 'The agent, by the id this service assigned. Without ' +
-      'it, the agents marked as compromised.' }
+      'it, the agents marked as compromised.' },
+  // The page of the marked ones, as the platforms' list pages: only when
+  // asked, so a caller who asks neither is answered as before (rcbj,
+  // 2026-12-30).
+  { name: 'page', in: 'query', required: false,
+    schema: { type: 'integer', minimum: 1, examples: [1] },
+    description: 'Without agent: which page of the marked agents to ' +
+      'return, clamped. Without page and per the answer is the newest ' +
+      'marked, as many as it lists.' },
+  { name: 'per', in: 'query', required: false,
+    schema: { type: 'integer', minimum: 1,
+      maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+    description: 'Without agent: rows per page. Defaults to ' +
+      CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+      CommonProperties.AGENT_PAGE_MAX + '.' }
 ];
 
 // What each refusal of the store is answered with; the rest are a 400.
@@ -160,6 +175,31 @@ class AgentRiskApi {
   }
 
   /**
+   * The agents marked as compromised: the newest the register lists, or
+   * one page of them where `page` or `per` was asked.
+   *
+   * @param query - `page` and `per`
+   * @returns `{ ok, compromised }`, with `paging` where it was a page
+   */
+  private markedOf(query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentRiskApi.markedOf().");
+    const risk = this.deps.loadRisk();
+    if (!query.page && !query.per) {
+      log.debug("Leaving AgentRiskApi.markedOf(). The newest.");
+      return { ok: true, compromised: risk.marked() };
+    }
+    const agents = this.deps.loadAgents();
+    const total = risk.markedCount();
+    const cut = agents.pageOf(query, total);
+    const found = risk.markedPage(cut.offset, cut.perPage);
+    log.debug("Leaving AgentRiskApi.markedOf(). " + found.rows.length);
+    return { ok: true, compromised: found.rows,
+      // The offset is this module's; JSON leaves out what is undefined.
+      paging: Object.assign(cut, { noun: '', offset: undefined }) };
+  }
+
+  /**
    * GET: how one agent stands, or, with none named, the compromised ones.
    *
    * @param req - the request
@@ -173,8 +213,7 @@ class AgentRiskApi {
     if (id) {
       this.sendJson(res, HttpStatus.OK, this.view(id));
     } else if (!asked) {
-      this.sendJson(res, HttpStatus.OK, { ok: true,
-        compromised: this.deps.loadRisk().marked() });
+      this.sendJson(res, HttpStatus.OK, this.markedOf(req.query || {}));
     } else {
       this.refuse(res, HttpStatus.NOT_FOUND, 'STS-AGENT-0539', NO_AGENT);
     }
