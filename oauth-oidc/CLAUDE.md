@@ -7681,6 +7681,13 @@ identity provider and no more: no MCP message is read or sent here.
   or by a Deny the consent screen recorded under
   `CONSENT_REFUSED_PREFIX` and the scopes' digest and the endpoint spent; a
   `consent_error` on a URL is not one. A listed client is not affected.
+  Both answers are recorded under the scopes' digest AND a one-time
+  `consent_answer` the consent round trip carries (`consentAnswerTagOf()`),
+  so only the request that showed the screen spends one. "Unlisted" here is
+  `applications.unlistedDocumentClient()`: registered from its document,
+  never a client an administrator or OpenID Federation registered under an
+  https client_id. RP-Initiated Logout follows no post_logout_redirect_uri
+  of such a client either (`STS-OAUTH-1138`).
 * **A request that names no scope is asked about** for a client that describes
   itself: a consent that skipped it would be the way round the page.
 * **`resource` is compared as an address, once**

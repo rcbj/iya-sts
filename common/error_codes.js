@@ -14272,6 +14272,15 @@ const CODES = [
       'minute, whatever their hosts and whoever asked (#3716). The client ' +
       'is told to try again.',
     spec: '503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1138',
+    summary: 'An RP-Initiated Logout request named a post_logout_redirect_uri ' +
+      'for a client accepted only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on, and the browser was not ' +
+      'sent there: such a client\'s addresses come from its own document. ' +
+      'The sign-out ends on this service\'s page (#3716). To have its ' +
+      'addresses followed, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: 'RP-Initiated Logout 1.0 section 3' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

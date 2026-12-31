@@ -1106,8 +1106,10 @@ function childMain() {
     const screen = require(ROOT + '/tests/tools/authn_screen');
     const S = 'https://stranger.example/mcp.json';
     const LOCAL = 'http://localhost:3000/cb';
+    const LOGOUT_TO = 'http://localhost:3000/out';
     pages[S] = { body: document(S, { client_name: 'A tool',
-      redirect_uris: [LOCAL], response_types: ['code', 'token'],
+      redirect_uris: [LOCAL], post_logout_redirect_uris: [LOGOUT_TO],
+      response_types: ['code', 'token'],
       grant_types: ['authorization_code', 'refresh_token',
                     'client_credentials', 'implicit'] }) };
     const originOf = function (id, origin) {
@@ -1341,6 +1343,46 @@ function childMain() {
          'O14m. and so is one OpenID Federation registered',
          JSON.stringify([fedMade, otherAsk[2]]));
 
+    // ITS POST-LOGOUT ADDRESSES ARE ITS DOCUMENT'S TOO, and are not followed:
+    // with nobody signed in, with a valid id_token_hint, and as a POST.
+    r = await ask('s7', { scope: 'openid', nonce: 'n7' });
+    const forHint = await screen.answerConsent({ port: port, jar: jar,
+                                                at: where(r) });
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(forHint.location).replace(/^https?:\/\/[^/]+/, '') });
+    const hintCode = where(r).indexOf(LOCAL) === 0
+      ? new URL(where(r)).searchParams.get('code') || '' : '';
+    r = await send('POST', '/oauth2/token', { grant_type:
+      'authorization_code', client_id: S, code: hintCode,
+      redirect_uri: LOCAL, code_verifier: 'v'.repeat(43) });
+    const hint = String(r.json.id_token || '');
+    note(!!hint, 'O14n. (an ID Token to name the client by)', r.text);
+    const outOf = function (got) {
+      return String((got.headers || {}).location || '')
+        .indexOf(LOGOUT_TO) === 0;
+    };
+    const before1138 = codes.filter(function (c) {
+      return c === 'STS-OAUTH-1138';
+    }).length;
+    r = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+      client_id: S, post_logout_redirect_uri: LOGOUT_TO, state: 'l1' }));
+    const bare = r;
+    r = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+      id_token_hint: hint, post_logout_redirect_uri: LOGOUT_TO, state: 'l2' }));
+    const hinted = r;
+    r = await send('POST', '/oauth2/logout', { client_id: S,
+      post_logout_redirect_uri: LOGOUT_TO, state: 'l3' });
+    const posted = r;
+    note(!outOf(bare) && bare.status < 300 && !outOf(hinted) &&
+         hinted.status < 300 && !outOf(posted) && posted.status < 300 &&
+         codes.filter(function (c) { return c === 'STS-OAUTH-1138'; })
+           .length - before1138 >= 3,
+         'O14o. a sign-out for it ends on this service\'s page, with nobody ' +
+         'signed in, with its id_token_hint, and posted',
+         [bare, hinted, posted].map(function (one) {
+           return one.status + ' ' + (one.headers.location || '');
+         }).join(' | '));
+
     const heldNow = require(ROOT + '/common/realms')
       .handleFor('oauth2.clientIdDocuments');
     const rowCount = heldNow ? heldNow.dump('default').length : 0;
@@ -1357,7 +1399,8 @@ function childMain() {
     set('clientIdMetadataMaxClients', '1000');
     set('clientIdMetadataAllowed', 'https://app.example,' + S);
     pages[S] = { body: document(S, { client_name: 'A tool',
-      redirect_uris: [LOCAL], response_types: ['code'],
+      redirect_uris: [LOCAL], post_logout_redirect_uris: [LOGOUT_TO],
+      response_types: ['code'],
       grant_types: ['authorization_code', 'refresh_token',
                     'client_credentials'] }) };
     r = await admit(S);
@@ -1365,6 +1408,10 @@ function childMain() {
       .declaredFlowsOf(S).grant_types).indexOf('client_credentials') >= 0,
          'O17. listed, it is read again and may use every grant it declares',
          JSON.stringify([r, dials(S), applications.declaredFlowsOf(S)]));
+    r = await send('GET', '/oauth2/logout?' + new URLSearchParams({
+      id_token_hint: hint, post_logout_redirect_uri: LOGOUT_TO, state: 'l4' }));
+    note(outOf(r), 'O17a. and listed, its sign-out goes to the address it ' +
+         'registered', r.status + ' ' + (r.headers.location || ''));
     set('clientIdMetadataAllowed', 'https://app.example');
     note(await admit(S) === null && dials(S) === 3 && [].concat(applications
       .declaredFlowsOf(S).grant_types).indexOf('client_credentials') < 0,

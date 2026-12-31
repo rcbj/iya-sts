@@ -2905,6 +2905,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 | `STS-OAUTH-1136` | A client that this realm accepts only because oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside the authorization code flow: device authorization, backchannel authentication, introspection or the identity assertion issuer (#3716). To let it, list its client_id in oauth2.clientIdMetadataAllowed. | 401 invalid_client |
 | `STS-OAUTH-1137` | A Client ID Metadata Document of a client no administrator listed was not fetched because this realm had fetched oauth2.clientIdMetadataUnlistedPerMinute such documents in the last minute, whatever their hosts and whoever asked (#3716). The client is told to try again. | 503 temporarily_unavailable |
+| `STS-OAUTH-1138` | An RP-Initiated Logout request named a post_logout_redirect_uri for a client accepted only because oauth2.clientIdMetadataAnyPublisher is on, and the browser was not sent there: such a client's addresses come from its own document. The sign-out ends on this service's page (#3716). To have its addresses followed, list its client_id in oauth2.clientIdMetadataAllowed. | RP-Initiated Logout 1.0 section 3 |
 
 ## STS-SAML
 

@@ -18477,11 +18477,23 @@ class OAuth2Server {
       // A client that is not registered has no address to be sent to, in
       // product (#3426).
       const unserved = self.unregisteredClientRefusal(clientId);
+      // A CLIENT ADMITTED FROM A DOCUMENT NOBODY LISTED (#3716) names its
+      // post-logout addresses in that document, as it names its redirect
+      // URIs, and nobody here vouched for them; the sign-out ends on this
+      // service's page, in every mode, with or without an id_token_hint.
+      // (`untrustedErrorPage()` is the same rule for authorization errors.)
+      const untrusted = !unserved &&
+        applications.unlistedDocumentClient(String(clientId || ''));
       const check: Json = unserved
         ? { ok: false, errorCode: unserved.code,
             description: unserved.description }
-        : bcp.checkPostLogoutRedirectUri({ target: String(target),
-                                           client: client });
+        : untrusted
+          ? { ok: false, errorCode: 'STS-OAUTH-1138',
+              description: 'Client "' + clientId + '" was accepted from a ' +
+                'Client ID Metadata Document no administrator listed, so ' +
+                'its post_logout_redirect_uris are not followed.' }
+          : bcp.checkPostLogoutRedirectUri({ target: String(target),
+                                             client: client });
       if (check.ok) {
         returnTo = self.withLogoutState(String(target), q.state);
       } else {

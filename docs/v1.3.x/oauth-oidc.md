@@ -2392,6 +2392,9 @@ less:
   client. This holds in every mode. After the person answers, the answer goes to
   the client, and a Deny is sent as `access_denied`. The answer counts for the
   request that showed the page and for no other.
+* Its `post_logout_redirect_uris` come from its document too. A sign-out that
+  names one ends on this service's page instead (`STS-OAUTH-1138`), with or
+  without an `id_token_hint`, in every mode.
 * Its document is at a public address, whatever
   `oauth2.clientIdMetadataInternalAddresses` says, and its URL has no query.
 * These clients can fill three quarters of `oauth2.clientIdMetadataMaxClients`, so
