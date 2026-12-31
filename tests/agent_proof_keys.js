@@ -287,7 +287,6 @@ async function recorded(t, w) {
 // 2.
 async function actorTokens(t, w) {
   log.debug('Entering actorTokens().');
-  const k = w.k;
   refusedWith(t, await proofs.agentOf(null, w.client), 'STS-AGENT-1039',
     '2. precondition: with no proof H\'s client is none of its agents');
   for (const [pair, agent, cred, what] of [[w.kE, w.e, w.credE, 'ES256'],
