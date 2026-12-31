@@ -206,7 +206,7 @@ class AgentCarryOver {
         ((e && (e as Error).message) || e));
       out = AgentCarryOver.refusal(AgentCarryOver.CODE_UNREAD,
         'temporarily_unavailable', 'Whether the approval carries over to ' +
-        'the gateway could not be read.', true);
+        'the downstream delegation actor could not be read.', true);
     }
     log.debug("Leaving AgentCarryOver.carried(). " +
       (out ? String(out.ok) : 'None.'));
@@ -263,7 +263,7 @@ class AgentCarryOver {
       return AgentCarryOver.refusal(AgentCarryOver.CODE_NOT_PRINCIPAL,
         'invalid_grant', 'The approval was not given by the person the ' +
         'delegation begins with, so it does not carry over to the ' +
-        'gateway.');
+        'downstream delegation actor.');
     }
     log.debug("Leaving AgentCarryOver.decide(). It carries over.");
     return { ok: true, key: String(row.key), row: row,

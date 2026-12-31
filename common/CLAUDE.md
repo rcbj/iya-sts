@@ -20755,8 +20755,8 @@ of the subject token, and nobody was ever asked. Three rules follow:
 
 **`agent_carry_over.ts` IS THE ONE PLACE THAT SAYS WHETHER ANOTHER AGENT'S
 APPROVAL COUNTS (#3585, rcbj 2026-12-29: "Make this configurable. Default to
-'yes'.")**: a gateway also registered as an agent, directly below the
-approved agent in the stored chain and named in `oauthDownstreamDelegationActor` on that
+'yes'.")**: a downstream delegation actor (another agent, or a product such
+as a gateway) registered as an agent, directly below the approved agent in the stored chain and named in `oauthDownstreamDelegationActor` on that
 agent's application, for the same transaction and audience, where the person
 who answered is the chain's principal (`AgentApprovers.principalOf()`). Every
 door asks it: `settle()` (and so every `settleIssuance()` door),

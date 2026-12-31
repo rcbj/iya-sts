@@ -1531,7 +1531,7 @@ claimed and numbered as an agent's. A plain id of a person's type with no
 `context.sts_agent` is decided as a person, as `forEdge()` tells the edge;
 the edge forwards every question whose `context.sts_agent` names an agent's
 work (`xacml-pep`, `names_agent_work()`). A realm with no agent reads none of
-this. **A gateway just added to `oauthDownstreamDelegationActor` is seen by another node
+this. **A downstream delegation actor just added to `oauthDownstreamDelegationActor` is seen by another node
 once its listing has caught up**, the same lag the token exchange's
 `registeredForClientId()` has: for that short window, until the node's
 listing catches up, that node decides the gateway as any application, as the

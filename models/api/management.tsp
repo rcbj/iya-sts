@@ -55263,8 +55263,9 @@ op `removeAgentPlatform`(
   `ref`: string
 }
 
-// One session of a run. An agent that hands its token on to another agent, a
-// tool gateway for one, goes on in a session of that agent's.
+// One session of a run. An agent that hands its token on to a downstream
+// delegation actor (another agent, or a product acting on the delegation)
+// goes on in a session of that actor's.
 @hoisted model AgentSessionHop {
   `session`: string;
   @js(#{`description`:"The agent whose session it is."})

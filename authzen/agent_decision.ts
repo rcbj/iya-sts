@@ -606,8 +606,8 @@ class AgentDecision {
     if (fronts.length && !fronts.some(function (agents: string[]): boolean {
       return agents.indexOf(uuid) >= 0;
     })) {
-      throw new Refusal(UNIDENTIFIED, 'the subject is not a gateway in ' +
-        'front of the agent of the delegation named');
+      throw new Refusal(UNIDENTIFIED, 'the subject is not a downstream ' +
+        'delegation actor of the agent of the delegation named');
     }
     log.debug("Leaving AgentDecision.onBehalf().");
     return held;
@@ -1051,7 +1051,8 @@ class AgentDecision {
     if (!may) {
       log.debug("Leaving AgentDecision.presentedBy(). Refused.");
       throw new Refusal('STS-AGENT-1054', 'the token came through a client ' +
-        'that is neither the agent\'s nor a gateway its application names');
+        'that is neither the agent\'s nor a downstream delegation actor ' +
+        'its application names');
     }
     log.debug("Leaving AgentDecision.presentedBy().");
   }
@@ -1140,7 +1141,7 @@ class AgentDecision {
       to: String(carry.to), approvalId: String(carry.row.id) } : null;
     if (used) {
       out.why = out.why + ', on the approval given for ' + used.from +
-        ', carried over to its gateway ' + used.to;
+        ', carried over to its downstream delegation actor ' + used.to;
     }
     return { verdict: out, approval: approval, spends: spends,
              carried: used };

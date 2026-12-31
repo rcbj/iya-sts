@@ -11549,8 +11549,9 @@ class OAuth2Server {
         errorCode: 'STS-AGENT-1023',
         summary: 'The approved transaction the subject token carries was ' +
           'not carried to ' + (agentId || 'the client') + ': it is not ' +
-          'the agent the transaction was approved for nor its gateway, or ' +
-          'the carry-over is off. The exchange was decided without it.',
+          'the agent the transaction was approved for nor its downstream ' +
+          'delegation actor, or the carry-over is off. The exchange was ' +
+          'decided without it.',
         detail: { relationshipId: String(relationship.id),
           approvedRelationshipId: String(subject.relationshipId || ''),
           transactionId: String(t.transaction_id),
@@ -11578,7 +11579,7 @@ class OAuth2Server {
       protocol: 'OAuth 2.0 Token Exchange', outcome: 'success',
       summary: 'A token for ' + String(carried.carried.to) + ' was issued ' +
         'on the approval given for ' + String(carried.carried.from) +
-        ', carried over to its gateway.',
+        ', carried over to its downstream delegation actor.',
       detail: { approvalId: String(carried.carried.approvalId),
         carriedFrom: String(carried.carried.from),
         carriedTo: String(carried.carried.to),
