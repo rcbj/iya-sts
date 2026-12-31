@@ -5,7 +5,7 @@ issue: 3028
 pr: 3659
 ---
 
-A gateway listed in `oauthAgentGateway` can now exchange a token an agent
+A gateway listed in `oauthDownstreamDelegationActor` can now exchange a token an agent
 was given on a delegation another agent handed on to it, and a token the
 agent was issued with its own credential to run with nobody present. Each
 exchange is decided on the delegation the token was issued on: its scopes,

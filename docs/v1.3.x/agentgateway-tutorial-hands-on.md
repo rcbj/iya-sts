@@ -50,7 +50,7 @@ tests/agent-gateways/agentgateway-demo.sh up
 * the payroll service, its audience and its permissions, and the gateway, an application that exchanges tokens and may ask for decisions;
 * the payroll assistant, registered under **Directory → Agents**, active, with Alice as its owner and sponsor, naming the agent host it runs on. It has no OAuth client of its own: the host names the application, and the assistant acts as it;
 * the group `agent-supervisors`, with Dana in it, named as the realm's agent supervisors;
-* the application Alice signs in to, the application the assistant's host names, which names the gateway's client in `oauthAgentGateway` and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`);
+* the application Alice signs in to, the application the assistant's host names, which names the gateway's client in `oauthDownstreamDelegationActor` and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`);
 * the payroll Resource Authorization Server, `payroll-as`, which governs both the gateway and the payroll service. The assistant redeems its identity assertion there, and agentgateway exchanges tokens there.
 
 agentgateway's configuration (15:35 in the video) is already written: its MCP listener is on port 3000.

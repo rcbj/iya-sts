@@ -138,7 +138,7 @@ Refused:
   `context.sts_agent`, which says which work of an AI agent a question is
   about ([Agents](agents.md#what-an-agent-may-do)). Its `client` must be the
   agent's own client or a gateway the agent's application names in
-  `oauthAgentGateway`; any other is refused
+  `oauthDownstreamDelegationActor`; any other is refused
   ([Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about));
 * in a subject category, a bare directory attribute name such as
   `employeeType`. Use an identifier of your own, such as

@@ -85,7 +85,7 @@ An agent needs its delegation whether or not it sends an `actor_token`. An
 agent, unless the agent's application names it as a gateway.** The chain is a
 record and grants nothing, so presenting it is refused as if it were the grant
 (`STS-AGENT-0110`), and nothing is issued. A gateway in front of the agent is
-an application, not an agent: list its client in `oauthAgentGateway` on the
+an application, not an agent: list its client in `oauthDownstreamDelegationActor` on the
 application of the agent's client. It can then exchange a token this realm
 issued to that agent's client and addressed to the gateway itself: the
 token's `aud` names the gateway's client, the gateway client's application or
@@ -151,7 +151,7 @@ directly below that agent, the issued token carries the same entry and the
 approved operation's scope. The exchange does not have to name the
 transaction. Only an `agent_transaction` entry is carried this way: no other
 `authorization_details` type is carried from the subject token. Where the
-agent exchanging is neither of the two, or `agents.approvalCarriesToGateway`
+agent exchanging is neither of the two, or `agents.approvalCarriesToDownstreamActor`
 is off, the token is still issued, without the transaction, and the audit
 row records `STS-AGENT-1023`.
 

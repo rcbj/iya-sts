@@ -653,7 +653,7 @@ agent.
 subject is.** A gateway in front of an agent is an application, so a token it
 exchanged for the agent names the gateway's client as its actor. When the
 subject is such a gateway (a client, or its application, that the agent's
-application lists in `oauthAgentGateway`), or when `context.sts_agent` names a
+application lists in `oauthDownstreamDelegationActor`), or when `context.sts_agent` names a
 delegation, a session, a transaction or a client, the question is decided as
 the agent of the delegation it names, with that delegation and every hold on
 it, and the realm's own policy still decides the subject as well. Name the

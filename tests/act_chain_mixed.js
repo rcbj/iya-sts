@@ -257,7 +257,7 @@ function world(k) {
   ['assistant', 'specialist', 'gatewayAgent'].forEach(function (name) {
     w[name] = kit.agent(k, owner);
     kit.must(k.applications.updateApplication(w[name].client, {
-      attribute: 'oauthAgentGateway', mode: 'add', value: gateway,
+      attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gateway,
       actor: 'the-admin' }), name + ' names the gateway');
   });
   kit.must(k.applications.updateApplication(w.specialist.client, {

@@ -20,13 +20,15 @@
 //
 // IT COUNTS ONLY WHERE ALL OF THESE HOLD, each read from the registers:
 //
-//   1. `agents.approvalCarriesToGateway` is on in the realm (the default).
+//   1. `agents.approvalCarriesToDownstreamActor` is on in the realm (the
+//      default).
 //   2. The asking agent's delegation is DIRECTLY below the approved agent's
 //      in the stored chain: its parent is that delegation, its delegator is
 //      that delegation's delegate, and its delegate is the asking agent.
 //   3. The asking agent is registered as THAT agent's gateway: an
 //      application registered for one of the approved agent's active OAuth
-//      clients lists, in `oauthAgentGateway`, an active OAuth client of the
+//      clients lists, in `oauthDownstreamDelegationActor`, an active OAuth
+//      client of the
 //      asking agent, its `urn:sts:client:` form, or the application that
 //      client is registered for. Each application is the ONE registered
 //      entry for its client_id, as `exchangeIntermediary()` reads it.
@@ -68,7 +70,7 @@ import CommonProperties = require('./properties');
 
 type Json = any;
 
-const SETTING = 'agents.approvalCarriesToGateway';
+const SETTING = 'agents.approvalCarriesToDownstreamActor';
 
 const CLIENT_URN = 'urn:sts:client:';
 
@@ -310,7 +312,7 @@ class AgentCarryOver {
   /**
    * Whether one agent is registered as another's gateway: an application
    * registered for an active OAuth client of the first lists, in
-   * `oauthAgentGateway`, an active OAuth client of the second, its
+   * `oauthDownstreamDelegationActor`, an active OAuth client of the second, its
    * `urn:sts:client:` form, or its application.
    *
    * @param approved - the approved agent's identity (`agent:<uuid>`)
@@ -323,7 +325,8 @@ class AgentCarryOver {
     const listed: string[] = [];
     this.clientsOf(approved).forEach((client: string): void => {
       const app = this.onlyFor(client);
-      AgentCarryOver.listOf(app && (app.fields || {}).oauthAgentGateway)
+      AgentCarryOver.listOf(app &&
+        (app.fields || {}).oauthDownstreamDelegationActor)
         .forEach(function (one: string): void {
           listed.push(one);
         });
@@ -348,8 +351,8 @@ class AgentCarryOver {
   /**
    * Whether a client may present a token for an agent (#3683): one of the
    * agent's own active OAuth clients, or a gateway an application
-   * registered for one of them lists in `oauthAgentGateway`, by its
-   * client_id, its `urn:sts:client:` form or its application's identifier.
+   * registered for one of them lists in `oauthDownstreamDelegationActor`, by
+   * its client_id, its `urn:sts:client:` form or its application's identifier.
    * The second is a gateway registered as an application, which stands in
    * for the agent; a gateway also registered as an agent presents its own
    * agent's token, and is the first.
@@ -373,7 +376,7 @@ class AgentCarryOver {
     const out = own.some((client: string): boolean => {
       const mine = this.onlyFor(client);
       return AgentCarryOver.listOf(mine && (mine.fields || {})
-        .oauthAgentGateway).some(function (one: string): boolean {
+        .oauthDownstreamDelegationActor).some(function (one: string): boolean {
         return names.indexOf(one) >= 0;
       });
     });

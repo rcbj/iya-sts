@@ -15,8 +15,8 @@
 // `input_required` and sends the same call again.
 //
 // Played twice, in a realm each: the gateway as an application the agent's
-// own names in `oauthAgentGateway`, which is how one is set up, and as an
-// agent with a delegation below the agent's.
+// own names in `oauthDownstreamDelegationActor`, which is how one is set up,
+// and as an agent with a delegation below the agent's.
 //
 // 1. The call waits, nothing reaches the tool, and Alice sees the operation,
 //    the tool and what it is called with.

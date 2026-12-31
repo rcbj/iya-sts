@@ -10,6 +10,6 @@ claim names where the current actor is the token's own client. A gateway
 registered as an application can now be used with external authorization:
 the decision is about the agent the person delegated to, and the gateway must
 be the token's client and be named in that agent's application's
-`oauthAgentGateway`, or the call is refused (`STS-AGENT-1054`). An earlier
+`oauthDownstreamDelegationActor`, or the call is refused (`STS-AGENT-1054`). An earlier
 actor in a nested `act` is never what a decision is about, and a hold on any
 party in the chain still refuses the call. Nothing needs to be configured.

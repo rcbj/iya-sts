@@ -24,7 +24,8 @@
 //                    behind it is in the token.
 //   an application   the tool's domain knows the gateway as an application
 //   only             alone, which an agent the person delegated to names in
-//                    `oauthAgentGateway`. The identity provider issues it the
+//                    `oauthDownstreamDelegationActor`. The identity provider
+//                    issues it the
 //                    assertion all the same. A gateway that is not also
 //                    registered as an agent cannot redeem an ID-JAG it asked
 //                    for itself (STS-AGENT-0627), and that is intended: the
@@ -129,7 +130,7 @@ async function setUp(form) {
     w.agent = await there.agent('assistant');
     w.gateway = { client: await there.client('gateway') };
     await kit.admin(there.base, '/applications/add', {
-      application: w.agent.client, attribute: 'oauthAgentGateway',
+      application: w.agent.client, attribute: 'oauthDownstreamDelegationActor',
       value: w.gateway.client });
   }
   // The same client at the identity provider, where the person signs in to

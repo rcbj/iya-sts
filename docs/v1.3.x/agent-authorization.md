@@ -40,7 +40,7 @@ token also has a top-level `actor` claim, the decision is about that agent.
   client. The token's top-level `actor` names the agent the person delegated
   to, so the decision is about that agent, on the person's delegation to it.
   The gateway is still checked: it must be the token's client, and the
-  application of the agent's client must name it in `oauthAgentGateway`. A
+  application of the agent's client must name it in `oauthDownstreamDelegationActor`. A
   token that arrives through any other client is refused
   (`STS-AGENT-1054`).
 * **A nested `act` is never what a decision is about.** It records earlier

@@ -142,7 +142,7 @@ async function cases(t, k) {
   const gateway = 'client-gw-' + w.agent.id;
   world.application(k, gateway);
   const named = k.applications.updateApplication(w.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: gateway,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gateway,
     actor: 'the-admin' });
   const viaGateway = Object.assign({}, approved, { act: { sub: w.agent.urn },
     aud: [PAY, gateway] });

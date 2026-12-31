@@ -1155,7 +1155,7 @@
     "en": "5308a92257a7b8f9",
     "text": "DE MÅL SOM DEN HÄR APPLIKATIONEN FÅR ERHÅLLA EN TOKEN FÖR Å NÅGON ANNANS VÄGNAR, när den är MELLANHAND i en WS-Trust OnBehalfOf / ActAs-begäran eller ett tokenutbyte enligt RFC 8693 — motsvarigheten till Kerberos msDS-AllowedToDelegateTo, på framsidan. En applikationsidentifierare (eller den bokstavliga målgruppen / AppliesTo) per värde. Upprätthålls i produktläge; utvecklingsläget registrerar på /admin/delegation vad som skulle ha avvisats. appAllowedToActOnBehalfOf på MÅLET är det andra sättet att tillåta samma par."
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
     "en": "1fc2c23abdf00101",
     "text": "DE GATEWAYS SOM FÅR TRÄDA IN I STÄLLET FÖR DEN AGENT SOM DEN HÄR KLIENTEN TILLHÖR, på programmet för en agents egen OAuth-klient: ett client_id för en gateway eller en programidentifierare per värde. En listad gateway som visar upp en token som den här sfären utfärdade till den här klienten för agenten och som är adresserad till gatewayen (dess `aud` anger gatewayens client_id, program eller ett av dess oauthAudience-värden) får växla den i agentens ställe, avgjort utifrån agentens egen delegering. appAllowedToDelegateTo läses inte för detta. Tomt får ingen gateway träda in."
   },

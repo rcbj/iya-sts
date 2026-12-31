@@ -3203,13 +3203,13 @@
     "en": "bd3ae7ff26663b42",
     "text": "當是「服務」而非人員將認證標記為遭入侵或停用帳戶時（風險評分），也寄信給該領域 Admin Write 名冊中每位有地址的成員。"
   },
-  "agents.approvalCarriesToGateway|label": {
+  "agents.approvalCarriesToDownstreamActor|label": {
     "en": "3af642d5f8a24c0c",
     "text": "批核亦適用於閘道的代理"
   },
-  "agents.approvalCarriesToGateway|description": {
+  "agents.approvalCarriesToDownstreamActor|description": {
     "en": "2a7e85c735173542",
-    "text": "開啟（預設）：某人對代理的一宗交易的批核，亦適用於直接在其下方登記為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，而且批核者是委派鏈起始的那個人。批核仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的批核。"
+    "text": "開啟（預設）：某人對代理的一宗交易的批核，亦適用於直接在其下方登記為代理的閘道，前提是該代理的應用程式在 oauthDownstreamDelegationActor 中列出該閘道、呼叫針對同一交易和對象，而且批核者是委派鏈起始的那個人。批核仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的批核。"
   },
   "listenerMain.minVersion|description": {
     "en": "325bb2a3c0cc0f3b",

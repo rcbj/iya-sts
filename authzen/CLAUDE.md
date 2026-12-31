@@ -1503,7 +1503,7 @@ agent may do what BOTH allow.
 application, and a token it exchanged as the agent's stand-in names the
 gateway's client as its actor, so a PEP may ask about the gateway.
 `onBehalf()` takes a question as an agent's when its subject is a gateway (a
-client, or its application, that an application lists in `oauthAgentGateway`,
+client, or its application, that an application lists in `oauthDownstreamDelegationActor`,
 found by the kept listing's `byAgentGateway` index, `namingAgentGateway()`),
 or when `context.sts_agent` names a delegation, a session, a transaction or a
 client. Any id of a type that is no person's is looked up, whatever its shape
@@ -1531,7 +1531,7 @@ claimed and numbered as an agent's. A plain id of a person's type with no
 `context.sts_agent` is decided as a person, as `forEdge()` tells the edge;
 the edge forwards every question whose `context.sts_agent` names an agent's
 work (`xacml-pep`, `names_agent_work()`). A realm with no agent reads none of
-this. **A gateway just added to `oauthAgentGateway` is seen by another node
+this. **A gateway just added to `oauthDownstreamDelegationActor` is seen by another node
 once its listing has caught up**, the same lag the token exchange's
 `registeredForClientId()` has: for that short window, until the node's
 listing catches up, that node decides the gateway as any application, as the
@@ -1567,7 +1567,7 @@ failing closed); the subject is now the `actor` claim's agent.
 
 **The gateway is still checked, in `agent_decision.ts`'s `presentedBy()`**:
 `context.sts_agent.client` must be the agent's own active client, or an
-application the agent's client's application names in `oauthAgentGateway`
+application the agent's client's application names in `oauthDownstreamDelegationActor`
 (`agent_carry_over.ts`'s `presents()`); any other is `STS-AGENT-1054`, and an
 unreadable record is the unreadable refusal. `decisionSubject()` also refuses
 an `actor` claim the current actor is not the client of. **What is NOT

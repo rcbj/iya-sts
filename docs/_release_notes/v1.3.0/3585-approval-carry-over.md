@@ -6,7 +6,7 @@ issue: 3585
 Where a gateway is also registered as an agent, directly below the agent a
 person approved a transaction for, the approval counts for the gateway's agent
 too. The gateway's agent has to be on a delegation passed on by that agent and
-named as its gateway in `oauthAgentGateway`, the call has to be for the same
+named as its gateway in `oauthDownstreamDelegationActor`, the call has to be for the same
 transaction and audience, and the person who approved has to be the one the
 delegation begins with. Only a token exchange spends the approval. A decision
 about the gateway's agent counts it only once it is spent, and then as the
@@ -16,11 +16,11 @@ the chain still refuses. Audit rows name both agents. AuthZEN, external
 authorization, the token exchange and the exchange of a token issued on an
 approval all decide it the same way.
 
-The realm setting `agents.approvalCarriesToGateway` turns it off, and is on by
+The realm setting `agents.approvalCarriesToDownstreamActor` turns it off, and is on by
 default. Off, the gateway's agent needs an approval of its own; a token it was
 already issued on a carried approval lives out its lifetime, at most
 `agents.approvedTokenLifetimeS`. The gateway is read when the approval is used,
-so changing `oauthAgentGateway` moves the carry-over to the gateway it names.
+so changing `oauthDownstreamDelegationActor` moves the carry-over to the gateway it names.
 New refusals are recorded under `STS-AGENT-1020` (another person approved),
 `STS-AGENT-1021` (another transaction under the same id, or another audience)
 and `STS-AGENT-1022` (it could not be read). A token exchange that leaves an

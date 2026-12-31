@@ -6,7 +6,7 @@ backport: "none — agent identity is on the develop line only"
 ---
 A question to `/access/v1/evaluation`, `/access/v1/evaluations` or a search
 whose subject is a gateway in front of an agent (a client, or its application,
-that the agent's application lists in `oauthAgentGateway`), or whose
+that the agent's application lists in `oauthDownstreamDelegationActor`), or whose
 `context.sts_agent` names a delegation, a session, a transaction or a client,
 is decided as the agent of the delegation it names, with that delegation, its
 chain and every hold on it, and then by the realm's own policy as before. One

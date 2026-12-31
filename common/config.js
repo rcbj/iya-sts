@@ -27555,14 +27555,14 @@ const SETTINGS = [
                  'it.' },
   // #3585 (rcbj, 2026-12-29: "Make this configurable. Default to 'yes'.").
   // `common/agent_carry_over.ts` reads it and is the one place it decides.
-  { key: 'agents.approvalCarriesToGateway', group: 'Agents',
+  { key: 'agents.approvalCarriesToDownstreamActor', group: 'Agents',
     label: 'An approval carries over to the gateway\'s agent',
-    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_GATEWAY', type: 'bool',
+    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_DOWNSTREAM_ACTOR', type: 'bool',
     dflt: true, runtime: true,
     description: 'On, the default, a person\'s approval of a transaction ' +
                  'for an agent also counts for a gateway registered as an ' +
                  'agent directly below it, when the agent\'s application ' +
-                 'names that gateway in oauthAgentGateway, the call is for ' +
+                 'names that gateway in oauthDownstreamDelegationActor, the call is for ' +
                  'the same transaction and audience, and the person who ' +
                  'approved is the one the delegation begins with. The ' +
                  'approval is still spent once, by whichever of the two ' +

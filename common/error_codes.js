@@ -29168,14 +29168,14 @@ const CODES = [
       'person approved, for the audience asked for, and it was not carried ' +
       'to the agent exchanging it: that agent is neither the one it was ' +
       'approved for nor its gateway registered as an agent directly below, ' +
-      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'or agents.approvalCarriesToDownstreamActor is off. It was decided ' +
       'without it, and recorded on the audit row only (#3585).',
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
   { code: 'STS-AGENT-1024',
     summary: 'A token exchange by an application an agent\'s application ' +
-      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'names in oauthDownstreamDelegationActor was refused: there was no delegation to ' +
       'stand in on. The delegation the subject token was issued on, or one ' +
       'above it, is not live; the agent is not its delegate; the token is ' +
       'about somebody the delegation\'s chain does not begin with, by its ' +
@@ -29302,7 +29302,7 @@ const CODES = [
     summary: 'A question about an agent was refused because the token it ' +
       'was asked for came through a client that is neither one of the ' +
       'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
-      'names in oauthAgentGateway (#3683).',
+      'names in oauthDownstreamDelegationActor (#3683).',
     spec: 'AuthZEN decision false; ext_authz denied' },
   { code: 'STS-AGENT-1060',
     summary: 'An agent was to name an agent host this realm does not hold: ' +

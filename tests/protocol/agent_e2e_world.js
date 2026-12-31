@@ -25,8 +25,8 @@
 // TWO FORMS OF AN EXCHANGING GATEWAY (rcbj, 2026-12-29: "let's do every use
 // case both ways"), chosen by `GW_FORM`. `application`, the default and the
 // form the documents and films show, is an application each agent's own
-// application names in `oauthAgentGateway`: no agent, no host and no
-// delegation of its own, its exchange decided on the agent's delegation.
+// application names in `oauthDownstreamDelegationActor`: no agent, no host and
+// no delegation of its own, its exchange decided on the agent's delegation.
 // `agent` is the older form the service still supports: the gateway is
 // registered as an agent, with a host, and each agent hands it a delegation
 // below its own, which its exchange is decided on (`onward`), and a bridge
@@ -992,7 +992,8 @@ async function make(root, spec, gateway, state) {
   } else {
     // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
     // no delegation of its own. Each agent's application names it in
-    // `oauthAgentGateway` (below), and its exchange is decided on the agent's
+    // `oauthDownstreamDelegationActor` (below), and its exchange is decided on
+    // the agent's
     // delegation. Its exchange is an ordinary one, so a token's `act` names
     // it by its client id: `urn:sts:client:<id>` where the realm writes a
     // client's subject that way (RFC 9700 mode), which the kit reads as the
@@ -1010,7 +1011,7 @@ async function make(root, spec, gateway, state) {
   })) {
     await kit.admin(base, '/applications/add', {
       application: w.agents[name].client,
-      attribute: 'oauthAgentGateway', value: own });
+      attribute: 'oauthDownstreamDelegationActor', value: own });
     // In the agent form the agent may hand on to the gateway, and its
     // application says so: the portal offers a person the agents an agent's
     // client delegates to, so a grant made there is one the gateway can be

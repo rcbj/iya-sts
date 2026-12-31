@@ -124,7 +124,7 @@ what an administrator has configured:
 | The agents, by name | The active [agents](agents.md) the person owns, is the deputy of or operates, and those they have delegated to before |
 | What it may do | The [permissions](admin-console.md#delegated-permissions) of the applications that the agent's client may act towards (`appAllowedToDelegateTo`), in the words of their descriptions and translations. Where the client has permissions or scopes of its own, only those. One that the person does not hold cannot be checked |
 | How it may act | The realm's `agents.operationClasses`, each with whether the realm's rules have the person approve it every time. An operation of `agents.neverOperations` is left out |
-| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, the form says that the agent works through it, and lists it in `delegates`. A gateway is no agent, and is never listed: its client is named in `oauthAgentGateway` instead |
+| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, the form says that the agent works through it, and lists it in `delegates`. A gateway is no agent, and is never listed: its client is named in `oauthDownstreamDelegationActor` instead |
 | Where | Not asked. The audiences are those of the applications that define the permissions, and of the applications in between that define none |
 
 So give every permission a description that a person without technical
@@ -136,7 +136,7 @@ the person names agents the delegation may be passed on to.
 `agents.personDelegationDepth` is the most a realm lets a person allow, 2 unless
 it is changed. An agent that asks another agent, which then calls a tool through a
 gateway, is two in a row: the first agent and the second. A gateway that is an
-application named in `oauthAgentGateway` stands in for the agent and adds
+application named in `oauthDownstreamDelegationActor` stands in for the agent and adds
 none. The access-control policy refuses a deeper grant in the portal, and
 an administrator can still make one.
 
@@ -288,5 +288,5 @@ applications and people are in
 [Delegation and impersonation](delegation.md). A token whose `act` names an
 agent is not one of these, even when the client that presents it is no
 agent: such a client cannot exchange it (`STS-AGENT-0110`) unless the agent's
-application names it in `oauthAgentGateway` and the token is addressed to it.
+application names it in `oauthDownstreamDelegationActor` and the token is addressed to it.
 It then [stands in for the agent](agent-tokens.md) on this delegation.

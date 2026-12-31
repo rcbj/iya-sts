@@ -6,7 +6,7 @@ issue: 3028
 
 A gateway that exchanges an agent's token for a tool's no longer has to be
 registered as an agent with a delegation of its own. List the gateway's
-client in `oauthAgentGateway`, a new attribute, on the application of the
+client in `oauthDownstreamDelegationActor`, a new attribute, on the application of the
 agent's client.
 The gateway can then exchange a token this realm issued to the agent and
 addressed to the gateway itself (its `aud` names the gateway's client or an

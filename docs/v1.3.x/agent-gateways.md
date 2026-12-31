@@ -25,7 +25,7 @@ addressed to somebody else has to refuse it.
 The gateway is one application in the realm. It may also be registered as
 an agent, and it is still that one application. It acts for the agent that
 called it, which the person delegated to. The application of
-that agent's client names the gateway's client in `oauthAgentGateway`. The
+that agent's client names the gateway's client in `oauthDownstreamDelegationActor`. The
 gateway may then exchange the agent's token when the token is addressed to the
 gateway itself: its `aud` names the gateway's client, the gateway client's
 application or one of that application's `oauthAudience` values. A token
@@ -215,7 +215,7 @@ approval's lifetime ends. So a service that pays has to recognize a
 A gateway
 [also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
 delegation of its own. The agent's approval counts for it too, while
-`agents.approvalCarriesToGateway` is on, once the approval has been spent by
+`agents.approvalCarriesToDownstreamActor` is on, once the approval has been spent by
 a token exchange. The service's yes then uses it up in the same way, once,
 whichever of the two agents the question is about.
 
@@ -233,7 +233,7 @@ each gateway both ways. The second works with all three, and differs in this:
 
 | | An application only | Also an agent |
 |---|---|---|
-| What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
+| What lets it act | its client in `oauthDownstreamDelegationActor` on the agent's application | a delegation from the agent, below the person's |
 | Whose session and host a tool's token is of | the agent's | the gateway's |
 | The depth the person's delegation needs | 1 | 2 |
 | A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
@@ -253,7 +253,7 @@ agent.
 
 **The approval carries over only to the gateway directly below the agent.**
 The gateway's agent has to be on a delegation passed on by that agent, and
-registered as its gateway in `oauthAgentGateway`. The call has to be for the
+registered as its gateway in `oauthDownstreamDelegationActor`. The call has to be for the
 same transaction, with every member the same, and for an audience the
 approval was given for or the service its resource is under. The person who
 approved has to be the one the delegation begins with, whatever either is
@@ -270,11 +270,11 @@ itself, whichever of the two agents the question is about. External
 authorization does not use that yes up. A hold, a suspension, a revocation or
 a compromise mark anywhere in the chain still refuses. The audit rows name
 both agents. An agent further below, or one not named in
-`oauthAgentGateway`, needs an approval of its own.
+`oauthDownstreamDelegationActor`, needs an approval of its own.
 
 **The gateway is read when the approval is used, not when it is given.**
-Changing `oauthAgentGateway` on the agent's application moves the carry-over
-to the gateway it now names. Turning `agents.approvalCarriesToGateway` off
+Changing `oauthDownstreamDelegationActor` on the agent's application moves the carry-over
+to the gateway it now names. Turning `agents.approvalCarriesToDownstreamActor` off
 stops every carry-over at once, but a token the gateway's agent was already
 issued on a carried approval stays good until it expires, at most
 `agents.approvedTokenLifetimeS` (300 seconds by default).
@@ -337,7 +337,7 @@ it was not handed, and revoking the person's delegation ends the hand-off with
 it.
 
 An exchanging gateway adds no agent to the chain. It is an application named
-in `oauthAgentGateway`, and the depth of a delegation counts agents only. A
+in `oauthDownstreamDelegationActor`, and the depth of a delegation counts agents only. A
 person who lets an assistant ask one other agent needs a delegation of two
 agents in a row, which [`agents.personDelegationDepth`](configuration.md)
 allows unless it was lowered.
@@ -358,7 +358,7 @@ expires or the realm refuses it. Keep the lifetime of these tokens short.
 
 1. An [application](applications.md) for the gateway with a client secret and
    the token-exchange grant. **Do not give it the `refresh_token` grant.**
-2. The gateway's client in `oauthAgentGateway` on the application of each
+2. The gateway's client in `oauthDownstreamDelegationActor` on the application of each
    agent's client that calls through it. The gateway's audience, the address
    the agent's tokens for it are issued for, goes in `oauthAudience` on the
    gateway client's own application. A client listed only in
@@ -392,7 +392,7 @@ party plays is a setting on its application, not another application.
 | Party | Its one application |
 |---|---|
 | The assistant | The application Alice signs in to and the agent's client: the authorization-code grant and a redirect URI for her sign-in, and the token-exchange grant for the next token. It is the credential recorded on the agent |
-| The gateway | Its audience, the address a token for it is issued to, in `oauthAudience`. Its client, named in `oauthAgentGateway` on the agent's application, exchanges that token for one addressed to a tool, and is not given `refresh_token`. Where it asks AuthZEN, it asks as this application: by a client certificate in `authzen-peps`, or by a token from `client_credentials` with the evaluate permission. It may also be registered as an [agent](agents.md), as ContextForge is in the [tutorial](contextforge-tutorial-hands-on.md), and it stays one application |
+| The gateway | Its audience, the address a token for it is issued to, in `oauthAudience`. Its client, named in `oauthDownstreamDelegationActor` on the agent's application, exchanges that token for one addressed to a tool, and is not given `refresh_token`. Where it asks AuthZEN, it asks as this application: by a client certificate in `authzen-peps`, or by a token from `client_credentials` with the evaluate permission. It may also be registered as an [agent](agents.md), as ContextForge is in the [tutorial](contextforge-tutorial-hands-on.md), and it stays one application |
 | The payroll service | Its audience and its permissions. Where the gateway asks nobody, the service asks AuthZEN for itself, as this application, scoped to it |
 
 A payroll demonstration therefore has three applications: the assistant's,
@@ -524,7 +524,7 @@ were made is on
   the exchange on a delegation the calling agent hands ContextForge below
   the person's ([a gateway also registered as an agent](#a-gateway-also-registered-as-an-agent)).
   The calling agent's application names ContextForge's client in
-  `oauthAgentGateway` and in `appAllowedToDelegateTo`, and the
+  `oauthDownstreamDelegationActor` and in `appAllowedToDelegateTo`, and the
   person's delegation lets the agent pass it on to ContextForge, with two
   agents in a row. ContextForge can also be run as an application only,
   without the actor token, and its exchanges are still decided; registering

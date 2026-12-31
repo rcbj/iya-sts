@@ -1155,7 +1155,7 @@
     "en": "5308a92257a7b8f9",
     "text": "此应用作为 WS-Trust OnBehalfOf / ActAs 请求或 RFC 8693 令牌交换的中介时，可以代表他人为之获取令牌的目标——相当于前端上的 Kerberos msDS-AllowedToDelegateTo。每个值为一个应用标识符（或字面的受众 / AppliesTo）。在产品模式下强制执行；开发模式会在 /admin/delegation 上记录本应被拒绝的内容。在目标上设置 appAllowedToActOnBehalfOf 是允许同一对组合的另一种方式。"
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
     "en": "1fc2c23abdf00101",
     "text": "可以代替此客户端所属代理的网关，设置在代理自身 OAuth 客户端的应用上：每个值一个网关 client_id 或应用标识符。列出的网关在出示本领域为该代理签发给此客户端、且以该网关为受众的令牌时（其 `aud` 指明网关的 client_id、应用或其 oauthAudience 值之一），可以代替代理交换该令牌，依据代理自身的委托作出决定。为此不读取 appAllowedToDelegateTo。为空时，任何网关都不能代替。"
   },

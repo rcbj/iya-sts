@@ -1155,7 +1155,7 @@
     "en": "5308a92257a7b8f9",
     "text": "الأهداف التي يجوز لهذا التطبيق أن يحصل على رمز من أجلها نيابة عن شخص آخر، عندما يكون الوسيط في طلب WS-Trust من نوع OnBehalfOf / ActAs أو في تبادل رموز وفق RFC 8693 — وهو نظير msDS-AllowedToDelegateTo في Kerberos، على الواجهة الأمامية. معرّف تطبيق واحد (أو القيمة الحرفية audience / AppliesTo) لكل قيمة. يُنفَّذ في وضع المنتج؛ ويسجّل وضع التطوير ما كان سيُرفض على /admin/delegation. أما appAllowedToActOnBehalfOf على الهدف فهو الطريق الآخر للسماح بالزوج نفسه."
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
     "en": "1fc2c23abdf00101",
     "text": "البوابات التي يجوز لها أن تنوب عن الوكيل الذي ينتمي إليه هذا العميل، على تطبيق عميل OAuth الخاص بوكيل: client_id بوابة واحد أو معرّف تطبيق واحد لكل قيمة. يجوز لبوابة مدرجة، تقدّم رمزًا أصدره نطاق الثقة هذا لهذا العميل من أجل الوكيل وموجَّهًا إلى البوابة (يسمّي `aud` فيه client_id البوابة أو تطبيقها أو إحدى قيم oauthAudience الخاصة بها)، أن تبادله مكان الوكيل، ويُبتّ في ذلك بناءً على تفويض الوكيل نفسه. لا يُقرأ appAllowedToDelegateTo لهذا الغرض. وإن كانت فارغة، فلا يجوز لأي بوابة أن تنوب عنه."
   },

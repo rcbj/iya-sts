@@ -1155,7 +1155,7 @@
     "en": "5308a92257a7b8f9",
     "text": "此應用程式在作為 WS-Trust OnBehalfOf / ActAs 請求或 RFC 8693 權杖交換的「中介者」時，可代表他人取得權杖的目標——相當於前端的 Kerberos msDS-AllowedToDelegateTo。每個值一個應用程式識別碼（或字面上的 audience / AppliesTo）。在產品模式下強制執行；開發模式則在 /admin/delegation 上記錄原本會被拒絕的內容。在「目標」上設定 appAllowedToActOnBehalfOf，是允許同一配對的另一種方式。"
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
     "en": "1fc2c23abdf00101",
     "text": "「可代替此用戶端所屬代理程式的閘道」，設定於代理程式自身 OAuth 用戶端的應用程式上：每個值一個閘道 client_id 或應用程式識別碼。列出的閘道在出示本領域為該代理程式簽發給此用戶端、且以該閘道為對象的權杖時（其 `aud` 指明閘道的 client_id、應用程式或其 oauthAudience 值之一），可以代替代理程式交換該權杖，並依據代理程式自身的委派作出決定。為此不讀取 appAllowedToDelegateTo。為空時，任何閘道都不能代替。"
   },

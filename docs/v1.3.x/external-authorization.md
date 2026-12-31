@@ -221,7 +221,7 @@ its exchange is decided on the agent's delegation.
 (RFC 8693 section 4.1). Where that actor is the token's own client and the
 token has a top-level `actor` claim, the question is about the agent `actor`
 names, and the client must be that agent's own or the gateway its
-application names in `oauthAgentGateway`. Otherwise the request is denied.
+application names in `oauthDownstreamDelegationActor`. Otherwise the request is denied.
 A nested `act` is never the subject. See
 [Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about). Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
 
