@@ -1570,7 +1570,8 @@ const PAR_NOT_PARAMETERS = ['client_secret', 'client_assertion',
 
 const PAR_PRIVATE_FIELDS = ['authn_error', 'authn_error_description',
                             'consent_error', 'consent_error_description',
-                            'jar_prompt_honoured', 'step_up_honoured'];
+                            'jar_prompt_honoured', 'step_up_honoured',
+                            'consent_answer'];
 
 // The parameters that may repeat in a push: RFC 8707's `resource` and this
 // service's own `claim`, exactly as at the authorization endpoint.
@@ -15176,6 +15177,18 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.sendRefusalPage().");
   }
 
+  // The one-time tag a consent screen's round trip carries back (#3716):
+  // beside a request object, as `step_up_honoured` rides, or on the plain
+  // request. '' when the request carries none.
+  private consentAnswerTagOf(req: Req, q: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.consentAnswerTagOf().");
+    const tag = String(((req.stsJar && req.stsJar.outer) || q || {})
+      .consent_answer || '');
+    log.debug("Leaving OAuth2Server.consentAnswerTagOf().");
+    return /^[A-Za-z0-9_-]{16,64}$/.test(tag) ? tag : '';
+  }
+
   // -------------------------------------------------------------------------
   // A REDIRECT URI NOBODY HERE VOUCHED FOR (#3716, OAuth 2.1 section 7.12.2,
   // the Model Context Protocol's authorization specification).
@@ -15826,7 +15839,8 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.authorizationReturnQuery(). A plain " +
                 "request.");
       return self.queryString(stepping
-        ? Object.assign({}, q, { step_up_honoured: '1' }) : q, ['prompt']);
+        ? Object.assign({}, q, { step_up_honoured: '1' }) : q,
+        ['prompt', 'consent_answer']);
     }
     const back: Json = { client_id: String(jar.outer.client_id || '') };
     if (jar.outer.request !== undefined) {
@@ -17384,14 +17398,18 @@ class OAuth2Server {
       // IT (#3716): the Deny the consent screen recorded for this person,
       // this client and these scopes, spent here. Anything else is shown on
       // this service's page by `fail()`.
+      // The Deny is THIS request's: it is recorded under the one-time
+      // `consent_answer` the screen's round trip carries, which another
+      // request does not have.
       const refusing = sessionOf(req);
-      if (refusing &&
+      const refusedTag = self.consentAnswerTagOf(req, q);
+      if (refusing && refusedTag &&
           applications.unlistedDocumentClient(String(q.client_id || '')) &&
           await richAuthorization.consumeConsented(
             (refusing.user || {}).username, q.client_id,
             OauthOidcProperties.CONSENT_REFUSED_PREFIX +
             richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
-              self.askedResourcesOf(q, req)))) {
+              self.askedResourcesOf(q, req)) + '!' + refusedTag)) {
         res.locals.stsRedirectTrust.answered = true;
       }
       log.debug("Leaving OAuth2Server.authorizeEndpoint().");
@@ -17652,10 +17670,17 @@ class OAuth2Server {
         consent.alwaysAsks(String(q.client_id || '').trim())
         ? richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
             self.askedResourcesOf(q, req)) : '';
-      const scopesAnswered = !!scopeAnswerDigest && !wantsConsent &&
+      // AND THE ANSWER IS THIS REQUEST'S (#3716): it is recorded under the
+      // scopes' digest and a one-time `consent_answer` the screen's round
+      // trip carries (`consentAnswerTagOf()`), so a later request for the
+      // same scopes, with another state or response mode, has none to spend.
+      const answerTag = self.consentAnswerTagOf(req, q);
+      const scopesAnswered = !!scopeAnswerDigest && !!answerTag &&
+        !wantsConsent &&
         await richAuthorization.consumeConsented((session.user || {}).username,
                                                  q.client_id,
-                                                 scopeAnswerDigest);
+                                                 scopeAnswerDigest + '!' +
+                                                 answerTag);
       // The person answered this request's screen, so an error from here on
       // may go to the address it named (`untrustedErrorPage()`, #3716).
       if (scopesAnswered) {
@@ -17785,8 +17810,14 @@ class OAuth2Server {
         // time they come back, and leaving `prompt=consent` on would ask again
         // for ever. Everything else goes back untouched, because the second
         // pass has to be the request the client actually made.
+        // The answer's one-time tag rides on it, for the pass that follows
+        // to spend the answer under (`consentAnswerTagOf()`).
+        const nextAnswerTag = scopeAnswerDigest
+          ? stsCrypto.randomToken(OauthOidcProperties.CONSENT_ANSWER_BITS) : '';
         const consentReturnTo = self.asPathOf(req) + '/oauth2/authorize?' +
-                                self.authorizationReturnQuery(req, q);
+                                self.authorizationReturnQuery(req, q) +
+                                (nextAnswerTag ? '&consent_answer=' +
+                                  encodeURIComponent(nextAnswerTag) : '');
         // -----------------------------------------------------------------
         // THE APPLICATION IS RECORDED HERE AS WELL, AND IT HAS TO BE.
         //
@@ -17853,8 +17884,9 @@ class OAuth2Server {
           detailsDigest: detailsOutstanding ? detailsDigest : '',
           // The digest a public client's Allow is recorded under, for the
           // next pass to spend; '' for every other client.
-          scopeAnswerDigest: decision.outstanding.length || askedWithNoScope
-            ? scopeAnswerDigest : '',
+          scopeAnswerDigest: (decision.outstanding.length ||
+                              askedWithNoScope) && nextAnswerTag
+            ? scopeAnswerDigest + '!' + nextAnswerTag : '',
           // The details themselves, for their limits' controls (#432 phase 5).
           rawAuthorizationDetails: detailsOutstanding
             ? consentDetails.details : [],

@@ -1277,6 +1277,33 @@ function childMain() {
     note(r === null && dials(C2) === 1,
          'O14g. under it, the same document is fetched', JSON.stringify(r));
 
+    // AN ANSWER IS ONE REQUEST'S: another request for the same scopes, with
+    // another state, has none to spend, a Deny or an Allow.
+    r = await ask('s5');
+    const deniedOnce = await screen.answerConsent({ port: port, jar: jar,
+      at: where(r), decision: 'deny' });
+    r = await ask('s5b', { consent_error: 'access_denied' });
+    note(onPage(r, 'access_denied'),
+         'O14h. a Deny is not spent by another request', r.status + ' ' +
+         where(r));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(deniedOnce.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(where(r).indexOf(LOCAL) === 0 &&
+         new URL(where(r)).searchParams.get('state') === 's5',
+         'O14i. and still reaches the request it answered', where(r));
+    r = await ask('s6');
+    const allowedOnce = await screen.answerConsent({ port: port, jar: jar,
+                                                    at: where(r) });
+    r = await ask('s6b');
+    note(/\/oauth2\/consent\?/.test(where(r)),
+         'O14j. nor is an Allow: the other request is asked', where(r));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(allowedOnce.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(where(r).indexOf(LOCAL) === 0 &&
+         !!new URL(where(r)).searchParams.get('code') &&
+         new URL(where(r)).searchParams.get('state') === 's6',
+         'O14k. which the request it answered spends', where(r));
+
     // ONLY A CLIENT ADMITTED FROM SUCH A DOCUMENT: one an administrator
     // registered, or OpenID Federation did, under an https client_id that
     // nobody listed is answered as it always was.

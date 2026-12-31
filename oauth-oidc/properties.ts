@@ -278,6 +278,11 @@ class OauthOidcProperties {
   // refusal the person gave from a `consent_error` a link carried. A digest
   // is base64url after `scope:`, and neither holds this prefix's `!`.
   static readonly CONSENT_REFUSED_PREFIX = 'refused!';
+  // The bits of the one-time tag a consent screen's round trip carries
+  // (`consent_answer`, #3716), which an Allow or a Deny is recorded under
+  // beside the scopes' digest, so that only the request that showed the
+  // screen spends it.
+  static readonly CONSENT_ANSWER_BITS = 128;
   // The same file: how long a client registered from a document is kept
   // after its document was last fetched, how often the clean-up job looks,
   // and how many it removes between two turns of the event loop.

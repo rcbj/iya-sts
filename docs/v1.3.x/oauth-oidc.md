@@ -2390,7 +2390,8 @@ less:
   meets (`prompt=none` with nobody signed in, a bad parameter, a sign-in that
   was cancelled) is shown on this service's error page and is not sent to the
   client. This holds in every mode. After the person answers, the answer goes to
-  the client, and a Deny is sent as `access_denied`.
+  the client, and a Deny is sent as `access_denied`. The answer counts for the
+  request that showed the page and for no other.
 * Its document is at a public address, whatever
   `oauth2.clientIdMetadataInternalAddresses` says, and its URL has no query.
 * These clients can fill three quarters of `oauth2.clientIdMetadataMaxClients`, so
