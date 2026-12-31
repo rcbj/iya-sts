@@ -620,7 +620,30 @@ async function acts(AuditExport, base, codes, t) {
             'A17. a path outside the configured roots is refused',
             codes.codeOf(outside));
   }
+  if (applyOverride(base.config, 'auditExport.fileRoots', '/', t,
+                    'A17a. the root directory can be a root')) {
+    t.check(exporter.checkPath('/srv/audit.ndjson').ok === true,
+            'A17a. and every absolute path is under it');
+  }
   clearKeys(base.config, ['auditExport.fileRoots']);
+  if (applyOverride(base.config, 'global.mode', 'product', t,
+                    'A17b. product mode')) {
+    const roots = String(base.config.value('auditExport.fileRoots'));
+    t.check(/(^|,)\/usr\/src\/sts\/data\/audit-export(,|$)/.test(roots) &&
+            exporter.checkPath('/usr/src/sts/data/audit-export/a.ndjson').ok &&
+            exporter.checkPath('/var/log/a.ndjson').ok &&
+            !exporter.checkPath('/etc/a.ndjson').ok &&
+            !exporter.checkPath('/var/logs/a.ndjson').ok,
+            'A17b. product has roots by default, and a new path outside ' +
+            'them is refused', roots);
+    t.check(exporter.checkPath('/etc/a.ndjson', '/etc/a.ndjson').ok === true,
+            'A17c. a destination stored before them keeps its path');
+    applyOverride(base.config, 'auditExport.fileRoots', dir, t,
+                  'A17d. roots an operator set');
+    t.check(!exporter.checkPath('/etc/a.ndjson', '/etc/a.ndjson').ok,
+            'A17d. hold a stored path too');
+  }
+  clearKeys(base.config, ['auditExport.fileRoots', 'global.mode']);
   const disabled = exporter.setEnabled({ id: 'siem' }, false);
   const enabled = exporter.setEnabled({ id: 'siem' }, true);
   t.check(disabled.ok === true && enabled.ok === true &&

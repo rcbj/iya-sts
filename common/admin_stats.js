@@ -530,6 +530,13 @@ const tokens = realms.map({
     }
     if (record && record.client_id) {
       out.push('c:' + String(record.client_id));
+      // And folded, where it is not lower-case already: the directory finds
+      // a client whatever the case of its client_id, and an application's
+      // end reaches every spelling (`applications.js`'s endKeyOf()).
+      const folded = String(record.client_id).toLowerCase();
+      if (folded !== String(record.client_id)) {
+        out.push('cl:' + folded);
+      }
     }
     if (record && record.jkt) {
       out.push('jkt:' + String(record.jkt));
@@ -1193,6 +1200,16 @@ function recordJwt(payload, signed, context) {
   if (issuedUnder.continuation) {
     record.continuation = issuedUnder.continuation;
   }
+  // THE GATEWAYS THAT STOOD IN (rcbj, 2026-12-29): `{ sub, relationshipId }`
+  // of each application that stood in for an agent on this token's lineage,
+  // as this realm issued them, for the `act` of a token issued from it
+  // (`agent_act_chain.ts`, `standInsFor()`). Only then, as above.
+  if (Array.isArray(issuedUnder.standIns) && issuedUnder.standIns.length) {
+    record.standIns = issuedUnder.standIns.map(function (one) {
+      return { sub: String((one && one.sub) || ''),
+               relationshipId: String((one && one.relationshipId) || '') };
+    });
+  }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
   if (!tokens.onDemandLive() && tokens.size >= MAX_TOKENS) {
@@ -1727,6 +1744,60 @@ function hasEndedGrantCheck() {
   return !!endedGrantCheck;
 }
 
+// ---------------------------------------------------------------------------
+// A TOKEN OF A SESSION THAT "END EVERY SESSION" ENDED, a slot (rule 3e)
+// filled by `authn/authn.ts`, which requires this module. That act records
+// one instant, so which tokens it ended is a question about the token's
+// record, asked by `isRevoked()` as the grant's is. Unfilled, it would
+// accept them in silence, so the composition root does not start without it.
+// ---------------------------------------------------------------------------
+let endedSessionCheck = null;
+
+/**
+ * Installs the question whether a token's sign-on session was ended with
+ * every other.
+ *
+ * @param fn - called with a token's record; anything that is not a function
+ *   clears it
+ */
+function setEndedSessionCheck(fn) {
+  log.debug("Entering setEndedSessionCheck().");
+  endedSessionCheck = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setEndedSessionCheck().");
+}
+
+/**
+ * Tells whether `setEndedSessionCheck()` has been called with a function.
+ *
+ * @returns true when it has
+ */
+function hasEndedSessionCheck() {
+  log.debug("Entering hasEndedSessionCheck().");
+  log.debug("Leaving hasEndedSessionCheck().");
+  return !!endedSessionCheck;
+}
+
+// The instant is read first, so a realm that never ended every session pays
+// no read of the token's record; one that has pays one keyed read for each
+// token, from then on. A RECORD THAT CANNOT BE READ IS ANSWERED AS ENDED:
+// nothing is recorded by that, so the next request asks again. A hot path
+// (every token presented): no Entering/Leaving pair.
+function endedWithEverySession(jti) {
+  if (!endedSessionCheck ||
+      !(config.laterOfRealmAndProcess('authn.sessionsEndedBefore') > 0)) {
+    return false;
+  }
+  let record;
+  try {
+    record = tokens.getOrThrow(String(jti));
+  } catch (e) {
+    log.debug("Caught in endedWithEverySession(): " +
+              ((e && e.message) || e));
+    return true;
+  }
+  return !!(record && endedSessionCheck(record));
+}
+
 function tellStatusMarker(jti, revoked, record) {
   log.debug("Entering tellStatusMarker().");
   if (statusMarker) {
@@ -1868,6 +1939,12 @@ function restore(jti) {
     log.debug("Leaving restore(). Its grant was revoked.");
     return false;
   }
+  // Nor does one that ended with every session: `isRevoked()` answers by the
+  // instant, whatever the list says.
+  if (endedWithEverySession(jti)) {
+    log.debug("Leaving restore(). Its session was ended with every other.");
+    return false;
+  }
   const was = revokedJtis.delete(jti);
   const record = tokens.get(jti);
   if (was) {
@@ -1918,6 +1995,21 @@ function onRevokedList(jti) {
 }
 
 /**
+ * Says whether a jti was revoked itself or with its grant, and never reads
+ * the token's record: for the status list, whose every entry is asked on each
+ * build. A token of a session that ended with every other is on the list
+ * because that act put it there.
+ *
+ * @param jti - the token's jti
+ * @returns true when revoked
+ */
+// A hot path (every entry of the status list): no Entering/Leaving pair.
+function isRevokedByRecord(jti) {
+  return !!jti && (revokedJtis.has(jti) ||
+                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
+}
+
+/**
  * Says whether a jti is revoked.
  *
  * @param jti - the token's jti
@@ -1926,8 +2018,7 @@ function onRevokedList(jti) {
 function isRevoked(jti) {
   log.debug("Entering isRevoked().");
   log.debug("Leaving isRevoked().");
-  return !!jti && (revokedJtis.has(jti) ||
-                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
+  return isRevokedByRecord(jti) || (!!jti && endedWithEverySession(jti));
 }
 
 /**
@@ -4627,6 +4718,9 @@ function recordAuthenticationNow(detail) {
         key: identity.key, name: identity.name, realm: identity.realm,
         presented: identity.form, protocol: protocol, method: method,
         isClient: record.isClient, sub: info.sub || '',
+        // Named by a token nobody verified, and known by nothing else
+        // (#3711): an entry made for it says so.
+        toldOnly: info.toldOnly === true,
         // HOW they authenticated, in RFC 8176's vocabulary, passed through
         // untouched for the same reason `certificate` is: this file counts and
         // the directory decides what to do about it. It is what lets an entry
@@ -9651,8 +9745,9 @@ function tokenRecordOf(jti) {
  *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
  *   whose assertion was redeemed for it with that issuer's own subject, or
  *   null; `person`, the public subject of whom it is about where its `sub`
- *   is not that, or ''; `grant`, the grant it descends from, or ''; and
- *   `continuation`, the hop it was issued for, or null
+ *   is not that, or ''; `grant`, the grant it descends from, or '';
+ *   `continuation`, the hop it was issued for, or null; and `standIns`, the
+ *   gateways that stood in on its lineage
  */
 function restsOnOrThrow(jti) {
   log.debug("Entering restsOnOrThrow().");
@@ -9663,7 +9758,8 @@ function restsOnOrThrow(jti) {
     assertedBy: record.assertedBy || null,
     person: String(record.person || ''),
     grant: String(record.originGrant || record.grant || ''),
-    continuation: record.continuation || null };
+    continuation: record.continuation || null,
+    standIns: Array.isArray(record.standIns) ? record.standIns : [] };
 }
 
 /**
@@ -10205,6 +10301,7 @@ module.exports = {
   revokedByGrant: revokedByGrant,
   mergeRevocations: mergeRevocations,
   onRevokedList: onRevokedList,
+  isRevokedByRecord: isRevokedByRecord,
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,
@@ -10286,6 +10383,9 @@ module.exports = {
   setStatusMarker: setStatusMarker,
   setEndedGrantCheck: setEndedGrantCheck,
   hasEndedGrantCheck: hasEndedGrantCheck,
+  setEndedSessionCheck: setEndedSessionCheck,
+  hasEndedSessionCheck: hasEndedSessionCheck,
+  endedWithEverySession: endedWithEverySession,
   revokeWhereAsync: revokeWhereAsync,
   revokeUnderAsync: revokeUnderAsync,
   revokeHeldByAsync: revokeHeldByAsync,

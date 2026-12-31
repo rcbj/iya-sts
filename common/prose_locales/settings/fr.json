@@ -344,8 +344,8 @@
     "text": "Les sessions démarrées avant cet instant sont terminées (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Défini par « Mettre fin à toutes les sessions » sur la page Sessions. Une session démarrée avant cet instant, en millisecondes depuis 1970, est terminée. 0 signifie qu’aucune ne l’est."
+    "en": "38470416be07d650",
+    "text": "Défini par « Mettre fin à toutes les sessions » sur la page Sessions. Une session démarrée avant cet instant, en millisecondes depuis 1970, est terminée. 0 signifie qu’aucune ne l’est. La valeur du domaine par défaut s’applique dans tous les domaines."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6460,8 +6460,8 @@
     "text": "Traces de jetons terminés conservées"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré ou que son entrée est supprimée, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
+    "en": "c6e8543b5311dcfb",
+    "text": "Combien de traces de jetons terminés un domaine peut conserver. Une trace est écrite lorsque l’enregistrement d’une application est retiré, que son entrée est supprimée ou qu’une modification abandonne l’un de ses noms, et conservée jusqu’à ce que plus rien de ce qui a été émis auparavant ne puisse encore être valable. La trace du nom d’un client vaut pour toutes ses casses, de sorte que deux clients dont les noms ne diffèrent que par la casse en partagent une. Tant que ce nombre est atteint, un enregistrement qu’un client effectue pour lui-même (RFC 7591, ou via une fédération OpenID) est refusé avec temporarily_unavailable (STS-REG-0386), et une écriture qu’un client ou un partenaire déclenche (une mise à jour RFC 7592, une actualisation de fédération OpenID) et qui écrirait une nouvelle trace est refusée et ne change rien (STS-REG-0392) ; la modification d’un administrateur est acceptée au-delà de la limite et auditée (STS-REG-0393). Un retrait ou une suppression n’est jamais refusé, et aucune trace n’est abandonnée pour faire de la place. Avec l’enregistrement RFC 7591 ouvert, un client qui s’enregistre et se supprime sans cesse peut le remplir, et alors tout enregistrement qu’un client effectue pour lui-même, y compris via une fédération OpenID, est refusé jusqu’à l’expiration de traces ; le remède est d’augmenter ce paramètre."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11912,8 +11912,8 @@
     "text": "Racines de système de fichiers autorisées"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Répertoires absolus sous lesquels une destination de système de fichiers peut écrire, séparés par des virgules. Vide autorise tout chemin absolu qu’un administrateur nomme. Un chemin relatif, un chemin qui sort de son répertoire, et un chemin hors de ces racines sont refusés."
+    "en": "f9c6123240fb5c57",
+    "text": "Répertoires absolus sous lesquels une destination de système de fichiers peut écrire, séparés par des virgules. Vide autorise tout chemin absolu qu’un administrateur nomme, et c’est la valeur par défaut en développement. En mode produit, les valeurs par défaut sont /usr/src/sts/data/audit-export et /var/log ; une destination enregistrée avec un autre chemin avant cette valeur continue de fonctionner. Un chemin relatif, un chemin qui sort de son répertoire, et un chemin hors de ces racines sont refusés."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "Le verify_client_ip de SPIRE : le certificat d’hôte doit porter une option critique source-address et l’adresse de l’agent doit y figurer."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Accepter SHA-1 et les clés RSA courtes dans l’attestation des nœuds"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Indique si les attestateurs de nœud sshpop et tpm_devid acceptent une signature sur SHA-1 et une clé RSA de moins de 2048 bits. Un agent SPIRE dont la clé d’hôte SSH est RSA signe sur SHA-1 ; activez donc ce réglage pour lui, ou donnez à l’hôte une clé d’hôte et un certificat ECDSA ou Ed25519. La valeur par défaut est désactivé en mode produit et activé en développement."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

@@ -107,7 +107,7 @@ const WRITERS = {
     'admin-core/admin_actions.ts': [1, 'grantAdminRole, a row']
   },
   'setOverride|clearOverride|clearAllOverrides': {
-    'admin-core/admin_actions.ts': [13, 'set, set-many, reset and reset-all, ' +
+    'admin-core/admin_actions.ts': [14, 'set, set-many, reset and reset-all, ' +
       'and a realm\'s set and unset, rows; the others write settings they ' +
       'name themselves'],
     'admin-ui/listeners_admin.ts': [2, 'the listeners\' own settings'],
@@ -153,11 +153,9 @@ const NOT_HELD = {
   addRoleOwner: 'an owner of a console role changes nothing in it',
   removeRoleOwner: 'takes away',
   // An application: a role's members are the role's.
-  createApplication: 'no membership', setApplicationAttribute: 'no membership',
-  addApplicationValue: 'no membership',
-  removeApplicationValue: 'no membership',
-  updateApplicationFields: 'no membership',
-  importApplicationLdif: 'no membership',
+  // Its names are refused under two-person approval when its host names
+  // supervisors or classes of its own (#3586), so the four acts that change
+  // them, and the three that make or remove one, are rows of REFUSED.
   confirmApplicationReturnAddress: 'no membership',
   discardApplicationReturnAddress: 'no membership',
   setApplicationCustomClaim: 'a claim',

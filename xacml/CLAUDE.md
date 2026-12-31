@@ -2190,6 +2190,12 @@ the two actions.
 
 `tests/xacml_pep_proxy.js` holds all of it in a child process.
 
+**The evidence is about a subject and never a name** (2026-12-29).
+`assertedSubject()` says whose a SAML assertion is, and `standingOf()` has
+the person's home cell confirm them and gives them the name they have now,
+before anything is issued. What cannot be read is a 503. `session()` asks the
+same, and says a person who is gone is not live.
+
 ## A remote PEP's decision records (#1827, 2026-11-16)
 
 **A remote PEP decides in its own process, so until #1827 the only record of
@@ -4656,6 +4662,39 @@ written was read. **Never route it through `access_gate.ts`**: `xacml.enabled`,
   policy an administrator writes lifts it. The fact is what the realm and
   EVERY agent of the chain forbid. It is asked before the approval, so nobody
   is asked to approve what would be refused.
+* **AN OPERATION IS COMPARED AS THE PERMISSION IT IS, HOWEVER ITS SCOPE IS
+  WRITTEN** (`AgentVerdicts.wanted()`). What a question wants is its text,
+  the `acts` a door gave it, and every declared permission the text names
+  (`permissionsAt()`, through `AgentOperations.permissionIdsAt()`), by its
+  identifier and its name, in any of the never list's spellings and without
+  an address's query, fragment, user information or doubled `/`. A bare name
+  names the permission of that name at each address of the WHOLE ask
+  (`places()`), and an address is at the application whose audience or
+  permission base is it or the longest prefix of its path
+  (`AgentOperations.applicationAt()`, a resource beneath an API included;
+  the bare origin is a prefix too). Longest first, each prefix is tried
+  exactly, under the origin in the case the address wrote it (only where a
+  URL parser reads that same host) and in lower case, and then by
+  `applications.addressKey()`, the host folded with its default port and a
+  trailing dot dropped, through indexes `buildListing()` keys so once
+  (`forAudienceKey()`, `forPermissionBaseKey()`, `forPermissionKey()`),
+  before the next shorter prefix: the nearest API wins, and at one prefix
+  the API registered as written. Two applications one folded key names
+  are warned of under STS-REG-0026, as an exact duplicate is.
+  So an identifier on the list bars that one API's permission however it is
+  asked for, and another API's of the same name stays allowed (rcbj,
+  2026-12-29). **AN ASK THAT PAIRS A BARE NAME WITH SEVERAL APIS' ADDRESSES
+  names that permission at each of them**, so an identifier entry for one of
+  them refuses the bare name in that ask even where it was meant for
+  another: a deliberate fail-safe, since the ask cannot say which. The
+  values and the addresses are read once per ask (`Where.seen`,
+  `Where.apps`). It is derived there and not by each door: a use, a
+  renewal and an approval set no `acts` (setting it would ask the class at
+  those doors too), and a door asks a scope and its audiences as separate
+  questions. A lookup that throws refuses (`bounded()`, `names()`).
+  `agent_renewal.use()` drops a scope either of whose two spellings a never
+  list barred. `tests/agent_never_by_operation.js` holds every spelling at
+  every door.
 * **WHICH CLASS RUNS ALONE IS THE REALM'S POLICY'S** (`agent_class_rule.ts`,
   the parameter `runsAlone`). The classes of an operation are a fact: the
   realm's, the agent's and each delegation's, and one the realm gave none is

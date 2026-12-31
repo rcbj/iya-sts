@@ -237,7 +237,8 @@ The gateway's agent has to be on a delegation passed on by that agent, and
 registered as its gateway in `oauthAgentGateway`. The call has to be for the
 same transaction, with every member the same, and for an audience the
 approval was given for or the service its resource is under. The person who
-approved has to be the one the delegation begins with. A member of a backup
+approved has to be the one the delegation begins with, whatever either is
+called by then. A member of a backup
 approver group who approved gives no carry-over (`STS-AGENT-1020`), and the
 same `transaction_id` with any member changed is refused (`STS-AGENT-1021`).
 

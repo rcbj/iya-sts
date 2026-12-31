@@ -242,7 +242,8 @@ from the shell or a `.env` file beside it. The ones you are likely to change:
 | `STS_POSTGRES_SHARED_BUFFERS` | `2GB` | The database's `shared_buffers`. Lower it on a small machine; see [the database's settings](#the-databases-settings) |
 | `STS_DB_APP_USER`, `STS_DB_APP_PASSWORD` | `sts_app`, generated at first start | The database role the service uses. If you change the user, change it in `STS_DATABASE_URL` too. |
 | `STS_BAO_SEAL_KEY`, `STS_BAO_SEAL_KEY_ID` | a key generated at first start, `sts` | OpenBao's unseal key: base64 of exactly 32 bytes |
-| `STS_BAO_PRINT_CREDENTIALS` | `true` | Whether the seeder prints the operator token, and on the first run the recovery key |
+| `STS_BAO_PRINT_CREDENTIALS` | `false` | Whether the seeder makes and prints an operator token, and on the first run prints the recovery key. Use it with `docker compose run --rm`, so that no container log keeps them |
+| `STS_BAO_RECOVERY_PGP_KEY` | *(empty)* | An OpenPGP public key (base64 of its binary form) that OpenBao encrypts the recovery key to on the first run; the encrypted key is printed |
 | `STS_KEYS_KEK_PROVIDER` | `vault-transit` | `vault` reads the key from KV (`STS_KEYS_KEK_REF=secret/data/sts`) instead of using the Transit key |
 | `OPENBAO_TAG` | `latest` | The OpenBao image tag |
 | `XACML_PEP_HTTP`, `XACML_PEP_PROXY_HTTP` | `false` | `true` binds the remote PEP's plain-HTTP decision API on 9090, and its plain-HTTP reverse proxy on 9180. Both are off by default ([Remote PEP](remote-pep.md#plain-http-is-off-by-default)) |

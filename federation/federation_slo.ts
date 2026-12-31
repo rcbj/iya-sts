@@ -1122,7 +1122,7 @@ class FederationSlo {
   // =========================================================================
   private readSamlMessage(req, res, record, params, field, rootName) {
     const { validation, requestSignature, errorCodes, log, logArtifact,
-            textByLocal, baseUrlOf, fedSp } = this.deps;
+            textByLocal, fedSp } = this.deps;
     log.debug("Entering FederationSlo.readSamlMessage(). " + rootName);
     const buf = Buffer.from(String(params[field] || ''), 'base64');
     let xml = buf.toString('utf8');
@@ -1202,7 +1202,17 @@ class FederationSlo {
     // saml-bindings-2.0-os section 3.4.5.2 and 3.5.5.2: a SIGNED message
     // MUST carry a Destination, and it must be where it arrived.
     const destination = root.getAttribute('Destination') || '';
-    const here = fedSp.sloUrl(baseUrlOf(req), record);
+    // Where it arrived is one of this service's own names
+    // (`FederationSp.inboundBase()`), or nothing it names is.
+    const inbound = fedSp.inboundBase(req, record, true);
+    if (!inbound.ok) {
+      errorCodes.mark(res, 'STS-FED-0276');
+      this.refuse(res, record, HttpStatus.FORBIDDEN,
+                  'It was sent somewhere else', inbound.why);
+      log.debug("Leaving FederationSlo.readSamlMessage(). Not an own name.");
+      return { ok: false };
+    }
+    const here = fedSp.sloUrl(inbound.base, record);
     if ((signed && !destination) || (destination && destination !== here)) {
       errorCodes.mark(res, 'STS-FED-0118');
       this.refuse(res, record, HttpStatus.FORBIDDEN,

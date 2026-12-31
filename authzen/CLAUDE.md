@@ -1497,6 +1497,30 @@ connection give an agent: `urn:sts:client:`, a SPIFFE ID, a certificate's
 fingerprint and an outside workload's issuer and subject. A revoked one
 refuses; it never becomes "not an agent".
 
+## WHICH AGENT A DECISION IS ABOUT: THE CURRENT ACTOR (#3683, 2026-12-30)
+
+**The subject of an agent's decision is the token's CURRENT actor, the
+outermost `act.sub`, or the top-level `actor` claim where the current actor is
+the token's own client** (RFC 8693 section 4.1: a consumer considers the
+top-level claims and the current actor; a nested `act` is informational).
+rcbj's ruling, 2026-12-30: "obey the spec". `ext_authz_token.ts`'s
+`decisionSubject()` is the one reader. In the agent form the current actor is
+the gateway's agent and nothing changes. In the application form the current
+actor is the gateway's client (`urn:sts:client:<id>`), which no agent is, so
+until this every ext_authz check of such a token was denied (`STS-AGENT-0446`,
+failing closed); the subject is now the `actor` claim's agent.
+
+**The gateway is still checked, in `agent_decision.ts`'s `presentedBy()`**:
+`context.sts_agent.client` must be the agent's own active client, or an
+application the agent's client's application names in `oauthAgentGateway`
+(`agent_carry_over.ts`'s `presents()`); any other is `STS-AGENT-1054`, and an
+unreadable record is the unreadable refusal. `decisionSubject()` also refuses
+an `actor` claim the current actor is not the client of. **What is NOT
+changed**: `common/agents.ts`'s `partiesOf()` and the hold checks still read
+every nested act, so a hold on an earlier party still refuses, and the number
+of delegations evaluated at runtime is the same (rcbj has not ruled on that).
+`tests/agent_decision_subject.js` holds all of it.
+
 ## EXTERNAL AUTHORIZATION, AN ADAPTER OVER THIS ADAPTER (#3257, 2026-12-24)
 
 Envoy's gRPC method `envoy.service.auth.v3.Authorization/Check`, off by

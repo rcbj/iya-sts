@@ -1553,8 +1553,8 @@ class Authn {
     // AN ADMINISTRATOR ENDED EVERY SESSION (#1520, ASVS 5.0.0 7.4.5). One
     // instant rather than a walk of the population, so ending them costs the
     // same whatever the number of people.
-    const endedBefore = Number(this.deps.config.value(
-      'authn.sessionsEndedBefore'));
+    const endedBefore = this.deps.config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
     if (endedBefore > 0 && Number(session.startedAt || 0) < endedBefore) {
       log.debug("Leaving Authn.sessionEnded(). Ended by an administrator.");
       return 'expired';
@@ -2375,6 +2375,14 @@ class Authn {
                 "now and is kept.");
       return null;
     }
+    // NOR ONE WHOSE PERSON'S HOME CELL DID NOT CONFIRM THEM (#98 D6): kept,
+    // as above, and asked about again on the next request.
+    if (!toEnd && req && req.stsAwaitsHome &&
+        require('../common/cell_sessions').awaitsHome(req, session)) {
+      log.debug("Leaving Authn.honouredSession(). The person's home cell " +
+                "did not confirm them; the session is kept.");
+      return null;
+    }
     if (disabledState === 'disabled') {
       this.dropSession(id, 'an administrator disabling the account',
                        false, req, 'admin');
@@ -2397,6 +2405,14 @@ class Authn {
       log.debug("Leaving Authn.honouredSession(). The account was " +
                 "deleted; the " +
                 "session was ended.");
+      return null;
+    }
+    // IT IS THE PERSON'S WHO SIGNED IN, BY WHAT THEY ARE CALLED NOW. Whatever
+    // reads the session's name decides or asserts by it, and somebody else
+    // may have been given the one they signed in with.
+    if (!this.namedAsNow(id, session) && !toEnd) {
+      log.debug("Leaving Authn.honouredSession(). Whose session it is could " +
+                "not be read; it is not honoured now and is kept.");
       return null;
     }
     // A SESSION BOUND TO A BROWSER KEY NEEDS ITS BOUND COOKIE (#725). Not
@@ -2422,6 +2438,35 @@ class Authn {
     log.debug("Leaving Authn.honouredSession(). Signed in as " +
               session.user.username + ".");
     return session;
+  }
+
+  // Puts the name a session's person has now on it, and what is made from the
+  // name, and stores it where it changed. False where it could not be read.
+  private namedAsNow(id, session): boolean {
+    const { log, helpers } = this.deps;
+    log.debug("Entering Authn.namedAsNow().");
+    const user = session.user || {};
+    const sub = String(user.sub || '');
+    if (session.authenticated === false || !/^urn:uuid:/i.test(sub) ||
+        !helpers.hasSubjectResolver()) {
+      log.debug("Leaving Authn.namedAsNow(). No subject to ask about.");
+      return true;
+    }
+    let now = '';
+    try {
+      now = String(helpers.nameForSubjectOrThrow(sub) || '');
+    } catch (e) {
+      log.debug("Caught in Authn.namedAsNow(): " + ((e && e.message) || e));
+      log.debug("Leaving Authn.namedAsNow(). Unread.");
+      return false;
+    }
+    if (now && now !== user.username) {
+      session.user = Object.assign({}, user, helpers.userFor(now),
+                                   { sub: user.sub });
+      sessions.realmMap().set(id, session);
+    }
+    log.debug("Leaving Authn.namedAsNow().");
+    return true;
   }
 
   // ===========================================================================
@@ -10392,6 +10437,65 @@ class Authn {
     return out;
   }
 
+  /**
+   * Says whether a token was issued on a session that "End every session"
+   * ended, and is one a sign-out ends (`endsWithSession()`): the rule for the
+   * two is one rule.
+   *
+   * A token issued after the instant is on a session that started after it:
+   * a grant made before it is refused where it is redeemed
+   * (`grantEndedWithEverySession()`). Times on a token are whole seconds, so
+   * one issued in the instant's own second is judged by its session's start,
+   * where the session is held.
+   *
+   * @param record - the token's record in the register
+   * @returns true when that act ended it
+   */
+  endedWithEverySession(record): boolean {
+    const { config, mode, log } = this.deps;
+    log.debug("Entering Authn.endedWithEverySession().");
+    const before = config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
+    const id = String((record && record.sessionId) || '');
+    if (!id || !(before > 0) || Number(record.iat || 0) * 1000 >= before) {
+      log.debug("Leaving Authn.endedWithEverySession(). Not one.");
+      return false;
+    }
+    // A GNAP grant ends with its session where an administrator ends that one
+    // session, in either mode, and so do its tokens here.
+    if (String(record.typ || '') !== 'GNAP' &&
+        !this.endsWithSession(record, id,
+                              mode.revokesAccessTokensAtSignOut())) {
+      log.debug("Leaving Authn.endedWithEverySession(). It outlives one.");
+      return false;
+    }
+    const held = this.sessionById(id);
+    log.debug("Leaving Authn.endedWithEverySession().");
+    return !held || Number(held.startedAt || 0) < before;
+  }
+
+  /**
+   * Says whether a grant made on a sign-on session, and not redeemed yet,
+   * ended with "End every session": an authorization code, a device code or
+   * a CIBA request. It would otherwise be redeemed, after the act, for
+   * tokens on a session the act ended.
+   *
+   * @param sessionId - the session the grant was made on, or ''
+   * @param grantedAtMs - when the person granted it, in milliseconds; one
+   *   that does not say counts as made before the act
+   * @returns true when that act ended it
+   */
+  grantEndedWithEverySession(sessionId, grantedAtMs): boolean {
+    const { config, log } = this.deps;
+    log.debug("Entering Authn.grantEndedWithEverySession().");
+    const before = config.laterOfRealmAndProcess(
+      'authn.sessionsEndedBefore');
+    const out = !!sessionId && before > 0 &&
+      !(Number(grantedAtMs) >= before);
+    log.debug("Leaving Authn.grantEndedWithEverySession(). " + out);
+    return out;
+  }
+
   // The one place a session actually stops existing. `via` names the door, and
   // it goes on the audit row: "the sign-out endpoint", "a global logout", "the
   // admin console". Returns the session as it was — the caller needs what it
@@ -11293,13 +11397,20 @@ class Authn {
     const { log, realms } = this.deps;
     log.debug("Entering Authn.sessionById().");
     const key = String(id || '');
+    let found = null;
     if (this.windowOn()) {
       const read = sessionWindow.get(realms.currentId(), key);
-      log.debug("Leaving Authn.sessionById().");
-      return read.ok ? read.session : null;
+      found = read.ok ? read.session : null;
+    } else {
+      found = sessions.get(key) || null;
+    }
+    // Unread, the name on it stays: the session is not over for that, and
+    // whoever answers with the name asks again.
+    if (found) {
+      this.namedAsNow(key, found);
     }
     log.debug("Leaving Authn.sessionById().");
-    return sessions.get(key) || null;
+    return found;
   }
 
   /**
@@ -23566,6 +23677,10 @@ const slot = new InstanceSlot<Authn>(
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
 
+// Installed when this module loads (rule 3e): `admin_stats` cannot require
+// this module, which requires it.
+stats.setEndedSessionCheck(slot.forward('endedWithEverySession'));
+
 // The facade is a plain object the checker sees as a Map, so forEach is
 // typed read-only. Replacing it is what a caller that still walks
 // authn.sessions does while the window is on: the realm Map is unflushed
@@ -23843,6 +23958,8 @@ export = {
   sessionWindowOn: slot.forward('sessionWindowOn'),
   sessionsHeldUnder: slot.forward('sessionsHeldUnder'),
   sessionById: slot.forward('sessionById'),
+  endedWithEverySession: slot.forward('endedWithEverySession'),
+  grantEndedWithEverySession: slot.forward('grantEndedWithEverySession'),
   endsWithSession: slot.forward('endsWithSession'),
   warmSessionAsync: slot.forward('warmSessionAsync'),
   // Who vouched for a session's latest sign-in — asked by the authorization

@@ -104,8 +104,9 @@ interface Asked {
   authorization: string;
   /** Whether a sign-on session is still live. */
   sessionIsLive(id: string): boolean;
-  /** Why the cell a person is homed in refuses them, or ''. */
-  homeRefusal(claims: Json): Promise<string>;
+  /** Why the cell a person is homed in refuses them, or null. */
+  homeRefusal(claims: Json):
+    Promise<{ why: string, unanswered: boolean } | null>;
 }
 
 /** What a token rests on, read again for every replacement. */
@@ -337,11 +338,11 @@ class TransactionToken {
     }
     const subject = read.claims;
     const home = subject.username
-      ? await asked.homeRefusal(subject) : '';
+      ? await asked.homeRefusal(subject) : null;
     if (home) {
       log.debug("Leaving TransactionToken.issue(). Home refused.");
-      return { refused: this.refuse('STS-AGENT-0653', 'invalid_request',
-        home) };
+      return { refused: this.refuse('STS-AGENT-0653', home.unanswered
+        ? 'temporarily_unavailable' : 'invalid_request', home.why) };
     }
     const origin = this.originOf(subject);
     if (origin.refused) {

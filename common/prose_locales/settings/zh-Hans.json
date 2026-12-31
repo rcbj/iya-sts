@@ -344,8 +344,8 @@
     "text": "在此时刻之前开始的会话已结束（毫秒）"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "由“会话”页面上的“结束所有会话”设置。在此时刻（自 1970 年起的毫秒数）之前开始的登录会话已结束。0 表示没有。"
+    "en": "38470416be07d650",
+    "text": "由“会话”页面上的“结束所有会话”设置。在此时刻（自 1970 年起的毫秒数）之前开始的登录会话已结束。0 表示没有。默认信任域的值对每个信任域都有效。"
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6460,8 +6460,8 @@
     "text": "保留的已终止令牌记录"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "一个领域最多可保留多少条已终止令牌的记录。当应用的注册被撤回或其条目被删除时写入一条记录，并保留到此前签发的任何内容都不再可能有效为止。保留数量达到此值时，客户端为自己进行的注册（RFC 7591，或通过 OpenID Federation）会以 temporarily_unavailable（STS-REG-0386）被拒绝。撤回或删除从不被拒绝，也不会为腾出空间而丢弃任何记录。在开放 RFC 7591 注册时，一个反复注册又删除自身的客户端可能将其填满，此后客户端为自己进行的每一次注册（包括通过 OpenID Federation 的注册）都会被拒绝，直到有记录过期；补救办法是调高此设置。"
+    "en": "c6e8543b5311dcfb",
+    "text": "一个领域最多可保留多少条已终止令牌的记录。当应用的注册被撤回、其条目被删除或其某个名称因编辑而被放弃时写入一条记录，并保留到此前签发的任何内容都不再可能有效为止。客户端名称的记录适用于其所有大小写形式，因此名称仅大小写不同的两个客户端共用一条。保留数量达到此值时，客户端为自己进行的注册（RFC 7591，或通过 OpenID Federation）会以 temporarily_unavailable（STS-REG-0386）被拒绝；由客户端或合作方驱动、本会写入新记录的写入（RFC 7592 更新、OpenID Federation 刷新）会被拒绝且不做任何更改（STS-REG-0392）；管理员的编辑则在超出上限时仍被接受并记入审计（STS-REG-0393）。撤回或删除从不被拒绝，也不会为腾出空间而丢弃任何记录。在开放 RFC 7591 注册时，一个反复注册又删除自身的客户端可能将其填满，此后客户端为自己进行的每一次注册（包括通过 OpenID Federation 的注册）都会被拒绝，直到有记录过期；补救办法是调高此设置。"
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11912,8 +11912,8 @@
     "text": "允许的文件系统根目录"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "文件系统目标可以在其下写入的绝对目录，以逗号分隔。留空则允许管理员指定的任何绝对路径。相对路径、越出其所在目录的路径，以及这些根目录之外的路径会被拒绝。"
+    "en": "f9c6123240fb5c57",
+    "text": "文件系统目标可以在其下写入的绝对目录，以逗号分隔。留空则允许管理员指定的任何绝对路径，这是开发模式的默认值。产品模式默认为 /usr/src/sts/data/audit-export 和 /var/log；在该默认值之前以其他路径保存的目标继续有效。相对路径、越出其所在目录的路径，以及这些根目录之外的路径会被拒绝。"
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "SPIRE 的 verify_client_ip：主机证书必须带有 source-address 关键选项，且代理的地址必须在其中。"
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "在节点证明中接受 SHA-1 和短 RSA 密钥"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "sshpop 和 tpm_devid 节点证明器是否接受基于 SHA-1 的签名和短于 2048 位的 RSA 密钥。SSH 主机密钥为 RSA 的 SPIRE 代理使用 SHA-1 签名，因此请为它开启此项，或为主机提供 ECDSA 或 Ed25519 主机密钥和证书。产品模式默认关闭，开发模式默认开启。"
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

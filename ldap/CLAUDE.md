@@ -3012,12 +3012,24 @@ submodule is used unmodified, so the list is kept here, on the underlying
 net/tls server's own `connection` / `secureConnection` event, which fires for
 every socket ldapjs then sets up.
 
-Three things about it:
+Four things about it:
 
 * **It is a Set of the SOCKETS and nothing else.** The bound DN is read off
   `socket.ldap.bindDN` at the moment somebody asks and never copied — ldapjs
   owns that value and re-binding on one connection changes it. A copy would be a
   second store of one fact, and the one that goes stale exactly when it matters.
+* **Whom it is bound as is the person, not the DN.** The person may be renamed
+  while connected, and somebody else given their name. `stampBound()` puts the
+  `entryUUID` of the entry whose credential was verified on the socket (another
+  cell that verified it says whose), and `boundAsNow()` answers the DN
+  that entry has now: for an operation (`boundDnOf()`) and for every list, a
+  worker's mirror and another node's rows included (`rowAsBoundNow()`). A name
+  another entry holds is nobody's there. One nobody holds is answered as it is,
+  so the sign-out after a deletion finds the connection. A directory that
+  cannot be read refuses the operation as `unavailable` (`withBoundNow()`,
+  which reads it once per operation, in the process that runs it), and a list
+  throws, so a sign-out says it was not done.
+  `tests/ldap_bound_person.js`.
 * **Removal is on `close`**, which node emits however a socket ended, so nothing
   is swept and a client that vanished leaves no row claiming to be signed in.
 * **`destroy()` and not `end()`.** `end()` sends a FIN and waits, and a client
@@ -3213,7 +3225,7 @@ parser at both ends" argument, transposed.
   connection closing without one: neither event crosses.
 * **The bind's effect on the SOCKET.** The DECISION crosses — the refused
   password, the credential check, both audit rows — and
-  `req.connection.stsBoundAt` and `publishConnectionsSoon()` stay in the front
+  `stampBound()` and `publishConnectionsSoon()` stay in the front
   process, applied by `applyOperationResult()` when the worker says the bind
   succeeded. Since #2603 the outcome also carries the MECHANISM the bind
   stamped (`stampBound()`), which the front process puts on the socket as
@@ -3418,6 +3430,78 @@ stacks — and it is one of the very few jobs that touch this directory's own
 socket at all (`sts_global_logout`'s bind over 389, above, is another).
 
 ---
+
+## AN APPLICATION'S NAMES ARE ITS OWN (#3586, 2026-12-29)
+
+**An agent is found on its host by any name its application goes by**, its
+`appIdentifier`, a `gnapInstanceId` or an `oauthClientId`
+(`common/agent_hosts.ts`, `hostsOfClient()`). So a name that a second
+application also took would put that application's agents on the first one's
+host, under that host's holds and supervisors. It would also leave the name on
+two hosts, so `hostForClient()` answers `''`. **`writeApplication()`, the LDAP
+add, modify and modifyDN therefore refuse a name that another application in
+the realm answers to** (`applicationNameClash()`, STS-AGENT-1030; an
+unreadable register is STS-AGENT-1031). The check is two map lookups on the
+listing (`everyForName()`, `everyForClientId()`), never a walk. An
+application's client id may be its own identifier.
+
+**Two OAuth client ids of two applications are not compared** here. That is
+STS-REG-0026's warning, as it was. **In practice a shared client id is
+usually refused anyway**: the first application to hold one is usually named
+by it (an RFC 7591 or OpenID Federation registration, or a create from the
+console), so the second application meets that application's identifier. **A seed is not checked**: it runs while
+this module loads, before the register can answer (`byService`,
+`!moduleLoaded`). **Where several processes write one store, each door
+claims the names first** (`directory_create_claims.ts`'s scope
+`directory.application-name`, which `/admin-api/applications` takes too) and
+runs the write again inside the claim, the same way the roster's claim does.
+An OpenID Federation registration takes the same claim on its client_id
+(`oauth2.ts`, `registerFederatedClient()`, STS-AGENT-1033), because that
+client_id is the remote Entity Identifier, a name another writer could be
+giving another application at the same moment. `writeApplication()` itself is
+synchronous and cannot wait for a claim, so its async callers take it.
+
+**On an application that a host with Agent Supervisors or operation classes
+of its own names, a change of those names is a Security Administrator's**
+(`ownRuleHostsOf()`; the classes since #3589 merged). **Under two-person
+approval it is REFUSED, at the console and `/admin-api` as on this socket,
+never held** (rcbj, 2026-12-30): holding it would add its operations to
+`DualControlRequest.operationId`, the published list of the acts an approval
+can carry, and that list does not grow. The console's four `repointRow`s are
+rows of `admin-core/dual_control.ts`'s `REFUSED` (STS-AGENT-1047), and this
+socket refuses the change while `admin.dualControl` is on
+(`repointLdapRefusal()`, STS-AGENT-1032); `securityNeedOf()` asks for the role
+where writes are authorized. **An add of an application that such a host
+already names, and a delete of one it names, are treated the same way**, as
+are the console's create, import and forget (`arrivalRow()`). A host keeps
+naming an application after the application is forgotten, so without this a
+forget followed by a create of the same identifier would be a re-point that
+no Security Administrator approved. **The way through is the host**: take its
+Agent Supervisors and operation classes away, or name another application on
+it (`updateAgentHost`, a held act a second administrator approves), make the
+change, and give the host its rules back. **The hosts are asked of the entry as it is
+and as it will be** (`repointLdapRefusal()`'s `afterDn`, `securityNeedOf()`'s
+`movedFrom`), so a rename that moves an entry INTO ou=applications counts too.
+**And by the identifier the registry finds it by** (`entryApplicationIdentifier()`):
+its appIdentifier, else the cn of its RDN, because `applicationDn()` files an
+application as cn=<identifier> and `applicationEntry()` finds it there first.
+An add with no appIdentifier is therefore treated as the application of its
+cn, not refused as nameless: it is that application to every reader of the registry, and
+refusing it here alone would leave the console and LDAP disagreeing about
+what the entry is. **The collision check reads the same identifier**
+(`applicationNamesBrought()`'s `beforeDn` and `afterDn`), so an add or a move
+in with no appIdentifier is refused (STS-AGENT-1030) when its cn is a name
+another application answers to. **And an application is a direct child of
+ou=applications** (`nestedUnderApplications()`): every one of these checks
+asks of those children, while the registry reads the whole subtree. So an
+LDAP add, modify or rename that would put an appIdentifier, a GNAP instance
+identifier or an OAuth client id on an entry below an application is
+refused, namingViolation (64, STS-AGENT-1034). An entry below one that
+carries none of them is still allowed. It answers to no name and finds no
+host, and `tests/ldap_application_registration.js` R4 adds one on purpose.
+No seed or code path writes one. Both checks
+run after the role-holder refusal, whose text says where the change is made.
+`tests/agent_application_names.js` holds every door.
 
 ## THREE ATTRIBUTES UNDER `ou=applications` NOW MEAN SOMETHING ONLY IN PAIRS (2026-09-01)
 
@@ -3981,8 +4065,8 @@ Unbind and its close are one row; every fact is the socket's own, so
 concurrent connections share nothing. **Only a connection bound as
 somebody**: anonymous and never-bound ones are nobody's session, as on
 /logout, and a health-checked directory would otherwise be all rows. **The
-identity is read at the end** (`socket.ldap.bindDN`, never copied), so A then
-B ends as B's; the mechanism is the last successful bind's `stampBound()`.
+identity is read at the end** (`socket.ldap.bindDN`, never copied, by the name
+its person has then), so A then B ends as B's; the mechanism is the last successful bind's `stampBound()`.
 The row is written in `inRealmOf(the bound DN)` — the realm of the bind it
 closes. **Not recorded**: a process exit (no `close` runs, and the store is
 closed), and the number of operations a connection ran (nothing counts
@@ -5249,7 +5333,15 @@ source scan quotes verbatim stays in that file.
 
 `pastedKeyRefusal()` refuses an add or a modify that puts a private key into an
 application attribute others read (`STS-REG-0382`), as the console does; a value
-already there can be taken off. `policyNames()` asks which groups a policy names
+already there can be taken off. **`flagRefusal()` is the same pattern for an
+application's true-or-false attributes (#3619, `STS-REG-0394`, 19)**: it asks
+`applications.flagWriteProblem()`, the console's own grammar, of the values a
+write ADDS, so an entry holding a wrong one can still be changed, and a second
+value beside the held one is refused, an empty one counted, because the registry
+reads the first value as stored. Both are asked by the add and modify
+handlers and not by `putEntry()`, so no internal writer meets them. An
+application's OTHER checked attributes are still not asked over LDAP.
+`policyNames()` asks which groups a policy names
 of the parsed document, so an escaped or CDATA name is the name the PDP
 compares.
 

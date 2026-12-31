@@ -29,9 +29,21 @@
 // WHAT CANNOT BE READ IS SAID TO BE SO, and is a refusal of another kind: the
 // gateway's client is told to try again, and not that its token is bad.
 //
-// WHOM THE QUESTION IS ABOUT. With an `act` it is the party that acts, the
-// outermost one, as an agent: who it acts for is the delegation's to say.
-// Without one it is the agent the token names, the person, or the client.
+// WHOM THE QUESTION IS ABOUT (#3683). With an `act`, it is the agent that
+// acts under the delegation the token was issued on: this realm's top-level
+// `actor` claim, where the token carries one, and otherwise the current
+// actor, the outermost `act.sub`. RFC 8693 section 4.1 lets a consumer
+// consider "the token's top-level claims and the party identified as the
+// current actor", and `actor` is a top-level claim. The two differ only
+// where a gateway registered as an application stands in for the agent:
+// the current actor is then the gateway's client, which holds no delegation,
+// and the agent is `actor`. The gateway is still checked: the current actor
+// has to be the client the token was issued to (`client_id`), and
+// `agent_decision.ts` refuses a client that is neither the agent's own nor
+// one the agent's application names in `oauthAgentGateway`. A NESTED `act`
+// IS NEVER READ: section 4.1 makes a prior actor informational only.
+// Without an `act`, it is the agent the token names, the person, or the
+// client.
 //
 // A library (rule 3). It registers nothing.
 // ---------------------------------------------------------------------------
@@ -372,15 +384,22 @@ class ExtAuthzToken {
   static asker(claims: Json): Asker {
     log.debug("Entering ExtAuthzToken.asker().");
     const act = claims.act;
-    const actor = act && typeof act === 'object' ? String(act.sub || '')
+    const current = act && typeof act === 'object' ? String(act.sub || '')
       : '';
-    const agent = actor || String(claims.sts_agent || '') ||
-      (claims.relationshipId ? String(claims.sub || '') : '');
-    if (act !== undefined && !actor) {
+    if (act !== undefined && !current) {
       log.debug("Leaving ExtAuthzToken.asker(). An act with nobody in it.");
       return ExtAuthzToken.refuse('token', ExtAuthzToken.CODE_INVALID,
                                   'an actor that is not named');
     }
+    const actor = current ? ExtAuthzToken.decisionSubject(claims) : '';
+    if (actor === null) {
+      log.debug("Leaving ExtAuthzToken.asker(). Acted by another client.");
+      return ExtAuthzToken.refuse('token', ExtAuthzToken.CODE_INVALID,
+        'an agent that acts through a party that is not the token\'s ' +
+        'client');
+    }
+    const agent = actor || String(claims.sts_agent || '') ||
+      (claims.relationshipId ? String(claims.sub || '') : '');
     if (agent) {
       const named: Json = {};
       [['delegation', claims.relationshipId], ['session', claims.sessionId],
@@ -403,6 +422,35 @@ class ExtAuthzToken {
       type: party.kind === 'person' ? 'user' : 'client', id: party.name } }
       : ExtAuthzToken.refuse('token', ExtAuthzToken.CODE_INVALID,
                              'about nobody of this realm');
+  }
+
+  /**
+   * The agent an access decision about a token with an `act` is about
+   * (#3683): its top-level `actor` claim where it names one, else the
+   * current actor, the outermost `act.sub`. Where the two differ, the
+   * current actor has to be the token's own client, by its client_id or its
+   * `urn:sts:client:` form: a gateway registered as an application stands
+   * in for the agent only as the client the token was issued to. Only the
+   * outermost `act` is read (RFC 8693 section 4.1).
+   *
+   * @param claims - the token's claims, with an `act` naming a party
+   * @returns the agent, or null where the current actor is another party
+   */
+  static decisionSubject(claims: Json): string | null {
+    log.debug("Entering ExtAuthzToken.decisionSubject().");
+    const current = String((claims.act && claims.act.sub) || '');
+    const actor = typeof claims.actor === 'string' ? claims.actor.trim()
+      : '';
+    if (!actor || actor === current) {
+      log.debug("Leaving ExtAuthzToken.decisionSubject(). The current " +
+                "actor.");
+      return current;
+    }
+    const client = String(claims.client_id || '');
+    const presents = !!client &&
+      (current === client || current === 'urn:sts:client:' + client);
+    log.debug("Leaving ExtAuthzToken.decisionSubject(). " + presents);
+    return presents ? actor : null;
   }
 
   /**

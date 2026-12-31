@@ -36,7 +36,8 @@
 //      issued on an approval is exchanged by, STS-AGENT-0984).
 //   5. The person who answered is the chain's principal: the person the
 //      chain begins with. A member of a backup group who answered gives no
-//      carry-over.
+//      carry-over. They are compared by SUBJECT, as a username can be given
+//      to somebody else while an approval lives.
 //
 // Holds, suspensions, revocations and compromise marks anywhere in the chain
 // are not decided here: the asking agent's own chain is the one every door
@@ -118,7 +119,7 @@ interface CarryDeps {
   approvals(): Json;
   agents(): Json;
   applications(): Json;
-  /** The username of the person the chain begins with, or ''. */
+  /** The subject of the person the chain begins with, or ''. */
   principalOf(relationshipId: string): string;
   /** Whether a resource is the service named, or under it. */
   under(resource: string, audience: string): boolean;
@@ -255,22 +256,31 @@ class AgentCarryOver {
     }
     // A request nobody answered yet has nobody to compare; the door says
     // it waits, and the answer is compared when it is used.
-    const answered = String(row.answeredBy || '');
-    if (answered) {
-      const principal = this.deps.principalOf(String(below.id));
-      if (!principal || principal.toLowerCase() !== answered.toLowerCase()) {
-        log.debug("Leaving AgentCarryOver.decide(). Another person.");
-        return AgentCarryOver.refusal(AgentCarryOver.CODE_NOT_PRINCIPAL,
-          'invalid_grant', 'The approval was not given by the person the ' +
-          'delegation begins with, so it does not carry over to the ' +
-          'gateway.');
-      }
+    if (row.answeredBy && !this.isPrincipal(row, String(below.id))) {
+      log.debug("Leaving AgentCarryOver.decide(). Another person.");
+      return AgentCarryOver.refusal(AgentCarryOver.CODE_NOT_PRINCIPAL,
+        'invalid_grant', 'The approval was not given by the person the ' +
+        'delegation begins with, so it does not carry over to the ' +
+        'gateway.');
     }
     log.debug("Leaving AgentCarryOver.decide(). It carries over.");
     return { ok: true, key: String(row.key), row: row,
              from: 'urn:uuid:' + approved.identity.replace(/^agent:/, ''),
              to: 'urn:uuid:' + gateway.identity.replace(/^agent:/, ''),
              approvedRelationshipId: String(above.id) };
+  }
+
+  // Whether the person who answered is the one the chain begins with. A row
+  // that does not say who they are, only what they were called, is nobody's:
+  // the name may be somebody else's by now.
+  private isPrincipal(row: Json, relationshipId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentCarryOver.isPrincipal().");
+    const principal = this.deps.principalOf(relationshipId).toLowerCase();
+    const yes = !!principal &&
+      principal === String(row.answeredSubject || '').toLowerCase();
+    log.debug("Leaving AgentCarryOver.isPrincipal(). " + yes);
+    return yes;
   }
 
   // A delegation as it is stored, whatever its state: whether it is live is
@@ -332,6 +342,42 @@ class AgentCarryOver {
       return names.indexOf(one) >= 0;
     });
     log.debug("Leaving AgentCarryOver.gatewayOf(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether a client may present a token for an agent (#3683): one of the
+   * agent's own active OAuth clients, or a gateway an application
+   * registered for one of them lists in `oauthAgentGateway`, by its
+   * client_id, its `urn:sts:client:` form or its application's identifier.
+   * The second is a gateway registered as an application, which stands in
+   * for the agent; a gateway also registered as an agent presents its own
+   * agent's token, and is the first.
+   *
+   * @param agent - the agent's identity (`agent:<uuid>`, or the uuid)
+   * @param clientId - the client the token was issued to
+   * @returns true when it may
+   * @throws Error when the agent's credentials could not be read
+   */
+  presents(agent: string, clientId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentCarryOver.presents().");
+    const own = this.clientsOf(agent);
+    if (own.indexOf(clientId) >= 0) {
+      log.debug("Leaving AgentCarryOver.presents(). Its own.");
+      return true;
+    }
+    const app = this.onlyFor(clientId);
+    const names = [clientId, CLIENT_URN + clientId].concat(
+      app && app.identifier ? [String(app.identifier)] : []);
+    const out = own.some((client: string): boolean => {
+      const mine = this.onlyFor(client);
+      return AgentCarryOver.listOf(mine && (mine.fields || {})
+        .oauthAgentGateway).some(function (one: string): boolean {
+        return names.indexOf(one) >= 0;
+      });
+    });
+    log.debug("Leaving AgentCarryOver.presents(). " + out);
     return out;
   }
 
@@ -425,5 +471,7 @@ export = {
   carried: (query: CarryQuery): Carried | NotCarried | null =>
     shared.carried(query),
   gatewayOf: (approved: string, gateway: string): boolean =>
-    shared.gatewayOf(approved, gateway)
+    shared.gatewayOf(approved, gateway),
+  presents: (agent: string, clientId: string): boolean =>
+    shared.presents(agent, clientId)
 };

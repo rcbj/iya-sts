@@ -344,8 +344,8 @@
     "text": "Las sesiones iniciadas antes de este instante han finalizado (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Lo define «Finalizar todas las sesiones» en la página Sesiones. Una sesión iniciada antes de este instante, en milisegundos desde 1970, ha finalizado. 0 significa que ninguna."
+    "en": "38470416be07d650",
+    "text": "Lo define «Finalizar todas las sesiones» en la página Sesiones. Una sesión iniciada antes de este instante, en milisegundos desde 1970, ha finalizado. 0 significa que ninguna. El valor del dominio predeterminado se aplica en todos los dominios."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6460,8 +6460,8 @@
     "text": "Constancias de tokens terminados que se conservan"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Cuántas constancias de tokens terminados puede conservar un dominio. Se escribe una constancia cuando se retira el registro de una aplicación o se elimina su entrada, y se conserva hasta que nada de lo emitido antes pueda seguir siendo válido. Mientras se conservan tantas, un registro que un cliente hace por sí mismo (RFC 7591, o mediante una federación OpenID) se rechaza con temporarily_unavailable (STS-REG-0386). Una retirada o una eliminación nunca se rechaza, y no se descarta ninguna constancia para hacer sitio. Con el registro RFC 7591 abierto, un cliente que se registra y se elimina una y otra vez puede llenarlo, y entonces todo registro que un cliente hace por sí mismo, incluido el de una federación OpenID, se rechaza hasta que caduquen constancias; el remedio es aumentar este ajuste."
+    "en": "c6e8543b5311dcfb",
+    "text": "Cuántas constancias de tokens terminados puede conservar un dominio. Se escribe una constancia cuando se retira el registro de una aplicación, se elimina su entrada o una edición abandona uno de sus nombres, y se conserva hasta que nada de lo emitido antes pueda seguir siendo válido. La constancia del nombre de un cliente vale para todas sus mayúsculas y minúsculas, de modo que dos clientes cuyos nombres solo difieren en ellas comparten una. Mientras se conservan tantas, un registro que un cliente hace por sí mismo (RFC 7591, o mediante una federación OpenID) se rechaza con temporarily_unavailable (STS-REG-0386), y una escritura que impulsa un cliente o un socio (una actualización RFC 7592, una actualización de federación OpenID) que escribiría una constancia nueva se rechaza y no cambia nada (STS-REG-0392); la edición de un administrador se acepta por encima del límite y se audita (STS-REG-0393). Una retirada o una eliminación nunca se rechaza, y no se descarta ninguna constancia para hacer sitio. Con el registro RFC 7591 abierto, un cliente que se registra y se elimina una y otra vez puede llenarlo, y entonces todo registro que un cliente hace por sí mismo, incluido el de una federación OpenID, se rechaza hasta que caduquen constancias; el remedio es aumentar este ajuste."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11912,8 +11912,8 @@
     "text": "Raíces de sistema de archivos permitidas"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Directorios absolutos bajo los que puede escribir un destino de sistema de archivos, separados por comas. Vacío permite cualquier ruta absoluta que nombre un administrador. Una ruta relativa, una ruta que sale de su directorio y una ruta fuera de estas raíces se rechazan."
+    "en": "f9c6123240fb5c57",
+    "text": "Directorios absolutos bajo los que puede escribir un destino de sistema de archivos, separados por comas. Vacío permite cualquier ruta absoluta que nombre un administrador, y es el valor predeterminado en desarrollo. En modo producto los valores predeterminados son /usr/src/sts/data/audit-export y /var/log; un destino guardado con otra ruta antes de ese valor sigue funcionando. Una ruta relativa, una ruta que sale de su directorio y una ruta fuera de estas raíces se rechazan."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "El verify_client_ip de SPIRE: el certificado de host debe llevar una opción crítica source-address y la dirección del agente debe estar en ella."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Aceptar SHA-1 y claves RSA cortas en la atestación de nodos"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Si los atestadores de nodo sshpop y tpm_devid aceptan una firma sobre SHA-1 y una clave RSA de menos de 2048 bits. Un agente SPIRE cuya clave de host SSH es RSA firma sobre SHA-1, así que actívelo para él, o dé al host una clave de host y un certificado ECDSA o Ed25519. El valor predeterminado es desactivado en modo producto y activado en desarrollo."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

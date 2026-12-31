@@ -1724,7 +1724,6 @@ var config = {
     skipTlsVerification: false,                                                                                    // Skip TLS verification (development only)
     caFile: "",                                                                                                    // CA certificates file
     allowPrivateDestinations: false,                                                                               // Allow private addresses
-    fileRoots: "",                                                                                                 // Allowed filesystem roots
     redactKeys: "password,secret,token,authorization,client_secret,assertion,access_token,refresh_token,id_token"  // Attributes never exported
   },
 

@@ -624,7 +624,7 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0053` | What this cell held for a person homed elsewhere could not be ended when their home said to. | — |
 | `STS-CELL-0054` | Another cell sent a change to an attribute of a person homed here that no other cell may write (a credential, the name, the entryUUID, memberOf); refused. | — |
 | `STS-CELL-0055` | A cell holding a person's exported session could not be told to end it; it finds out at its next check against home. | — |
-| `STS-CELL-0056` | The home cell of a projected person could not be reached to confirm the account; refused fail-closed, or allowed within cells.failOpenGraceS when cells.homeUnreachable is fail-open. | — |
+| `STS-CELL-0056` | The home cell of a projected person could not be reached to confirm the account; refused fail-closed, or allowed within cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a SAML query about a person who is no longer held here, or who could not be looked up, in a deployment of any number of cells. | — |
 | `STS-CELL-0060` | An inter-cell delivery was not sent: the outbound kill switch is on. | — |
 | `STS-CELL-0061` | An inter-cell delivery names no cell this service has; it is dead-lettered. | — |
 | `STS-CELL-0062` | An inter-cell delivery could not be prepared; it is dead-lettered. | — |
@@ -2854,8 +2854,10 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1061` | Not every token of an application whose registration was withdrawn or whose entry was deleted could be read to be revoked. Those that could be are revoked, the act went on, and the rest are refused where they are used. | none — logged; the act answers as it does |
 | `STS-OAUTH-1062` | An access token was refused because whether its client's tokens ended could not be asked: the check that answers it was not installed in this process. In product mode a check that cannot be read refuses; the service does not start a stack without it, so this is a module loaded on its own. | HTTP 401 invalid_token (RFC 6750 section 3.1), or the door's own refusal of a token |
 | `STS-OAUTH-1063` | A token was not issued because what it would be issued from descends from more clients than one token may carry (16): an exchange, a Native SSO exchange, an UMA claim token, a GNAP user assertion or a GNAP derivation at the end of a long chain of clients. Each client it descends from is asked at every use, so the list is bounded, and none is dropped to fit. | invalid_request (HTTP 400) for a token exchange, a Native SSO exchange and a GNAP grant or derivation, invalid_grant for any other grant |
-| `STS-OAUTH-1130` | A token exchange was refused for now because the token register, which says whom a subject_token with a pairwise or an ephemeral subject is about, could not be read. Nothing was issued, and the same request works once the store answers. | HTTP 503 temporarily_unavailable |
-| `STS-OAUTH-1131` | A token exchange was refused because its subject_token, with a pairwise or an ephemeral subject, is about nobody the directory holds: the person was deleted, or, in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1130` | A token request or an introspection was refused for now because whom it is about could not be read: the person a token or a stored grant names by subject, or the token register's row for a subject_token with a pairwise or an ephemeral subject. Nothing was issued, and the same request works once the store answers. An authorization code is spent all the same. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
+| `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
+| `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
 
 ## STS-SAML
 
@@ -3392,6 +3394,7 @@ Raised from: federation/.
 | `STS-FED-0273` | A plain OAuth 2.0 partner's JWT access token verified, and its aud does not contain the relationship's fedAccessTokenAudience: RFC 9068 section 4 step 4. The partner minted it for another resource (#2980). Refused in every mode. | HTTP 401 page |
 | `STS-FED-0274` | A plain OAuth 2.0 partner's JWT access token arrived at a relationship with no fedAccessTokenAudience, so RFC 9068 section 4 step 4 has nothing to hold its aud to (#2980). readinessOf() names the field once fedJwks or fedJwksUri is set; this is the sign-in that began before it was cleared. | HTTP 401 page |
 | `STS-FED-0275` | An address a relationship would send a person's browser to (fedSsoUrl, fedSloUrl, or one a partner's document names) is not an absolute http or https URL. It is not written, and not followed. | refused; HTTP 502 at a sign-in |
+| `STS-FED-0276` | A partner's answer at an assertion consumer service, or its SAML sign-out message, was refused because the request did not arrive under one of this service's own names: its Host (or a trusted proxy's X-Forwarded-Host) is not a bare host[:port], or, in product with no public base URL pinned, its host is not one of tls.hostnames or tls.ips. A SAML or WS-Federation response to a relationship with a fedLocalEntityId is checked against that instead; a sign-out message and an OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse or AT Protocol answer are not. | HTTP 401 page at an assertion consumer service; HTTP 403 at the single logout service |
 
 ## STS-OIDFED
 
@@ -5352,6 +5355,8 @@ Raised from: gnap/.
 | `STS-GNAP-0911` | A GNAP error response carried an error code models/gnap/gnap.tsp does not declare (#1579). The response is sent as it was built; the code is to be declared, with the document that defines it. | none (recorded only; the response is unchanged) |
 | `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 | `STS-GNAP-0913` | A conditional access policy caps a GNAP application to a list of scopes that names none of the rights its access token was approved for; the token was left out of the response. | — |
+| `STS-GNAP-0914` | A GNAP grant or token was not continued, rotated or derived from, because its resource owner is nobody the directory holds now, or could not be read. | HTTP 401, or 503 where they could not be read |
+| `STS-GNAP-0915` | A GNAP grant or token was not used, because the sign-on session it was approved on ended when every session in the realm was ended (authn.sessionsEndedBefore). | HTTP 400 invalid_continuation; at introspection, inactive |
 
 ## STS-DEVICE
 
@@ -6807,6 +6812,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
 | `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-1142` | Two-person approval is on, and an administrator role's group was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1162` | A token was not restored: it ended when every session in the realm was ended (authn.sessionsEndedBefore), and stays refused. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1163` | Every session was ended and this service refuses the tokens that ended with them, but not every one could be read to be put on the status list, which another cell and a resource server read. Revoke every token on the Tokens page as well. | an error log line, and the act's message |
 
 ## STS-API
 
@@ -7349,6 +7356,9 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0383` | More than one application declares a WS-Federation wtrealm in wsfedRealm, so none of them is taken for it: its certificate, addresses and settings are not used. Remove the realm from all but one. | none — a log line |
 | `STS-REG-0386` | A registration a client makes for itself (RFC 7591, or through an OpenID Federation) was refused: the realm holds applications.tokenEndsMax records of ended tokens. A withdrawal or a deletion is never refused; the records go as the sweep removes them. | RFC 7591 section 3.2.2 has no error for it; temporarily_unavailable, 503 |
 | `STS-REG-0387` | A create or an edit of an application gave as its oauthClientId a name this service puts on a token issued to no client (an OpenID4VCI wallet that named none). No application may hold one. Nothing was written. | HTTP 400 |
+| `STS-REG-0391` | A write of an application entry was refused: it gives up a name the entry answered to (its identifier, a client_id, its SAML entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the end of what was issued under that name could not be recorded. Nothing was changed. | the door's own refusal; LDAP unavailable (52) |
+| `STS-REG-0392` | A write of an application entry was refused: it gives up a name no record of ended tokens holds yet, and the realm already holds applications.tokenEndsMax of them. A deletion is still taken. Nothing was changed. | the door's own refusal; LDAP adminLimitExceeded (11) |
+| `STS-REG-0393` | An administrator's write of an application entry gave up a name while the realm held applications.tokenEndsMax records of ended tokens. It was taken, and the record written over the bound, which bounds only the writes a remote party drives. Raise the setting if this recurs. | none — audited; the write is taken |
 
 ## STS-DBG
 

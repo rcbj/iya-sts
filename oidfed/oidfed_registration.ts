@@ -452,6 +452,26 @@ class OidfedRegistration {
   // which was accepted because the client was already registered.
   // -------------------------------------------------------------------------
   /**
+   * This OP's Entity Identifier, as a registration proof or request must
+   * name it: only where it is one of this service's own names
+   * (`helpers.ownAudiences()`), since an unpinned one is read off the
+   * request's host; '' otherwise, which no `aud` names.
+   *
+   * @param req - the registration's request
+   * @returns the Entity Identifier, or ''
+   */
+  private ownOpId(req: Req): string {
+    const { log, oidfed } = this.deps;
+    log.debug("Entering OidfedRegistration.ownOpId().");
+    const id = String(oidfed().entityId(req) || '');
+    const own = helpers.ownAudiences(req, [id]);
+    const out = own.ok && own.audiences.length ? id : '';
+    log.debug("Leaving OidfedRegistration.ownOpId(). " + (out ? 'Own.' :
+              'Not an own name.'));
+    return out;
+  }
+
+  /**
    * Checks the claims of a registration proof (12.1.1.1, 12.1.1.2): audienced
    * to this OP alone, issued by the relying party, with a `jti` and an `exp`; a
    * request object names the RP as client_id and carries no `sub`, an
@@ -685,7 +705,7 @@ class OidfedRegistration {
    * without redirecting
    */
   async automatic(req: Req, clientId: string, proof: Json): Promise<Outcome> {
-    const { log, oidfed, oauth2 } = this.deps;
+    const { log, oauth2 } = this.deps;
     log.debug("Entering OidfedRegistration.automatic(). " + clientId);
     const p = proof || {};
     const jwt = p.request ? String(p.request) : String(p.clientAssertion || '');
@@ -723,7 +743,7 @@ class OidfedRegistration {
       log.debug("Leaving OidfedRegistration.automatic(). No keys.");
       return keys;
     }
-    const opId = oidfed().entityId(req);
+    const opId = this.ownOpId(req);
     const checked = await this.verifyProof(jwt, kind, keys, clientId, opId);
     if (!checked.ok) {
       this.refused(clientId, String(checked.description),
@@ -826,7 +846,7 @@ class OidfedRegistration {
                          '(12.2.1).');
     }
     const clientId = read.claims.iss;
-    const opId = oidfed().entityId(req);
+    const opId = this.ownOpId(req);
     if (!Array.isArray(read.claims.authority_hints) ||
         !read.claims.metadata || !read.claims.metadata.openid_relying_party) {
       log.debug("Leaving OidfedRegistration.explicit(). Claims missing.");

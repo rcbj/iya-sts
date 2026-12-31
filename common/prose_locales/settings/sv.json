@@ -344,8 +344,8 @@
     "text": "Sessioner som startade före denna tidpunkt har avslutats (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Sätts av Avsluta alla sessioner på sidan Sessioner. En inloggningssession som startade före denna tidpunkt, i millisekunder sedan 1970, har avslutats. 0 betyder ingen."
+    "en": "38470416be07d650",
+    "text": "Sätts av Avsluta alla sessioner på sidan Sessioner. En inloggningssession som startade före denna tidpunkt, i millisekunder sedan 1970, har avslutats. 0 betyder ingen. Standardsfärens värde gäller i alla sfärer."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6460,8 +6460,8 @@
     "text": "Uppgifter om avslutade token som hålls"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Hur många uppgifter om avslutade token en sfär får hålla. En uppgift skrivs när en applikations registrering återkallas eller dess post tas bort, och hålls tills inget som utfärdats tidigare fortfarande kan vara giltigt. Medan så många hålls avvisas en registrering som en klient gör för sig själv (RFC 7591, eller via en OpenID Federation) med temporarily_unavailable (STS-REG-0386). Ett återkallande eller en borttagning avvisas aldrig, och ingen uppgift släpps för att göra plats. Med öppen RFC 7591-registrering kan en klient som registrerar och tar bort sig själv om och om igen fylla den, och då avvisas varje registrering som en klient gör för sig själv, även via en OpenID Federation, tills uppgifter löper ut; botemedlet är att höja den här inställningen."
+    "en": "c6e8543b5311dcfb",
+    "text": "Hur många uppgifter om avslutade token en sfär får hålla. En uppgift skrivs när en applikations registrering återkallas, dess post tas bort eller ett av dess namn ges upp genom en redigering, och hålls tills inget som utfärdats tidigare fortfarande kan vara giltigt. Uppgiften för ett klientnamn gäller för alla dess skiftlägen, så två klienter vars namn bara skiljer sig i skiftläge delar en. Medan så många hålls avvisas en registrering som en klient gör för sig själv (RFC 7591, eller via en OpenID Federation) med temporarily_unavailable (STS-REG-0386), och en skrivning som en klient eller en partner driver (en RFC 7592-uppdatering, en OpenID Federation-uppdatering) som skulle skriva en ny uppgift avvisas och ändrar ingenting (STS-REG-0392); en administratörs redigering tas emot över gränsen och granskas (STS-REG-0393). Ett återkallande eller en borttagning avvisas aldrig, och ingen uppgift släpps för att göra plats. Med öppen RFC 7591-registrering kan en klient som registrerar och tar bort sig själv om och om igen fylla den, och då avvisas varje registrering som en klient gör för sig själv, även via en OpenID Federation, tills uppgifter löper ut; botemedlet är att höja den här inställningen."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11912,8 +11912,8 @@
     "text": "Tillåtna filsystemsrötter"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absoluta kataloger som ett filsystemsmål får skriva under, åtskilda med kommatecken. Tom tillåter varje absolut sökväg en administratör anger. En relativ sökväg, en sökväg som klättrar ur sin katalog, och en sökväg utanför dessa rötter vägras."
+    "en": "f9c6123240fb5c57",
+    "text": "Absoluta kataloger som ett filsystemsmål får skriva under, åtskilda med kommatecken. Tom tillåter varje absolut sökväg en administratör anger, vilket är standard i utvecklingsläge. I produktläge är standard /usr/src/sts/data/audit-export och /var/log; ett mål som sparades med en annan sökväg före den standarden fortsätter att fungera. En relativ sökväg, en sökväg som klättrar ur sin katalog, och en sökväg utanför dessa rötter vägras."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "SPIRE:s verify_client_ip: värdcertifikatet måste ha ett kritiskt source-address-alternativ och agentens adress måste finnas i det."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Godta SHA-1 och korta RSA-nycklar vid nodattestering"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Om nodattesterarna sshpop och tpm_devid godtar en signatur över SHA-1 och en RSA-nyckel under 2048 bitar. En SPIRE-agent vars SSH-värdnyckel är RSA signerar över SHA-1, så slå på detta för den, eller ge värden en ECDSA- eller Ed25519-värdnyckel med certifikat. Standard är av i produktläge och på i utvecklingsläge."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

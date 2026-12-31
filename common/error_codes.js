@@ -3102,7 +3102,9 @@ const CODES = [
   { code: 'STS-CELL-0056',
     summary: 'The home cell of a projected person could not be reached to ' +
       'confirm the account; refused fail-closed, or allowed within ' +
-      'cells.failOpenGraceS when cells.homeUnreachable is fail-open.',
+      'cells.failOpenGraceS when cells.homeUnreachable is fail-open. Also a ' +
+      'SAML query about a person who is no longer held here, or who could ' +
+      'not be looked up, in a deployment of any number of cells.',
     spec: '' },
   { code: 'STS-CELL-0060',
     summary: 'An inter-cell delivery was not sent: the outbound kill switch ' +
@@ -14226,18 +14228,35 @@ const CODES = [
     spec: 'draft-ietf-oauth-client-id-metadata-document-03 section 5; 401 ' +
       'invalid_client' },
   { code: 'STS-OAUTH-1130',
-    summary: 'A token exchange was refused for now because the token ' +
-      'register, which says whom a subject_token with a pairwise or an ' +
-      'ephemeral subject is about, could not be read. Nothing was issued, ' +
-      'and the same request works once the store answers.',
+    summary: 'A token request or an introspection was refused for now ' +
+      'because whom it is about could not be read: the person a token or a ' +
+      'stored grant names by subject, or the token register\'s row for a ' +
+      'subject_token with a pairwise or an ephemeral subject. Nothing was ' +
+      'issued, and the same request works once the store answers. An ' +
+      'authorization code is spent all the same.',
     spec: 'HTTP 503 temporarily_unavailable' },
   { code: 'STS-OAUTH-1131',
-    summary: 'A token exchange was refused because its subject_token, with ' +
-      'a pairwise or an ephemeral subject, is about nobody the directory ' +
-      'holds: the person was deleted, or, in product, the token register ' +
-      'does not say whom the token is about and its sign-on session has ' +
-      'ended.',
+    summary: 'A token request was refused because its subject_token, its ' +
+      'actor_token or the code, device code, CIBA request or offer it ' +
+      'redeems is about nobody the directory holds: the person was ' +
+      'deleted, or, for a pairwise or an ephemeral subject in product, the ' +
+      'token register does not say whom the token is about and its sign-on ' +
+      'session has ended.',
     spec: 'invalid_grant (HTTP 400)' },
+  { code: 'STS-OAUTH-1132',
+    summary: 'A request that authenticates or is granted with an assertion ' +
+      '(a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 ' +
+      'assertion) arrived with a Host, or a trusted proxy\'s ' +
+      'X-Forwarded-Host, that is not a bare host[:port] (or a scheme that ' +
+      'is not http or https), so nothing built ' +
+      'from it can name this service as the assertion\'s audience.',
+    spec: 'invalid_request (HTTP 400)' },
+  { code: 'STS-OAUTH-1135',
+    summary: 'An authorization code, a device code, a CIBA request or ' +
+      'a credential offer was granted on a sign-on session that ended when ' +
+      'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
+      'it was not redeemed.',
+    spec: 'invalid_grant (HTTP 400) at the token endpoint' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -16949,6 +16968,18 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0276',
+    summary: 'A partner\'s answer at an assertion consumer service, or ' +
+      'its SAML sign-out message, was refused because the request did not ' +
+      'arrive under one of this service\'s own names: its Host (or a ' +
+      'trusted proxy\'s X-Forwarded-Host) is not a bare host[:port], or, in ' +
+      'product with no public base URL pinned, its host is not one of ' +
+      'tls.hostnames or tls.ips. A SAML or WS-Federation response to a ' +
+      'relationship with a fedLocalEntityId is checked against that ' +
+      'instead; a sign-out message and an OAuth 2.0, OpenID Connect, ' +
+      'OpenID 2.0, Discourse or AT Protocol answer are not.',
+    spec: 'HTTP 401 page at an assertion consumer service; HTTP 403 at ' +
+      'the single logout service' },
   { code: 'STS-FED-0300',
     summary: 'No client metadata document is published at this address ' +
       '(#3516). One is served only for a usable OpenID Connect ' +
@@ -21197,6 +21228,13 @@ const CODES = [
       'tries again at its next run; once the old one expires every caller ' +
       'refuses the listener.',
     spec: 'an error log line' },
+  { code: 'STS-SPIFFE-0162',
+    summary: 'An sshpop or tpm_devid attestation was refused because a key ' +
+      'or signature in it is too weak to rely on: SHA-1 (an ssh-rsa ' +
+      'signature, or an attestation key that signs over SHA-1) or an RSA ' +
+      'key under 2048 bits (ASVS 5.0.0 11.4.3). ' +
+      'spiffe.allowWeakAttestation admits it.',
+    spec: 'gRPC PERMISSION_DENIED' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -26232,6 +26270,16 @@ const CODES = [
       'for, or not all of those of a transaction a person approved; the ' +
       'token was left out of the response.',
     spec: '' },
+  { code: 'STS-GNAP-0914',
+    summary: 'A GNAP grant or token was not continued, rotated or derived ' +
+      'from, because its resource owner is nobody the directory holds now, ' +
+      'or could not be read.',
+    spec: 'HTTP 401, or 503 where they could not be read' },
+  { code: 'STS-GNAP-0915',
+    summary: 'A GNAP grant or token was not used, because the sign-on ' +
+      'session it was approved on ended when every session in the realm was ' +
+      'ended (authn.sessionsEndedBefore).',
+    spec: 'HTTP 400 invalid_continuation; at introspection, inactive' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -29066,6 +29114,131 @@ const CODES = [
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
+  { code: 'STS-AGENT-1024',
+    summary: 'A token exchange by an application an agent\'s application ' +
+      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'stand in on. The delegation the subject token was issued on, or one ' +
+      'above it, is not live; the agent is not its delegate; the token is ' +
+      'about somebody the delegation\'s chain does not begin with, by its ' +
+      'username or its sub; or the agent\'s own token with nobody present ' +
+      'is on a delegation that does not let it run so (#3028).',
+    spec: 'RFC 8693 section 2.2.2 (invalid_request)' },
+  { code: 'STS-AGENT-1030',
+    summary: 'A write was refused because it gave an application an ' +
+      'identifier, a GNAP instance identifier or an OAuth client id that ' +
+      'is already a name of another application in the realm, so an ' +
+      'agent\'s credential would answer for both (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP constraintViolation ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1031',
+    summary: 'A write that gives an application a name was refused because ' +
+      'whether another application already answers to it could not be ' +
+      'read (#3586).',
+    spec: 'HTTP 400 on /admin-api/applications; LDAP unavailable ' +
+      '(RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1032',
+    summary: 'An LDAP write that changes the identifier, a GNAP instance ' +
+      'identifier or an OAuth client id of an application bound to an ' +
+      'agent host naming Agent Supervisors or operation classes of its ' +
+      'own (#3584) was refused while ' +
+      'two-person approval is on; the console and /admin-api refuse it too ' +
+      '(STS-AGENT-1047) (#3586). An add of an application such a host ' +
+      'already names, and a delete of one it names, are refused the same ' +
+      'way.',
+    spec: 'LDAP unwillingToPerform (RFC 4511 section 4.1.9)' },
+  { code: 'STS-AGENT-1033',
+    summary: 'An OpenID Federation registration could not claim its ' +
+      'client_id as an application name across the processes that write ' +
+      'one store: another writer held it past the wait, the coordination ' +
+      'store could not be asked, or the name is longer than it holds. ' +
+      'Nothing was registered (#3586).',
+    spec: 'HTTP 503 temporarily_unavailable, or 400 ' +
+      'invalid_client_metadata for a name too long' },
+  { code: 'STS-AGENT-1034',
+    summary: 'An LDAP add, modify or rename would have put an ' +
+      'appIdentifier, a GNAP instance identifier or an OAuth client id on ' +
+      'an entry below an application entry, not directly under ' +
+      'ou=applications, where every check of an application\'s names and ' +
+      'agent hosts is made; it was refused (#3586).',
+    spec: 'LDAP namingViolation (RFC 4511 section 4.1.9)' },
+  // 1014-1019 and 1025-1029 are taken by work on other branches.
+  { code: 'STS-AGENT-1035',
+    summary: 'An agent\'s JWT-SVID did not verify: not signed by a trust ' +
+      'domain this realm holds a bundle for, expired, without an exp, or ' +
+      'not addressed to this realm\'s configured token endpoint or issuer ' +
+      '(#3597, common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1036',
+    summary: 'A verified JWT-SVID names no active credential of exactly one ' +
+      'active agent: no agent records the SPIFFE ID, the credential is ' +
+      'suspended or revoked, the agent may not act, or the entry changed ' +
+      'between the register\'s check and its read (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1037',
+    summary: 'The agent a JWT-SVID names runs on no agent host here: it has ' +
+      'no active binding to a client id of a host\'s application (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1038',
+    summary: 'An agent proved itself, and it has no active binding to a ' +
+      'client id of the host whose application is the client that ' +
+      'authenticated (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1039',
+    summary: 'A client whose host runs several agents sent no proof of ' +
+      'which agent it is; once a second agent is on a host, every agent on ' +
+      'it proves itself with its own credential (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1040',
+    summary: 'No agent runs on a host whose application is this client, or ' +
+      'no one host names it (#3597). A door that also serves ordinary ' +
+      'clients reads this as "not an agent\'s client".',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1041',
+    summary: 'A client sent no proof, and the one agent on its host may not ' +
+      'act now: the agent, or its binding to the host\'s client, is not ' +
+      'active (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1042',
+    summary: 'An agent offered a proof of a kind this release does not ' +
+      'check yet (an actor_token signed with its own key, mutual TLS with ' +
+      'its own certificate, or its own key as the DPoP key); only a ' +
+      'JWT-SVID is checked so far (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1043',
+    summary: 'An agent\'s proof was asked about with no client named, or a ' +
+      'proof that is not an object of a known kind (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1044',
+    summary: 'Which agent a proof or a client names could not be read: the ' +
+      'agent register, a host, an entry\'s credentials or the realm did not ' +
+      'answer, so nothing was decided (#3597).',
+    spec: 'refused at the door that asked, as an unreadable register' },
+  { code: 'STS-AGENT-1045',
+    summary: 'A JWT-SVID was presented to a realm that pins neither its ' +
+      'public base URL (global.publicBaseUrl or its advertised listener\'s) ' +
+      'nor its issuer (oauth2.issuer), so it has no audience an SVID can be ' +
+      'addressed to (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1046',
+    summary: 'An agent\'s proof was asked about in a realm other than the ' +
+      'one the request came to (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1047',
+    summary: 'Two-person approval is on, and an /admin-api act would have ' +
+      'changed the identifier, a GNAP instance identifier or an OAuth ' +
+      'client id of an application, or created, imported or deleted one, ' +
+      'that an agent host naming Agent Supervisors or operation classes of ' +
+      'its own names (#3584), moving agents onto or off it. It is refused, ' +
+      'not held: first change that host (take its supervisors and classes ' +
+      'away, or name another application on it), which a second ' +
+      'administrator approves, then make the change (#3586).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-AGENT-1054',
+    summary: 'A question about an agent was refused because the token it ' +
+      'was asked for came through a client that is neither one of the ' +
+      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
+      'names in oauthAgentGateway (#3683).',
+    spec: 'AuthZEN decision false; ext_authz denied' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -36054,6 +36227,16 @@ const CODES = [
       'not a list of entries that each name one issuer. Nothing ' +
       'was changed.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1162',
+    summary: 'A token was not restored: it ended when every session in the ' +
+      'realm was ended (authn.sessionsEndedBefore), and stays refused.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
+  { code: 'STS-ADMIN-1163',
+    summary: 'Every session was ended and this service refuses the tokens ' +
+      'that ended with them, but not every one could be read to be put on ' +
+      'the status list, which another cell and a resource server read. ' +
+      'Revoke every token on the Tokens page as well.',
+    spec: 'an error log line, and the act\'s message' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -38536,6 +38719,33 @@ const CODES = [
       'with no query, no fragment, no user information, no comma and no ' +
       'white space, written in its canonical spelling) (#3517).',
     spec: 'HTTP 400 (the management API)' },
+  { code: 'STS-REG-0391',
+    summary: 'A write of an application entry was refused: it gives up a ' +
+      'name the entry answered to (its identifier, a client_id, its SAML ' +
+      'entityID, a WS-Trust AppliesTo or a WS-Federation realm), and the ' +
+      'end of what was issued under that name could not be recorded. ' +
+      'Nothing was changed.',
+    spec: 'the door\'s own refusal; LDAP unavailable (52)' },
+  { code: 'STS-REG-0392',
+    summary: 'A write of an application entry was refused: it gives up a ' +
+      'name no record of ended tokens holds yet, and the realm already ' +
+      'holds applications.tokenEndsMax of them. A deletion is still ' +
+      'taken. Nothing was changed.',
+    spec: 'the door\'s own refusal; LDAP adminLimitExceeded (11)' },
+  { code: 'STS-REG-0393',
+    summary: 'An administrator\'s write of an application entry gave up a ' +
+      'name while the realm held applications.tokenEndsMax records of ' +
+      'ended tokens. It was taken, and the record written over the bound, ' +
+      'which bounds only the writes a remote party drives. Raise the ' +
+      'setting if this recurs.',
+    spec: 'none — audited; the write is taken' },
+  { code: 'STS-REG-0394',
+    summary: 'A write of an application\'s true-or-false attribute was ' +
+      'refused: the value is neither, or an LDAP add would have given it a ' +
+      'second one. Such a value used to be stored and read as not set. ' +
+      'Write TRUE or FALSE, replacing the value held, or clear the ' +
+      'attribute (#3619).',
+    spec: 'LDAP constraintViolation (19); HTTP 400 (the management API)' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

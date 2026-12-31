@@ -293,6 +293,47 @@ function childMain() {
          JSON.stringify([disabled.message, afterDisable]));
     accountState.setDisabled(BEN, false, { actor: 'a test' });
 
+    // --- F3. every session ended ---------------------------------------------
+    // The grant approved on a session before the act is over at use, its token
+    // with it, also once the grant is pruned; one approved on no session, or
+    // after the act, is not. A JWT token's record is refused by the instant.
+    const config = require(ROOT + '/common/config');
+    const allSession = signIn(CAT);
+    const onSession = grantFor(CAT, allSession);
+    const onNone = grantFor(CAT, null);
+    const laterOne = grantFor(CAT, allSession);
+    const instant = Date.now() + 5;
+    laterOne.grant.ro.decidedAt = instant;
+    store.saveGrant(laterOne.grant, 'test');
+    const jwtJti = mintOauth(CAT, 'GNAP', allSession);
+    const machineJti = mintOauth(CAT, 'GNAP', null);
+    const prunedRecord = Object.assign({}, store.tokenByJti(onSession.jti),
+      { grantId: 'gone', signOn: revocation.signOnOf(onSession.grant) });
+    const codeAt = function (problem) {
+      return (problem || {}).code || 'live';
+    };
+    const judge = function () {
+      return [revocation.grantProblem(onSession.grant),
+              revocation.tokenProblem(store.tokenByJti(onSession.jti)),
+              revocation.tokenProblem(prunedRecord),
+              revocation.grantProblem(onNone.grant),
+              revocation.tokenProblem(store.tokenByJti(laterOne.jti))]
+        .map(codeAt).concat([present(rs, onSession.value).ok,
+                             present(rs, laterOne.value).ok,
+                             stats.isRevoked(jwtJti),
+                             stats.isRevoked(machineJti)]).join();
+    };
+    const beforeAct = judge();
+    config.setOverride('authn.sessionsEndedBefore', String(instant));
+    const afterAct = judge();
+    config.clearOverride('authn.sessionsEndedBefore');
+    note(beforeAct === 'live,live,live,live,live,true,true,false,false' &&
+         afterAct === 'STS-GNAP-0915,STS-GNAP-0915,STS-GNAP-0915,live,live,' +
+           'false,true,true,false',
+         'F3. every session ended, a grant approved on one before the act is ' +
+         'refused with its tokens, and no other is',
+         JSON.stringify([beforeAct, afterAct]));
+
     // --- G. the application entry -------------------------------------------
     const catSession = signIn(CAT);
     const byValue = grantFor(CAT, catSession);

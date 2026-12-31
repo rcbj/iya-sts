@@ -191,6 +191,9 @@ class AuditExport {
   // Open file handles, keyed by realm and destination. A socket is not a
   // row, so it lives on the process (`CLAUDE.md`, *One front process*).
   private readonly files = new Map<string, Json>();
+  // The stored paths outside the default roots already said (`checkPath()`):
+  // one per stored file destination.
+  private readonly outsideSaid = new Set<string>();
 
   /**
    * @param deps - log, stores, and the clients a test can replace
@@ -877,7 +880,7 @@ class AuditExport {
   async sendFile(dest: Json, event: Json): Promise<SendResult> {
     const { log: logger, fs: files } = this.deps;
     logger.debug("Entering AuditExport.sendFile(). " + dest.id);
-    const checked = this.checkPath(dest.path);
+    const checked = this.checkPath(dest.path, dest.path);
     if (!checked.ok) {
       logger.debug("Leaving AuditExport.sendFile(). Path refused.");
       return this.failed('pause', 'STS-AUDIT-0004', checked.why);
@@ -2615,7 +2618,9 @@ class AuditExport {
           return this.refusal('STS-AUDIT-0001',
             'The rotation size cannot be negative.');
         }
-        const checked = this.checkPath(dest.path);
+        const checked = this.checkPath(dest.path,
+          String((existing && existing.type === 'file' &&
+                  existing.path) || ''));
         if (!checked.ok) {
           logger.debug("Leaving AuditExport.fillTyped(). Path refused.");
           return this.refusal('STS-AUDIT-0004', checked.why);
@@ -3172,10 +3177,15 @@ class AuditExport {
    * Checks a filesystem path: absolute, no `..`, and under the configured
    * roots when there are any.
    *
+   * THE DEFAULT ROOTS DO NOT STOP A DESTINATION ALREADY STORED: product mode
+   * had none before them, so its path was accepted then. It is said once.
+   * Roots somebody set hold for every path.
+   *
    * @param raw - the submitted path
+   * @param stored - the path the destination is stored with, '' for none
    * @returns `{ ok, path }` or `{ ok: false, why }`
    */
-  checkPath(raw: unknown): Json {
+  checkPath(raw: unknown, stored?: string): Json {
     const { log: logger, path: paths, config: cfg } = this.deps;
     logger.debug("Entering AuditExport.checkPath().");
     const text = String(raw == null ? '' : raw);
@@ -3199,9 +3209,22 @@ class AuditExport {
     if (roots.length) {
       const under = roots.some(function (root: string) {
         const base = paths.resolve(root);
-        return resolved === base ||
-          resolved.startsWith(base + paths.sep);
+        // `/` is a root too, and already ends with the separator.
+        return resolved === base || resolved.startsWith(
+          base.endsWith(paths.sep) ? base : base + paths.sep);
       });
+      if (!under && stored && paths.resolve(stored) === resolved &&
+          cfg.sourceOf('auditExport.fileRoots') === 'default') {
+        if (!this.outsideSaid.has(resolved)) {
+          this.outsideSaid.add(resolved);
+          logger.warn('audit export: ' + resolved + ' is outside the ' +
+            'default auditExport.fileRoots (' + roots.join(', ') + '). The ' +
+            'destination was saved before them and keeps working; name its ' +
+            'directory in the setting.');
+        }
+        logger.debug("Leaving AuditExport.checkPath(). Stored before.");
+        return { ok: true, path: resolved };
+      }
       if (!under) {
         logger.debug("Leaving AuditExport.checkPath(). Outside roots.");
         return { ok: false,

@@ -344,8 +344,8 @@
     "text": "Natapos na ang mga session na nagsimula bago ang sandaling ito (ms)"
   },
   "authn.sessionsEndedBefore|description": {
-    "en": "c11569be4873c007",
-    "text": "Itinatakda ng Tapusin ang bawat session sa pahina ng Sessions. Natapos na ang sign-on session na nagsimula bago ang sandaling ito, sa millisecond mula 1970. Ang 0 ay wala."
+    "en": "38470416be07d650",
+    "text": "Itinatakda ng Tapusin ang bawat session sa pahina ng Sessions. Natapos na ang sign-on session na nagsimula bago ang sandaling ito, sa millisecond mula 1970. Ang 0 ay wala. Ang halaga ng default na realm ay may bisa sa bawat realm."
   },
   "oauth2.consentAlwaysForPublicClients|label": {
     "en": "b2f544167d0f1309",
@@ -6460,8 +6460,8 @@
     "text": "Mga talaan ng natapos na token na hawak"
   },
   "applications.tokenEndsMax|description": {
-    "en": "222ed6020f2ad8ff",
-    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application o binura ang entry nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
+    "en": "c6e8543b5311dcfb",
+    "text": "Ilang talaan ng natapos na token ang maaaring hawakan ng isang realm. Isinusulat ang isang talaan kapag binawi ang pagpaparehistro ng isang application, binura ang entry nito o binitawan ng isang edit ang isa sa mga pangalan nito, at itinatago hanggang wala nang naibigay dati ang maaari pang maging balido. Ang talaan ng pangalan ng isang client ay sumasaklaw sa bawat malaki at maliit na titik nito, kaya ang dalawang client na ang mga pangalan ay nagkakaiba lamang dito ay nagbabahagi ng isa. Habang ganito karami ang hawak, ang pagpaparehistrong ginagawa ng isang client para sa sarili nito (RFC 7591, o sa pamamagitan ng OpenID Federation) ay tinatanggihan nang may temporarily_unavailable (STS-REG-0386), at ang pagsulat na pinapatakbo ng isang client o partner (isang RFC 7592 update, isang OpenID Federation refresh) na magsusulat ng bagong talaan ay tinatanggihan at walang binabago (STS-REG-0392); ang edit ng isang administrator ay tinatanggap lampas sa hangganan at ina-audit (STS-REG-0393). Hindi kailanman tinatanggihan ang pagbawi o pagbura, at walang talaang itinatapon para magkaroon ng puwang. Kapag bukas ang pagpaparehistro ng RFC 7591, mapupuno ito ng isang client na paulit-ulit na nagpaparehistro at nagbubura ng sarili, at pagkatapos ay tatanggihan ang bawat pagpaparehistrong ginagawa ng isang client para sa sarili nito, kasama ang sa OpenID Federation, hanggang mag-expire ang mga talaan; ang lunas ay itaas ang setting na ito."
   },
   "portal.applicationScanLimit|label": {
     "en": "058f4de0defec08e",
@@ -11912,8 +11912,8 @@
     "text": "Allowed filesystem roots"
   },
   "auditExport.fileRoots|description": {
-    "en": "d4771342a5f6444b",
-    "text": "Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names. A relative path, a path that climbs out of its directory, and a path outside these roots are refused."
+    "en": "f9c6123240fb5c57",
+    "text": "Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names, which is the development default. Product mode defaults to /usr/src/sts/data/audit-export and /var/log; a destination saved with another path before that default keeps working. A relative path, a path that climbs out of its directory, and a path outside these roots are refused."
   },
   "auditExport.redactKeys|label": {
     "en": "f84773415c7f59e9",
@@ -12234,6 +12234,14 @@
   "spiffe.sshpopVerifyClientIp|description": {
     "en": "69a78dd75b32ff88",
     "text": "Ang verify_client_ip ng SPIRE: dapat may source-address critical option ang host certificate at dapat nandoon ang address ng agent."
+  },
+  "spiffe.allowWeakAttestation|label": {
+    "en": "4b44d74e9fa1299e",
+    "text": "Tanggapin ang SHA-1 at maiikling RSA key sa node attestation"
+  },
+  "spiffe.allowWeakAttestation|description": {
+    "en": "3e419cb8472b81fd",
+    "text": "Kung tumatanggap ang sshpop at tpm_devid node attestor ng lagda sa SHA-1 at ng RSA key na mas mababa sa 2048 bit. Ang SPIRE agent na RSA ang SSH host key ay lumalagda sa SHA-1, kaya i-on ito para rito, o bigyan ang host ng ECDSA o Ed25519 host key at certificate. Naka-off ang default sa product mode at naka-on sa development."
   },
   "spiffe.tpmDevidCaBundle|label": {
     "en": "344c423490d25217",

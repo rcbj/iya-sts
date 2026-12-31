@@ -100,6 +100,8 @@ interface EndHow {
 interface Problem {
   code: string;
   why: string;
+  // Nothing was found: it could not be read, and may be asked again.
+  unread?: boolean;
 }
 
 interface GnapRevocationDeps {
@@ -656,15 +658,34 @@ class GnapRevocation {
    * disabled — or answers null.
    *
    * @param username - the resource owner's name, or nothing
+   * @param sub - who they are, where the grant or the token says: their name
+   *   is read from it, because the one kept may be somebody else's since
    * @returns `{ code, why }`, or null
    */
-  ownerProblem(username: unknown): Problem | null {
+  ownerProblem(username: unknown, sub?: unknown): Problem | null {
     const { log, loadAccountState } = this.deps;
     log.debug("Entering GnapRevocation.ownerProblem().");
-    const name = String(username || '');
+    let name = String(username || '');
     if (!name) {
       log.debug("Leaving GnapRevocation.ownerProblem(). No owner.");
       return null;
+    }
+    if (/^urn:uuid:/i.test(String(sub || '')) &&
+        helpers.hasSubjectResolver()) {
+      try {
+        name = String(helpers.nameForSubjectOrThrow(String(sub)) || '');
+      } catch (e) {
+        log.debug("Caught in GnapRevocation.ownerProblem(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving GnapRevocation.ownerProblem(). Unread.");
+        return { code: 'STS-GNAP-0914', unread: true,
+                 why: 'the resource owner could not be read just now' };
+      }
+      if (!name) {
+        log.debug("Leaving GnapRevocation.ownerProblem(). Nobody.");
+        return { code: 'STS-GNAP-0914', why: 'the resource owner is nobody ' +
+                 'this authorization server holds now' };
+      }
     }
     let disabled = false;
     try {
@@ -733,8 +754,49 @@ class GnapRevocation {
   }
 
   /**
-   * The check at use for a grant: its resource owner disabled, or its
-   * client's entry gone or no longer naming its key.
+   * Says why a grant or a token ended with every session of its realm: it was
+   * approved on a sign-on session, before an administrator ended them all.
+   * Ending that one session ends the grant too (`logout/`'s `gnap` family).
+   *
+   * @param signOn - `{ sessionId, at }`: the session it was approved on, and
+   *   when, in milliseconds
+   * @returns `{ code, why }`, or null
+   */
+  sessionProblem(signOn: Json): Problem | null {
+    const { log } = this.deps;
+    log.debug("Entering GnapRevocation.sessionProblem().");
+    const ended = !!signOn && !!signOn.sessionId &&
+      require('../authn/authn').grantEndedWithEverySession(signOn.sessionId,
+                                                           signOn.at);
+    log.debug("Leaving GnapRevocation.sessionProblem(). " + ended);
+    return ended ? { code: 'STS-GNAP-0915',
+                     why: 'the sign-on session it was approved on has ended' }
+                 : null;
+  }
+
+  /**
+   * The sign-on session a grant was approved on, and when: what
+   * `sessionProblem()` asks about, and what each token of it keeps for when
+   * the grant itself is pruned. A derived grant has the original token's.
+   *
+   * @param grant - the grant
+   * @returns `{ sessionId, at }`, or null where there was no session
+   */
+  signOnOf(grant: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering GnapRevocation.signOnOf().");
+    const ro = (grant && grant.ro) || {};
+    log.debug("Leaving GnapRevocation.signOnOf().");
+    return ro.sessionId ? { sessionId: String(ro.sessionId),
+                            at: Number(ro.decidedAt) ||
+                              (Number(grant.createdAt) || 0) * 1000 }
+      : (grant && grant.signOn) || null;
+  }
+
+  /**
+   * The check at use for a grant: its resource owner disabled, its client's
+   * entry gone or no longer naming its key, or its session ended with every
+   * other.
    *
    * @param grant - the grant
    * @returns `{ code, why }`, or null when it may be used
@@ -746,9 +808,11 @@ class GnapRevocation {
       log.debug("Leaving GnapRevocation.grantProblem(). No grant.");
       return null;
     }
-    const owner = this.ownerProblem(grant.ro && grant.ro.username);
+    const owner = this.ownerProblem(grant.ro && grant.ro.username,
+                                    grant.ro && grant.ro.sub);
     const problem = owner || (grant.client ? this.grantClientProblem(grant)
-                                           : null);
+                                           : null) ||
+      this.sessionProblem(this.signOnOf(grant));
     log.debug("Leaving GnapRevocation.grantProblem(). " +
               (problem ? problem.code : 'live'));
     return problem;
@@ -781,8 +845,9 @@ class GnapRevocation {
   }
 
   /**
-   * The check at use for a token: its resource owner disabled, or the
-   * client its grant was issued to gone or no longer naming the grant's key.
+   * The check at use for a token: its resource owner disabled, the client
+   * its grant was issued to gone or no longer naming the grant's key, or the
+   * session it was approved on ended with every other.
    *
    * @param record - the token's record
    * @returns `{ code, why }`, or null when it may be used
@@ -795,11 +860,15 @@ class GnapRevocation {
       return null;
     }
     const grant = store.getGrant(record.grantId);
-    const owner = this.ownerProblem(record.username ||
-                                    (grant && grant.ro && grant.ro.username));
+    const ro = (grant && grant.ro) || {};
+    const owner = this.ownerProblem(record.username || ro.username,
+      [record.sub, ro.sub].filter(function (sub) {
+        return /^urn:uuid:/i.test(String(sub || ''));
+      })[0]);
     let problem = owner || (grant && grant.client
       ? this.grantClientProblem(grant)
-      : this.clientProblem(record.instanceId));
+      : this.clientProblem(record.instanceId)) ||
+      this.sessionProblem(record.signOn || this.signOnOf(grant));
     // A grant made from another client's ID Token ends with that client
     // (#3426): one keyed read per client it descends from.
     if (!problem && grant && require('../oauth-oidc/token_origins').ended(
@@ -875,5 +944,6 @@ export = {
   ownerProblem: slot.forward('ownerProblem'),
   clientProblem: slot.forward('clientProblem'),
   grantProblem: slot.forward('grantProblem'),
+  signOnOf: slot.forward('signOnOf'),
   tokenProblem: slot.forward('tokenProblem')
 };

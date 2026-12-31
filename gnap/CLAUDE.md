@@ -654,6 +654,7 @@ its tokens rather than skipping it as finished. What reaches it:
 | A sign-out of one session | `endsWithSession` on that family | a grant approved on a session a `terminate()` ends ends with it, ticked or not; an ordinary per-session sign-out (`authn.dropSession()`) and an expiry do not — the grant was given to outlive the browser |
 | `/admin/sessions` | a fourth kind of live row, `GNAP grant` | Revoke is `terminate()` of that row |
 | A person disabled, on a node it has not reached | the check at use | `grantProblem()` / `tokenProblem()`: continuation (not a DELETE), rotation, derivation, presentation and introspection refuse (`0730`–`0735`); writes nothing |
+| Every session of the realm ended (`POST /admin-api/sessions/end-all`) | the check at use, on `signOn`: the session the grant was approved on, and when | `sessionProblem()` refuses (`0915`) where that is before the act; a JWT token also goes on the status list. An ordinary sign-out still ends no grant |
 | An application entry deleted | `applications.deleteApplication()` → `endForClient()` | found in `require.cache`, never required |
 | Its `gnapKey`, `gnapKeyIdentity` or `gnapKeyReference` removed or replaced | `updateApplication()` → `endForClientKeyChange()` | only grants whose key the entry no longer names; a REFERENCE the entry still names keeps its grants (every proof is checked against what it resolves to now) |
 | A key ROTATED | nothing | section 6.1.1 moves the token and the GRANT to the new key and never writes the entry, so the grant keeps the identities it was rotated from (`client.keyLineage`) and the checks accept any of them — `sts_gnap_core.js` section 9 was refused at use until it did; a mutual-TLS rotation at the authority writes `gnapKeyIdentity` through `seen()`, not the operator's door |
@@ -691,6 +692,15 @@ the renamed person, and a name deleted and re-created gets a different identifie
 the old reference names nobody — RFC 9635 section 3.4's "SHOULD NOT reuse" held across a
 directory edit. `account` (an `acct:` URI, RFC 7565) is a name by definition and still
 changes with one. `tests/stable_subject.js` D9–D10.
+
+**So are a waiting approval and an inbound assertion** (2026-12-29).
+`ownerApproval.sub` is who a request was queued for, and `isFor()` matches it
+before the name. An ID Token names its `sub` (a client's own subject through
+the register, `oauth2.ts`'s `personOfIdToken()`), and a SAML assertion the
+person of the session in its `SessionIndex`, or of its ID where it was issued
+on none (`saml/assertion_subject.ts`); where neither says, and once the
+session is over, the NameID is a hint and `verified` is false. A token whose owner cannot be read is a 503
+(`STS-GNAP-0914`), never `active: false`. `tests/renamed_person_sessions.js`.
 
 **PER CLIENT OR SECTOR SINCE #432 PHASE 7.** It was one HMAC per realm, so every client
 was handed the same value and any two could correlate a person by it. It is now
