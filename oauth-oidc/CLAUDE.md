@@ -4680,8 +4680,12 @@ presented here**: a JWT or an assertion of this service's own `/sts` says it
 too, and so may a declared issuer's, which the RFC 7523 and RFC 7522 grants
 and an exchange (`exchange_assertions.ts`, `unverified`) carry on. **A
 Kerberos ticket cannot say it, so `kerberosExchangeToken()` issues none**
-(`STS-OAUTH-1139`). `ws-trust/CLAUDE.md` argues the other doors. Of a verified
-token
+(`STS-OAUTH-1139`). `ws-trust/CLAUDE.md` argues the other doors, and
+`common/CLAUDE.md` (`token_standing.ts`, `approving_acts.ts`) what such a
+token opens. **A new door that acts for the person a token names passes
+`actsForSubject` to `dpop.presentedAccessToken()`**, which refuses one in
+product (`STS-OAUTH-1140`); whatever is signed about its subject carries the
+claim on. Of a verified token
 `exchangeAboutNobody()` asks whether anybody is known: a person with an entry
 in the realm, a client's own subject resolved to one (`personBehind()`), or
 whoever a declared issuer's assertion or a Kerberos ticket names. **A refresh

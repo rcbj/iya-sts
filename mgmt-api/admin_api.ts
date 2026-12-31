@@ -342,6 +342,7 @@ import vcIssuer = require('../oid4vc/vc_issuer');
 // than the family does (23c), which moves no route because it has none.
 import audit = require('../common/audit');
 import TokenStanding = require('../common/token_standing');
+import ApprovingActs = require('../common/approving_acts');
 import delegation = require('../common/delegation');
 import usedAssertions = require('../common/used_assertions');
 import issuanceGate = require('../common/issuance_gate');
@@ -13976,6 +13977,17 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
+        // ABOUT SOMEBODY ITS ISSUER DID NOT VERIFY: none in product, whether
+        // that is the realm that issued it or the one this is about.
+        if (TokenStanding.unverifiedRefused(claims, tokenRealm)) {
+          errorCodes.mark(res, 'STS-API-0156');
+          res.set('WWW-Authenticate',
+                  'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          return self.sendJson(res, 401, { error: 'invalid_token', errors: [
+            'That access token was issued about somebody its issuer did not ' +
+            'verify (sts_unverified_subject). Sign in, and use the token ' +
+            'that sign-in is answered with.'] });
+        }
         // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
         // `invalid_token`, as for a revoked one: to the caller it is the
         // same fact, a credential that stopped being one, and the code says
@@ -14550,6 +14562,9 @@ class AdminApi {
           authTime: Number(claims.auth_time) || 0,
           clientId: String(claims.client_id || ''),
           realm: tokenRealm,
+          // Whether the token's issuer did not verify its subject: it
+          // approves nothing (`approving_acts.ts`).
+          unverified: TokenStanding.unverified(claims),
           // What the decision above was made on, for `GET /admin-api/me`:
           // the scopes the token carries that its client still declares,
           // the roles its subject holds now that those scopes carry, and
@@ -15066,6 +15081,20 @@ class AdminApi {
                     (entry.operationId || path) + "'s schema.");
           errorCodes.mark(res, 'STS-API-0009');
           self.sendJson(res, 400, { ok: false, errors: checked.errors });
+          return undefined;
+        }
+        // NOBODY APPROVES ON A TOKEN ABOUT SOMEBODY NOT VERIFIED, in any
+        // mode (`common/approving_acts.ts`).
+        if ((res.locals.apiCaller || {}).unverified &&
+            ApprovingActs.approves('admin', self.operationIdOf(entry, asked),
+                                   self.deps.parseBody(req))) {
+          log.debug("The management API refused an approval on a token whose " +
+                    "subject was not verified.");
+          errorCodes.mark(res, 'STS-API-0157');
+          self.sendJson(res, 403, { error: 'forbidden', ok: false, errors: [
+            'That access token was issued about somebody its issuer did not ' +
+            'verify (sts_unverified_subject), and nothing is approved on ' +
+            'one. Sign in to approve it.'] });
           return undefined;
         }
         // A RECENT SIGN-IN FOR THE FAMILIES THAT NEED ONE (#2161), after

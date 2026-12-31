@@ -451,11 +451,27 @@ declared issuer's assertion, or a Kerberos ticket. In development mode a token
 from elsewhere is exchanged without being verified, and brings an access token
 and no ID Token, whoever it names; that access token says
 `"sts_unverified_subject": true`, and nothing refreshed or exchanged from it
-brings an ID Token either. A Kerberos ticket has nowhere to say it, so none is
-issued from such a token (`STS-OAUTH-1139`). Nor does a token about nobody the
-service knows bring an ID Token. A
-refresh keeps the `sub` of the first answer. `token_type` is `DPoP` when the
-exchange was made with a DPoP proof and `Bearer` otherwise.
+brings an ID Token either. [What such a token
+opens](#a-subject-nobody-verified) is below. A Kerberos ticket has nowhere to
+say it, so none is issued from such a token (`STS-OAUTH-1139`). Nor does a
+token about nobody the service knows bring an ID Token. A refresh keeps the
+`sub` of the first answer. `token_type` is `DPoP` when the exchange was made
+with a DPoP proof and `Bearer` otherwise.
+
+#### A subject nobody verified
+
+`"sts_unverified_subject": true` is on the access token itself, and in the
+answers of introspection and UserInfo about it.
+
+* **It approves nothing**, in either mode: not a sign-in request, a device
+  code, a share or an access request, and no other approval at `/account-api`
+  or `/admin-api` (`403`, `STS-ACCOUNT-0105` and `STS-API-0157`).
+* **In product mode it opens no API of Iya-STS**: `/account-api`,
+  `/admin-api`, `/report-api`, SCIM, Shared Signals, grant management, UMA's
+  protection API and the OpenID4VCI endpoints answer it `401`. Such a token
+  was issued in development mode, or on one that was. A remote PEP is told that
+  it is not active.
+* **In development mode** it opens the rest of those APIs as before.
 
 ### WS-Trust
 
