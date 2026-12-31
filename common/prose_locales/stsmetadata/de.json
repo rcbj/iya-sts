@@ -2579,6 +2579,10 @@
     "en": "e58ffd5c81572f2e",
     "text": "NICHT SPEZIFIZIERT (#3256). Womit ein Agent registriert werden kann, als JSON: jedes Feld des Anlegens und ob das Anlegen ohne es abgelehnt wird — Eigentümer und Sponsor sind erforderlich, der Rest nicht. ES REGISTRIERT NICHTS: Das Anlegen ist POST /admin-api/agents/create. Entspricht GET /admin/agents/new."
   },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Ob eine Agent Card mit einem Schlüssel einer in diesem Vertrauensbereich registrierten Agentenplattform signiert ist oder mit einem eigenen dieses Vertrauensbereichs. Ein Schlüssel, auf den die Karte selbst verweist, wird nie abgerufen. Nichts wird gespeichert."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Wie viele gültige Zugriffs- und Aktualisierungstoken das Aufzeichnen eines OAuth-Clients für einen Agenten widerrufen würde und bei wie vielen Personen, nur als Zahlen. Die Konsole fragt dies ab, bevor sie einen aufzeichnet, mit dem Scope, den das Aufzeichnen erfordert. Es ändert nichts. Spiegelt POST /admin/agents."

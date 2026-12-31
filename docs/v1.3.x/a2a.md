@@ -178,6 +178,12 @@ each algorithm, so a second rotation takes a key out for good.
 **A client should not trust a `jku` by itself.** It is part of the card, so it
 only means something when its address is this realm's.
 
+The A2A Python SDK (1.4.1) removes every empty text, list and map from a card
+before it checks the signature. The specification keeps the required ones. A
+card Iya-STS completes holds nothing empty, so it verifies either way. If you
+write the security section of a card yourself, leave no scope list and no
+`scopes` map empty in it, or that SDK refuses the signature.
+
 ## Checking a card from elsewhere
 
 If you registered the [agent platform](agents.md#agent-platforms) that issued a

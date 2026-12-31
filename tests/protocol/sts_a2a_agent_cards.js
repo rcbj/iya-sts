@@ -72,6 +72,22 @@ async function signed(card) {
   return good;
 }
 
+// Where a card holds an empty text, list or map. The official A2A SDK takes
+// each out before it checks a signature, so a card with one is refused there.
+function empties(value, at) {
+  log.debug('Entering empties(). ' + at);
+  let out = [];
+  if (value === '' || (value && typeof value === 'object' &&
+      !Object.keys(value).length)) {
+    out = [at];
+  } else if (value && typeof value === 'object') {
+    out = [].concat(...Object.keys(value).map((name) =>
+      empties(value[name], at + '/' + name)));
+  }
+  log.debug('Leaving empties().');
+  return out;
+}
+
 async function test() {
   log.debug('Entering test().');
   const R = await door.realm(root, 'a2ac', ['openid', 'owner:read',
@@ -153,7 +169,8 @@ async function test() {
   });
 
   // --- 3.
-  await set({ visibility: 'everybody' });
+  await set({ visibility: 'everybody',
+    card: JSON.stringify(Object.assign({}, card, { capabilities: {} })) });
   const open = await kit.call('GET', url);
   const good = await signed(open.json);
   const changed = await signed(Object.assign({}, open.json,
@@ -166,6 +183,11 @@ async function test() {
       assert.strictEqual(open.json.securitySchemes.openIdConnect
         .openIdConnectSecurityScheme.openIdConnectUrl,
       R.base + '/.well-known/openid-configuration');
+    });
+
+  job.check('3. nothing in it is empty, with no permission and no capability',
+    function () {
+      assert.deepStrictEqual(empties(open.json, ''), [], open.text);
     });
 
   // --- 4.

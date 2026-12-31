@@ -363,6 +363,7 @@
   "endpoints.route./admin-api/registration/links/:action.name": "Revoke a linked provider subject",
   "endpoints.route./admin-api/agent-operations.name": "Agent operations",
   "endpoints.route./admin-api/agents/new.name": "New agent form",
+  "endpoints.route./admin-api/agents/verifyCard.name": "Management API — check an A2A Agent Card",
   "endpoints.route./admin-api/agents/clientTokens.name": "Tokens a client would lose",
   "endpoints.route./admin-api/agents/:action.name": "Agent acts",
   "endpoints.route./admin-api/agent-delegations.name": "Agent delegations",

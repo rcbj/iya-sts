@@ -4602,7 +4602,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'on.' },
   { path: '/a2a/jwks', group: 'A2A',
     name: 'The keys Agent Cards are checked with',
-    specs: ['a2a10', 'rfc7517'],
+    specs: ['a2a10', 'rfc7515'],
     what: 'The public keys of this realm\'s Agent Card signatures, the ' +
           '`jku` of each. They sign nothing else and are in no other key ' +
           'set of the realm.' },
@@ -8105,6 +8105,12 @@ const ENDPOINTS: EndpointEntry[] = [
           'it — the owner and the sponsor are required, the rest are not. ' +
           'IT REGISTERS NOTHING: the create is POST ' +
           '/admin-api/agents/create. Mirrors GET /admin/agents/new.' },
+  { path: '/admin-api/agents/verifyCard', group: 'Management API',
+    name: 'Management API — check an A2A Agent Card',
+    specs: ['a2a10'],
+    what: 'Whether an Agent Card is signed by a key of an agent platform ' +
+          'this realm has registered, or by this realm\'s own. A key the ' +
+          'card itself points at is never fetched. Nothing is stored.' },
   { path: '/admin-api/agents/clientTokens', group: 'Management API',
     name: 'Tokens a client would lose', specs: ['openapi'],
     what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +

@@ -1455,6 +1455,10 @@
     "en": "c3794e3cb2a81806",
     "text": "نموذج وكيل جديد"
   },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "واجهة الإدارة — التحقق من بطاقة A2A Agent Card"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "الرموز التي سيفقدها عميل"

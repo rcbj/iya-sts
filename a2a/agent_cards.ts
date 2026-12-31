@@ -295,7 +295,13 @@ class AgentCards {
       return card;
     }
     const permissions = this.permissions(id);
-    const scopes: Json = {};
+    // NOTHING EMPTY IS PUBLISHED (#3721). The official A2A SDK (1.4.1) takes
+    // every empty map and list out of a card before it checks a signature,
+    // the REQUIRED ones too, which section 8.4.1 keeps; so a card holding
+    // one is signed as the specification says and refused by that SDK. A
+    // token of this realm can always ask for `openid`, so that is what an
+    // agent with no permission of its own asks for.
+    const scopes: Json = { openid: 'A token of this authorization server.' };
     permissions.forEach(function (one: Json): void {
       scopes[one.id] = String(one.description || one.name);
     });
@@ -317,7 +323,7 @@ class AgentCards {
     const needs = (list: string[]): Json[] => Object.keys(schemes)
       .map((name) => ({ schemes: { [name]: { list: list } } }));
     const out = Object.assign({}, card, { securitySchemes: schemes,
-      securityRequirements: needs([]),
+      securityRequirements: needs(['openid']),
       skills: card.skills.map(function (skill: Json): Json {
         const own = permissions.filter((one) => one.name === skill.id)[0];
         return own ? Object.assign({}, skill,
@@ -325,6 +331,14 @@ class AgentCards {
       }) });
     log.debug("Leaving AgentCards.secured(). " + permissions.length);
     return out;
+  }
+
+  // A card whose `capabilities` is empty says so with `streaming: false`,
+  // which means the same and is not an empty map (`secured()` says why). No
+  // Entering/Leaving pair: one comparison for each card published.
+  private static capable(card: Json): Json {
+    return Object.keys(card.capabilities || {}).length ? card :
+      Object.assign({}, card, { capabilities: { streaming: false } });
   }
 
   // The algorithms this realm signs cards with.
@@ -353,7 +367,8 @@ class AgentCards {
       log.debug("Leaving AgentCards.published(). None.");
       return null;
     }
-    const card = this.secured(stored, held.identifier, base);
+    const card = this.secured(AgentCards.capable(stored), held.identifier,
+                              base);
     const signers: Json[] = [];
     for (const alg of this.algorithms()) {
       signers.push(await this.deps.signers().cardSignerForAsync(

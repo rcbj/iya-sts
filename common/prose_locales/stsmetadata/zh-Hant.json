@@ -2579,6 +2579,10 @@
     "en": "e58ffd5c81572f2e",
     "text": "非規範（#3256）。以 JSON 說明註冊代理程式可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——擁有者和發起人為必填，其餘不是。它不註冊任何內容：建立是 POST /admin-api/agents/create。對應 GET /admin/agents/new。"
   },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Agent Card 是否由本領域已註冊的代理程式平台的金鑰簽章，或由本領域自己的金鑰簽章。絕不擷取卡片自身指向的金鑰。不儲存任何內容。"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028)。為代理程式記錄一個 OAuth 用戶端會撤銷多少有效的存取權杖和重新整理權杖、涉及多少人，僅以數字表示。主控台在記錄之前會以該記錄動作所需的範圍進行查詢。它不變更任何內容。對應 POST /admin/agents。"

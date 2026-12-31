@@ -2579,6 +2579,10 @@
     "en": "e58ffd5c81572f2e",
     "text": "HORS SPÉCIFICATION (#3256). Ce avec quoi un agent peut être enregistré, en JSON : chaque champ de la création et si la création est refusée sans lui — le propriétaire et le parrain sont obligatoires, le reste ne l’est pas. ELLE N’ENREGISTRE RIEN : la création est POST /admin-api/agents/create. Reflète GET /admin/agents/new."
   },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Indique si une Agent Card est signée par une clé d’une plateforme d’agents enregistrée dans ce domaine, ou par une clé propre à ce domaine. Une clé vers laquelle la carte pointe elle-même n’est jamais récupérée. Rien n’est enregistré."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Combien de jetons d’accès et de rafraîchissement en vigueur l’enregistrement d’un client OAuth pour un agent révoquerait, et pour combien de personnes, en chiffres seulement. La console le demande avant d’en enregistrer un, avec la portée que cet enregistrement exige. Cela ne change rien. Reflète POST /admin/agents."

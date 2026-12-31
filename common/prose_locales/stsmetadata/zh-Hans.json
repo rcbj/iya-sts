@@ -2579,6 +2579,10 @@
     "en": "e58ffd5c81572f2e",
     "text": "非规范（#3256）。以 JSON 说明注册代理可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——所有者和发起人为必填，其余不是。它不注册任何内容：创建是 POST /admin-api/agents/create。对应 GET /admin/agents/new。"
   },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Agent Card 是否由本领域已注册的代理平台的密钥签名，或由本领域自己的密钥签名。绝不获取卡片自身指向的密钥。不保存任何内容。"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028)。为代理记录一个 OAuth 客户端会撤销多少有效的访问令牌和刷新令牌、涉及多少人，仅以数字表示。控制台在记录之前会以该记录操作所需的范围进行查询。它不更改任何内容。对应 POST /admin/agents。"

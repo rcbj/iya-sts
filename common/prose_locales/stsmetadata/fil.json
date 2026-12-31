@@ -2579,6 +2579,10 @@
     "en": "e58ffd5c81572f2e",
     "text": "HINDI SPEC (#3256). Kung ano ang maaaring ipangrehistro ng ahente, bilang JSON: bawat field ng paglikha at kung tatanggihan ito kapag wala — kailangan ang may-ari at ang sponsor, hindi ang iba. WALA ITONG NIREREHISTRO: ang paglikha ay POST /admin-api/agents/create. Katumbas ng GET /admin/agents/new."
   },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Kung ang isang Agent Card ay nilagdaan ng key ng isang agent platform na nakarehistro sa realm na ito, o ng sariling key ng realm na ito. Hindi kailanman kinukuha ang key na itinuturo ng card mismo. Walang sine-save."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Ilang buhay na access token at refresh token ang mababawi kapag nagtala ng OAuth client para sa isang ahente, at sa ilang tao, bilang mga numero lang. Itinatanong ito ng console bago ito magtala ng isa, gamit ang scope na kailangan ng pagtatalang iyon. Wala itong binabago. Sinasalamin ang POST /admin/agents."

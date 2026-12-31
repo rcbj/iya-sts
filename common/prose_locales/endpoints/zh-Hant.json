@@ -1455,6 +1455,10 @@
     "en": "c3794e3cb2a81806",
     "text": "新增代理程式表單"
   },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "管理 API — 檢查 A2A Agent Card"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "用戶端將失去的權杖"

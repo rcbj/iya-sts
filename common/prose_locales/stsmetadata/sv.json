@@ -2579,6 +2579,10 @@
     "en": "e58ffd5c81572f2e",
     "text": "UTANFÖR SPECIFIKATION (#3256). Vad en agent kan registreras med, som JSON: varje fält i skapandet och om skapandet avvisas utan det — ägaren och sponsorn krävs, resten gör det inte. DEN REGISTRERAR INGENTING: skapandet är POST /admin-api/agents/create. Speglar GET /admin/agents/new."
   },
+  "stsmetadata.endpoints./admin-api/agents/verifyCard.what": {
+    "en": "dc1ba08356edab7a",
+    "text": "Om ett Agent Card är signerat med en nyckel från en agentplattform som är registrerad i den här realmen, eller med en av realmens egna. En nyckel som kortet självt pekar på hämtas aldrig. Inget sparas."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Hur många giltiga åtkomst- och uppdateringstoken som skulle återkallas om en OAuth-klient registrerades för en agent, och för hur många personer, enbart som siffror. Konsolen frågar innan den registrerar en, med den omfattning som registreringen kräver. Det ändrar ingenting. Speglar POST /admin/agents."

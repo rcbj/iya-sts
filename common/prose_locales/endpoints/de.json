@@ -1455,6 +1455,10 @@
     "en": "c3794e3cb2a81806",
     "text": "Formular für einen neuen Agenten"
   },
+  "endpoints.route./admin-api/agents/verifyCard.name": {
+    "en": "4d23b77219fc9abe",
+    "text": "Verwaltungs-API — eine A2A Agent Card prüfen"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "Token, die ein Client verlieren würde"
