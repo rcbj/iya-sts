@@ -302,9 +302,6 @@ class Lab {
       services: services.services, backends: legacy.backends, model: model,
       gateway: { audience: String(gateway.audience),
                  client: String(gateway.client),
-                 // Its own name in a token's chain where it is registered
-                 // as an agent, beside its client's.
-                 urn: String(gateway.urn || ""),
                  // The resource server a token for the gateway names, where
                  // that is another client. A realm in product mode answers
                  // nobody else about the token.

@@ -464,6 +464,28 @@ class Tpm {
     return '';
   }
 
+  /**
+   * Names what makes a key too weak to rely on (ASVS 5.0.0 11.4.3): an RSA
+   * key under 2048 bits, or a signing scheme over SHA-1.
+   *
+   * @param pub - a public area
+   * @returns '' when neither, otherwise which
+   */
+  weakness(pub: TpmPublic): string {
+    const { log } = this.deps;
+    log.debug("Entering Tpm.weakness().");
+    let weak = '';
+    if (pub.type === ALG.RSA && (pub.modulus || Buffer.alloc(0)).length * 8 <
+        SpiffeProperties.RSA_MIN_BITS) {
+      weak = 'an RSA key shorter than ' + SpiffeProperties.RSA_MIN_BITS +
+        ' bits';
+    } else if (pub.scheme && pub.scheme.hash === ALG.SHA1) {
+      weak = 'a key that signs over SHA-1';
+    }
+    log.debug("Leaving Tpm.weakness(). " + weak);
+    return weak;
+  }
+
   // Did the AK sign `data` with `signature` (TPMT_SIGNATURE)? SPIRE's
   // `checkSignature()`: the AK must be an RSA attestation key (sign,
   // restricted, fixedTPM, fixedParent), and the signature RSASSA (PKCS#1
@@ -574,6 +596,7 @@ export = {
   nameMatches: (name: Buffer, pub: any) => shared.nameMatches(name, pub),
   decodeCertifyName: (bytes: Buffer) => shared.decodeCertifyName(bytes),
   attestationKeyProblem: (ak: any) => shared.attestationKeyProblem(ak),
+  weakness: (pub: any) => shared.weakness(pub),
   checkSignature: (ak: any, data: Buffer, sig: Buffer) =>
     shared.checkSignature(ak, data, sig),
   makeCredential: (akName: Buffer, ek: any, secret: Buffer) =>

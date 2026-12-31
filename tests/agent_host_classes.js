@@ -52,6 +52,19 @@
 //    either order, and the change dropped is an audit row.
 // 18. (#3589) An owner's routine edit, which sends no classes, still needs
 //    no Security Administrator after an agent is bound since.
+// 19. (#3586) A GNAP client's host: an agent whose credential names an
+//    application with no OAuth client id by its identifier, as a GNAP
+//    client's does, takes the host's classes once they are set.
+// 20. (#3586) A host with classes and no supervisors of its own makes a
+//    change of its application's names, and the application's delete, a
+//    Security Administrator's act, REFUSED under two-person approval where
+//    another administrator could decide it (STS-AGENT-1047, never held, so
+//    no approval carries one), naming the host's change first; run on one
+//    administrator's word where nobody else could, and with it off.
+// 21. (#3586) A client id leaving the application, and the application
+//    deleted, keep a strict host's class for the agents it was issued on,
+//    as a hold there does; made again, the host is theirs again; a lax
+//    host left relaxes nothing.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -455,6 +468,10 @@ function namesAdded(t, k) {
   const lone = wipe(n.urn);
   t.check(!lone.permit, 'fixture: on no host, wipe asks',
     JSON.stringify(lone.words));
+  // An application's names are its own (#3586): its own application goes
+  // before the lax host's takes the name.
+  world.must(k.applications.deleteApplication(n.client,
+    { actor: 'the-admin' }), 'its own application deleted');
   world.must(k.applications.updateApplication(y.client, {
     attribute: 'oauthClientId', mode: 'add', value: n.client }), 'add');
   t.check(k.hosts.hostForClient(n.client) === y.host,
@@ -795,6 +812,174 @@ function pure(t) {
   log.debug('Leaving pure().');
 }
 
+// A GNAP client's application, with no OAuth client id, on a host of its
+// own, and an agent whose credential names it by its identifier, as a GNAP
+// client's is (#3586). With `clientId`, the application also registers one,
+// and a second agent is bound by it.
+function gnapClient(k, owner, clientId) {
+  log.debug('Entering gnapClient().');
+  const tag = crypto.randomBytes(4).toString('hex');
+  const identifier = 'hc-gnap-' + tag;
+  const instance = 'hc-inst-' + tag;
+  const fields = { gnapInstanceId: [instance] };
+  if (clientId) {
+    fields.oauthClientId = ['hc-cid-' + tag];
+  }
+  world.must(k.applications.createApplication({ identifier: identifier,
+    kind: 'gnap-client', name: identifier, protocols: ['gnap'],
+    fields: fields }), 'the GNAP application');
+  const bind = function (ref) {
+    const it = world.agent(k, owner, { client: false });
+    world.must(k.agents.act('issueCredential', { id: it.id,
+      kind: 'oauth-client', ref: ref }, 'the-admin'), 'bind ' + ref);
+    readied(k, owner, it);
+    return it;
+  };
+  const byIdentifier = bind(identifier);
+  const byClient = clientId ? bind('hc-cid-' + tag) : null;
+  const host = world.must(k.hosts.create(ADMIN, { displayName: 'gnap',
+    owners: [owner.dn], application: identifier }), 'the GNAP host').host.id;
+  log.debug('Leaving gnapClient().');
+  return { identifier: identifier, instance: instance, host: host,
+           clientId: clientId ? 'hc-cid-' + tag : '',
+           byIdentifier: byIdentifier, byClient: byClient };
+}
+
+function gnapClasses(t, k) {
+  log.debug('Entering gnapClasses().');
+  t.log.info('=== 19. a GNAP client\'s host ===');
+  const owner = world.person(k, 'hc-gnap-' + Date.now());
+  const g = gnapClient(k, owner);
+  const wipe = (urn) => asked(k, urn, 'wipe');
+  const before = wipe(g.byIdentifier.urn);
+  t.check(!before.permit, 'fixture: with no classes on the host, wipe asks',
+    JSON.stringify(before.words));
+  const byInstance = k.agents.act('issueCredential', {
+    id: world.agent(k, owner, { client: false }).id, kind: 'oauth-client',
+    ref: g.instance }, 'the-admin');
+  t.check(byInstance && byInstance.ok === false, 'fixture: a credential ' +
+    'names a GNAP client by its identifier, never by an instance ' +
+    'identifier', JSON.stringify(byInstance));
+  classes(k, g.host, ['wipe=read']);
+  const after = wipe(g.byIdentifier.urn);
+  t.check(after.permit && JSON.stringify(after.words) === '["read"]',
+    '19. an agent of a GNAP client with no OAuth client id takes its ' +
+    'host\'s class', JSON.stringify(after));
+  log.debug('Leaving gnapClasses().');
+}
+
+function classesHeld(t, k) {
+  log.debug('Entering classesHeld().');
+  t.log.info('=== 20. a host with classes refuses its application\'s ' +
+             'names ===');
+  const owner = world.person(k, 'hc-held-' + Date.now());
+  const g = gnapClient(k, owner);
+  const dual = require('../admin-core/dual_control');
+  const control = new dual.DualControl(dual.DualControl.defaultDeps());
+  const add = { application: g.identifier, attribute: 'gnapInstanceId',
+                mode: 'add', value: 'hc-more-' + Date.now() };
+  const forget = { application: g.identifier };
+  const rowOf = (id) => control.rowOf(id);
+  t.check(!rowOf('addApplicationValue').when(add, {}) &&
+    !rowOf('deleteApplication').when(forget, {}), 'fixture: a host with ' +
+    'neither supervisors nor classes refuses nothing', '');
+  classes(k, g.host, STRICT);
+  t.check(JSON.stringify(k.hosts.ownRuleHostsOf(g.identifier, [])) ===
+    JSON.stringify([g.host]), '20. the host counts as one with rules of ' +
+    'its own', JSON.stringify(k.hosts.ownRuleHostsOf(g.identifier, [])));
+  t.check(rowOf('addApplicationValue').when(add, {}) &&
+    rowOf('deleteApplication').when(forget, {}) &&
+    dual.REFUSED.indexOf(rowOf('addApplicationValue')) >= 0 &&
+    dual.REFUSED.indexOf(rowOf('deleteApplication')) >= 0 &&
+    dual.HELD.every((one) => one.operationId !== 'addApplicationValue' &&
+      one.operationId !== 'deleteApplication'),
+  '20. adding an instance identifier to its application, and deleting it, ' +
+    'meet rows of REFUSED, and no row of HELD', '');
+  const ask = function (operationId, body) {
+    return control.hold({ row: rowOf(operationId), operationId: operationId,
+      route: '/admin-api/applications/:action', body: body,
+      caller: { kind: 'person', name: 'hc-first' },
+      authority: 'SECURITY_ADMIN' });
+  };
+  control.decidersOf = () => ['hc-second'];
+  // As product asks: development asks no second administrator (#3670).
+  const putBack = require('./dual_control_kit').asksAsProduct();
+  let refused;
+  let alone;
+  try {
+    refused = [ask('addApplicationValue', add),
+               ask('deleteApplication', forget)];
+    control.decidersOf = () => [];
+    alone = ask('deleteApplication', forget);
+  } finally {
+    // Put the predicate back even when ask() throws, so the rest of the
+    // in-process run is not left asking as product does.
+    putBack();
+  }
+  t.check(refused.every((one) => one.held === false && one.refused === true &&
+    one.code === 'STS-AGENT-1047' &&
+    /agent-hosts\/update/.test(String((one.errors || [])[0])) &&
+    /second administrator approves/.test(String((one.errors || [])[0]))),
+  '20. under two-person approval, with another administrator who could ' +
+    'decide, both are refused (STS-AGENT-1047), naming the host\'s change ' +
+    'first', JSON.stringify(refused));
+  t.check(alone.held === false && !alone.refused &&
+    alone.code === 'STS-ADMIN-0976', '20. with nobody else who could decide ' +
+    'it, the delete runs on one administrator\'s word', JSON.stringify(alone));
+  control.on = () => false;
+  t.check(control.heldRowFor({ operationId: 'deleteApplication',
+    body: forget }) === null, '20. and with two-person approval off it is ' +
+    'neither refused nor held', '');
+  log.debug('Leaving classesHeld().');
+}
+
+function namesLeft(t, k) {
+  log.debug('Entering namesLeft().');
+  t.log.info('=== 21. a name leaving the application keeps its classes ===');
+  const owner = world.person(k, 'hc-left-' + Date.now());
+  const strict = gnapClient(k, owner, true);
+  classes(k, strict.host, STRICT);
+  const send = (urn) => asked(k, urn, 'send');
+  const on = [send(strict.byClient.urn), send(strict.byIdentifier.urn)];
+  t.check(on.every((one) => !one.permit &&
+    JSON.stringify(one.words) === '["consequential"]'),
+  'fixture: on the strict host, send asks', JSON.stringify(on));
+  world.must(k.applications.updateApplication(strict.identifier, {
+    attribute: 'oauthClientId', mode: 'remove', value: strict.clientId,
+    actor: 'the-admin' }), 'the client id taken off');
+  t.check(k.hosts.hostsOfClient(strict.clientId).length === 0,
+    'fixture: the client id is on no host now', '');
+  const left = send(strict.byClient.urn);
+  t.check(!left.permit && left.words.indexOf('consequential') >= 0,
+    '21. an agent whose client id left the application keeps the strict ' +
+    'host\'s class', JSON.stringify(left));
+  world.must(k.applications.deleteApplication(strict.identifier,
+    { actor: 'the-admin' }), 'the application deleted');
+  t.check(k.hosts.hostsOfClient(strict.identifier).length === 0,
+    'fixture: its identifier is on no host now', '');
+  const gone = send(strict.byIdentifier.urn);
+  t.check(!gone.permit && gone.words.indexOf('consequential') >= 0,
+    '21. and one whose application was deleted keeps it too',
+    JSON.stringify(gone));
+  world.must(k.applications.createApplication({
+    identifier: strict.identifier, kind: 'gnap-client',
+    name: strict.identifier, protocols: ['gnap'] }), 'made again');
+  const again = send(strict.byIdentifier.urn);
+  t.check(!again.permit && JSON.stringify(again.words) ===
+    '["consequential"]', '21. and made again, the host is its own again',
+  JSON.stringify(again));
+  const lax = gnapClient(k, owner, true);
+  classes(k, lax.host, ['wipe=read']);
+  world.must(k.applications.updateApplication(lax.identifier, {
+    attribute: 'oauthClientId', mode: 'remove', value: lax.clientId,
+    actor: 'the-admin' }), 'the lax client id taken off');
+  const relaxed = asked(k, lax.byClient.urn, 'wipe');
+  t.check(!relaxed.permit && relaxed.words.indexOf('consequential') >= 0,
+    '21. and a lax host it has left relaxes nothing',
+    JSON.stringify(relaxed));
+  log.debug('Leaving namesLeft().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   pure(t);
@@ -818,6 +1003,9 @@ async function run(t) {
     doorClasses(t, k);
     portalUnread(t);
     heldWhole(t, k);
+    gnapClasses(t, k);
+    classesHeld(t, k);
+    namesLeft(t, k);
   });
 }
 

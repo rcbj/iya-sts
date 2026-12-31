@@ -385,7 +385,7 @@ class AgentLabService extends PepAppIdentity {
    * @param {object} [shown] - `{ proof, method, url }`: the `DPoP` header and
    *   what it has to be for
    * @returns {Promise<object>} `{ claims, token, caller }`, or `{ why }`;
-   *   `caller` is `{ subject, agent, chain, delegation, session }`
+   *   `caller` is `{ subject, agent, chain, delegation, client, session }`
    */
   async agentBearer(authorization, audience, shown) {
     log.debug("Entering AgentLabService.agentBearer().");
@@ -412,17 +412,32 @@ class AgentLabService extends PepAppIdentity {
     if (!chain.length && c.situation === FOR_SPONSOR) {
       chain.push(String(c.sub));
     }
-    // An application that stands in for the agent, a gateway, acts first, and
-    // the realm names the agent itself in `actor`.
-    const agent = chain.indexOf(String(c.actor)) >= 0 ? String(c.actor)
-      : chain[0];
     if (!chain.length || !c.relationshipId || !c.sessionId) {
       log.debug("Leaving AgentLabService.agentBearer(). No agent.");
       return { why: "not-an-agent" };
     }
+    // WHOM THE DECISION IS ABOUT (#3683): the realm's top-level `actor`, the
+    // agent acting under the delegation the token was issued on, where the
+    // token has an `act` and names one; else the current actor, the
+    // outermost `act.sub`. RFC 8693 section 4.1 lets a consumer use the
+    // top-level claims and the current actor, and never a nested `act`, so
+    // `chain` beyond its first entry is shown and never decided on. Where
+    // `actor` is not the current actor, a gateway registered as an
+    // application stands in, and the current actor has to be the token's own
+    // client; the realm then checks that client is one the agent's
+    // application names (`sts_agent.client`, `permits()`).
+    const current = chain[0];
+    const actor = c.act && typeof c.actor === "string" ? c.actor.trim() : "";
+    const client = String(c.client_id || "");
+    if (actor && actor !== current && !(client && (current === client ||
+        current === "urn:sts:client:" + client))) {
+      log.debug("Leaving AgentLabService.agentBearer(). Another client.");
+      return { why: "not-an-agent" };
+    }
     log.debug("Leaving AgentLabService.agentBearer().");
     return Object.assign(read, { caller: { subject: String(c.sub),
-      agent: agent, chain: chain, delegation: String(c.relationshipId),
+      agent: actor || current, chain: chain,
+      delegation: String(c.relationshipId), client: client,
       session: String(c.sessionId) } });
   }
 }

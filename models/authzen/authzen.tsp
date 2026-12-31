@@ -146,8 +146,10 @@ model StsAgent {
   audiences?: string[];
 
   /**
-   * The client whose token the enforcement point was shown. A hold on a host
-   * it runs on refuses; it counts for nothing else.
+   * The client whose token the enforcement point was shown. It has to be
+   * one of the agent's own clients or a gateway the agent's application
+   * names (#3683), and a hold on a host it runs on refuses; it counts for
+   * nothing else.
    */
   @field(#{ maxLength: 1024, nonEmpty: true, cite: "this service's own (#3028)" })
   client?: string;

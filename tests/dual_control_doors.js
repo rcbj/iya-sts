@@ -89,8 +89,9 @@ const WRITERS = {
       'SCIM']
   },
   'entryNamedByRole': {
-    'ldap/ldap_server.js': [2, 'roleHolderAdded(), and putEntry() for every ' +
-      'other door that makes a person or an application']
+    'ldap/ldap_server.js': [1, 'putEntry() for every other door that makes ' +
+      'a person or an application; roleHolderAdded() asks ' +
+      'entryNamedByRoleWhy(), the same question whatever the mode (#3670)']
   },
   'adoptEntry': {
     'common/cell_rehome.ts': [2, 'a person and their devices, moved']
@@ -107,7 +108,7 @@ const WRITERS = {
     'admin-core/admin_actions.ts': [1, 'grantAdminRole, a row']
   },
   'setOverride|clearOverride|clearAllOverrides': {
-    'admin-core/admin_actions.ts': [13, 'set, set-many, reset and reset-all, ' +
+    'admin-core/admin_actions.ts': [14, 'set, set-many, reset and reset-all, ' +
       'and a realm\'s set and unset, rows; the others write settings they ' +
       'name themselves'],
     'admin-ui/listeners_admin.ts': [2, 'the listeners\' own settings'],
@@ -153,11 +154,9 @@ const NOT_HELD = {
   addRoleOwner: 'an owner of a console role changes nothing in it',
   removeRoleOwner: 'takes away',
   // An application: a role's members are the role's.
-  createApplication: 'no membership', setApplicationAttribute: 'no membership',
-  addApplicationValue: 'no membership',
-  removeApplicationValue: 'no membership',
-  updateApplicationFields: 'no membership',
-  importApplicationLdif: 'no membership',
+  // Its names are refused under two-person approval when its host names
+  // supervisors or classes of its own (#3586), so the four acts that change
+  // them, and the three that make or remove one, are rows of REFUSED.
   confirmApplicationReturnAddress: 'no membership',
   discardApplicationReturnAddress: 'no membership',
   setApplicationCustomClaim: 'a claim',
@@ -1274,10 +1273,14 @@ async function run(t) {
   log.debug("Leaving run().");
 }
 
+// ASKED AS PRODUCT ASKS IT (#3670): development asks no second
+// administrator (`dual_control_kit.js`).
 module.exports = {
   name: 'dual_control_doors',
   describe: 'two-person approval holds every management API act that can ' +
             'make somebody hold a console role, and judges it again when it ' +
             'is approved (#3279)',
-  run: run
+  run: function (t) {
+    return require('./dual_control_kit').inProduct(t, run);
+  }
 };

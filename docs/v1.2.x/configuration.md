@@ -132,6 +132,36 @@ base URL, so **pin `global.publicBaseUrl` in a deployment**: an unpinned
 service names itself by whatever host a request arrived on, and a relying
 party configured from one name refuses tokens issued under another.
 
+**An assertion another party signed is accepted only when it names this
+service.** That is the audience of an RFC 7523 or RFC 7522 grant (and the RFC
+7522 `Recipient`), of an RFC 8693 assertion or actor token, of a client
+assertion at the token endpoint, PAR, introspection, revocation, device
+authorization and backchannel authentication, of a Client Attestation PoP, and
+of an OpenID Federation registration request or proof; the `Audience`,
+`Recipient` and `Destination` of a partner's SAML or WS-Federation response at
+`/federation/acs/{id}`, for a relationship with no `fedLocalEntityId`; the
+`Destination` of a partner's signed sign-out message, and the address an
+answer to an OAuth 2.0, OpenID Connect, OpenID 2.0 (Steam), Discourse or AT
+Protocol relationship returns to, whatever the relationship holds; and the
+names WS-Trust answers to as an audience. A pinned base
+(`global.publicBaseUrl`, a listener's `publicBaseUrl`, `global.mtlsBaseUrl`)
+and a pinned `oauth2.issuer` name this service. With none pinned, product mode
+counts the address a request arrived at only when its host is one
+`tls.hostnames` or `tls.ips` names, or a pinned base's host, on one of this
+service's ports, and an address with no port only where the service, or the
+trusted proxy that named the host, listens on the scheme's default port (a
+port a trusted proxy names counts only where `X-Forwarded-Host` holds one
+value; with several, only this service's own ports and, where the first value
+names none, the default port); development mode counts it whatever the host. A
+wildcard in `tls.hostnames` makes every host one label below it an own name:
+`*.example.org` names `a.example.org` and every other sibling, so list only
+the names this service is reached by where its siblings are other servers.
+Where no base is pinned, a `Host` or a trusted proxy's `X-Forwarded-Host` that
+is not a bare host and port is refused at those doors: `invalid_request`
+(`STS-OAUTH-1132`), and a 401 or 403 page at `/federation/acs/{id}` and
+`/federation/slo/{id}` (`STS-FED-0276`), as is a federated message in product
+that arrived under a name that is not this service's.
+
 Behind a CDN that public name stays the issuer. Where a client presents a
 certificate is [`global.mtlsBaseUrl`](#every-setting). See
 [Presenting a client certificate](cdn.md#presenting-a-client-certificate).
@@ -1891,7 +1921,7 @@ passwords.
 | `account.deleteDormantAfterDays` | `STS_ACCOUNT_DELETE_DORMANT_AFTER_DAYS` | `0` | yes | 0, the default, never deletes anybody. Above 0, a daily job deletes an account that has been on the dormant or disabled list for this many days more, through the administrator's delete, never a service account, anybody holding a session or a token, the bootstrap administrator or the last holder of a console role, nor (unless `account.deleteIncludes` names them) an administrator or a person SCIM or a partner provisioned, and audits each. Time before the service recorded activity is not counted. |
 | `account.deleteIncludes` | `STS_ACCOUNT_DELETE_INCLUDES` | empty | yes | Who the delete job may delete besides ordinary people: any of `administrators`, `scim`, `federated`. Empty, the default, leaves console administrators and SCIM- and partner-provisioned people listed but never deleted. |
 | `persistence.allowDefaultDatabasePassword` | `STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD` | `false` | yes | Off, the default, product mode will not start with a well-known database password, such as the shipped compose file's sts_app, or a password equal to the user name. On, it starts anyway. Use it only for a test stack. |
-| `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by End every session on the Sessions page. A sign-on session started before this instant, in milliseconds since 1970, has ended. 0 means none has. |
+| `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by End every session on the Sessions page. A sign-on session started before this instant, in milliseconds since 1970, has ended. 0 means none has. The default realm's value counts in every realm. |
 | `oauth2.consentAlwaysForPublicClients` | `STS_OAUTH2_CONSENT_ALWAYS_FOR_PUBLIC_CLIENTS` | `false` (`true` in product) | yes | A public client cannot prove who it is, so a person is asked every time it requests access, whatever they answered before. This service's own applications are not asked. On by default in product mode. |
 | `federation.maxPartnerAuthAgeS` | `STS_FEDERATION_MAX_PARTNER_AUTH_AGE_S` | `0` | yes | Refuses a federated sign-in whose partner says the person authenticated longer ago than this, using auth_time or AuthnInstant. While a limit is set, a partner that does not say when is refused. 0, the default, does not ask. |
 | `security.requestsPerAddressPerMinute` | `STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE` | *(0; 6000 in product)* | yes | A ceiling on all requests from one address, per process. It is a brake on abuse, separate from the limits on credential attempts. 0 means no ceiling, which is the development default. Product mode defaults to 6000. Behind a proxy, set global.trustedProxies so that addresses are read correctly. |

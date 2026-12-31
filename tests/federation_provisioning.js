@@ -520,7 +520,11 @@ function childMain() {
       const was = [].concat(group.attributes.member || []);
       put(was.concat('uid=' + namedName + ',' + ldap.usersDn()));
       config.setOverride('admin.dualControl', 'true');
-      return { put: put, was: was };
+      // Development asks no second administrator, and refuses nothing for
+      // it (#3670): asked as product asks it, until 7e.
+      return { put: put, was: was,
+               putBack: require(ROOT + '/tests/dual_control_kit')
+                 .asksAsProduct() };
     });
     const namedCodes = function () {
       return audit.list().filter(function (event) {
@@ -540,6 +544,7 @@ function childMain() {
          r.status + ' ' + !!namedThen.entry + ' ' + namedThen.codes + ' ' +
          r.text.replace(/\s+/g, ' ').slice(0, 200));
     await inSp(function () {
+      listedNow.putBack();
       listedNow.put(listedNow.was);
     });
     r = await federatedSignIn('fp-named');

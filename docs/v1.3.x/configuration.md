@@ -132,6 +132,36 @@ base URL, so **pin `global.publicBaseUrl` in a deployment**: an unpinned
 service names itself by whatever host a request arrived on, and a relying
 party configured from one name refuses tokens issued under another.
 
+**An assertion another party signed is accepted only when it names this
+service.** That is the audience of an RFC 7523 or RFC 7522 grant (and the RFC
+7522 `Recipient`), of an RFC 8693 assertion or actor token, of a client
+assertion at the token endpoint, PAR, introspection, revocation, device
+authorization and backchannel authentication, of a Client Attestation PoP, and
+of an OpenID Federation registration request or proof; the `Audience`,
+`Recipient` and `Destination` of a partner's SAML or WS-Federation response at
+`/federation/acs/{id}`, for a relationship with no `fedLocalEntityId`; the
+`Destination` of a partner's signed sign-out message, and the address an
+answer to an OAuth 2.0, OpenID Connect, OpenID 2.0 (Steam), Discourse or AT
+Protocol relationship returns to, whatever the relationship holds; and the
+names WS-Trust answers to as an audience. A pinned base
+(`global.publicBaseUrl`, a listener's `publicBaseUrl`, `global.mtlsBaseUrl`)
+and a pinned `oauth2.issuer` name this service. With none pinned, product mode
+counts the address a request arrived at only when its host is one
+`tls.hostnames` or `tls.ips` names, or a pinned base's host, on one of this
+service's ports, and an address with no port only where the service, or the
+trusted proxy that named the host, listens on the scheme's default port (a
+port a trusted proxy names counts only where `X-Forwarded-Host` holds one
+value; with several, only this service's own ports and, where the first value
+names none, the default port); development mode counts it whatever the host. A
+wildcard in `tls.hostnames` makes every host one label below it an own name:
+`*.example.org` names `a.example.org` and every other sibling, so list only
+the names this service is reached by where its siblings are other servers.
+Where no base is pinned, a `Host` or a trusted proxy's `X-Forwarded-Host` that
+is not a bare host and port is refused at those doors: `invalid_request`
+(`STS-OAUTH-1132`), and a 401 or 403 page at `/federation/acs/{id}` and
+`/federation/slo/{id}` (`STS-FED-0276`), as is a federated message in product
+that arrived under a name that is not this service's.
+
 Behind a CDN that public name stays the issuer. Where a client presents a
 certificate is [`global.mtlsBaseUrl`](#every-setting). See
 [Presenting a client certificate](cdn.md#presenting-a-client-certificate).
@@ -1981,7 +2011,7 @@ passwords.
 | `account.deleteDormantAfterDays` | `STS_ACCOUNT_DELETE_DORMANT_AFTER_DAYS` | `0` | yes | 0, the default, never deletes anybody. Above 0, a daily job deletes an account that has been on the dormant or disabled list for this many days more, through the administrator's delete, never a service account, anybody holding a session or a token, the bootstrap administrator or the last holder of a console role, nor (unless `account.deleteIncludes` names them) an administrator or a person SCIM or a partner provisioned, and audits each. Time before the service recorded activity is not counted. |
 | `account.deleteIncludes` | `STS_ACCOUNT_DELETE_INCLUDES` | empty | yes | Who the delete job may delete besides ordinary people: any of `administrators`, `scim`, `federated`. Empty, the default, leaves console administrators and SCIM- and partner-provisioned people listed but never deleted. |
 | `persistence.allowDefaultDatabasePassword` | `STS_PERSISTENCE_ALLOW_DEFAULT_DATABASE_PASSWORD` | `false` | yes | Off, the default, product mode will not start with a well-known database password, such as the shipped compose file's sts_app, or a password equal to the user name. On, it starts anyway. Use it only for a test stack. |
-| `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by End every session on the Sessions page. A sign-on session started before this instant, in milliseconds since 1970, has ended. 0 means none has. |
+| `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by End every session on the Sessions page. A sign-on session started before this instant, in milliseconds since 1970, has ended. 0 means none has. The default realm's value counts in every realm. |
 | `oauth2.consentAlwaysForPublicClients` | `STS_OAUTH2_CONSENT_ALWAYS_FOR_PUBLIC_CLIENTS` | `false` (`true` in product) | yes | A public client cannot prove who it is, so a person is asked every time it requests access, whatever they answered before. This service's own applications are not asked. On by default in product mode. |
 | `federation.maxPartnerAuthAgeS` | `STS_FEDERATION_MAX_PARTNER_AUTH_AGE_S` | `0` | yes | Refuses a federated sign-in whose partner says the person authenticated longer ago than this, using auth_time or AuthnInstant. While a limit is set, a partner that does not say when is refused. 0, the default, does not ask. |
 | `security.requestsPerAddressPerMinute` | `STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE` | *(0; 6000 in product)* | yes | A ceiling on all requests from one address, per process. It is a brake on abuse, separate from the limits on credential attempts. 0 means no ceiling, which is the development default. Product mode defaults to 6000. Behind a proxy, set global.trustedProxies so that addresses are read correctly. |
@@ -2412,7 +2442,7 @@ turnstile proving somebody typed a name that holds a role.
 | `admin.readGroup` | `ADMIN_READ_GROUP` | `admin-read` | yes | The cn of the directory group whose members may READ the console — every page, and every /admin-api read it is drawn from. It is an ordinary group under ou=groups, so an ldapmodify, a SCIM PATCH and the /admin/rbac screen are three doors onto the same membership. |
 | `admin.writeGroup` | `ADMIN_WRITE_GROUP` | `admin-write` | yes | The cn of the directory group whose members may POST a console form — revoke a token, add a claim, change a setting, grant a role. |
 | `admin.securityGroup` | `ADMIN_SECURITY_GROUP` | `security-admin` | yes | The cn of the directory group whose members are Security Administrators: only they may change a policy on Directory → Policies, name a policy on an application, group or person, grant this role, or act on the account of a person who holds it. The role implies Admin Read and nothing else. |
-| `admin.dualControl` | `STS_ADMIN_DUAL_CONTROL` | `false` | yes | Two-person approval (#2166). On, a high-risk administrator act (removing a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation, and turning this off) waits on Pending approvals until a second, different administrator with the same authority approves or refuses it. When fewer than two people could decide, the act runs and is recorded as `STS-ADMIN-0976`. See [Two-person approval](admin-console.md#two-person-approval). |
+| `admin.dualControl` | `STS_ADMIN_DUAL_CONTROL` | `false` | yes | Two-person approval (#2166). On, a high-risk administrator act (removing a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation, and turning this off) waits on Pending approvals until a second, different administrator with the same authority approves or refuses it. When fewer than two people could decide, the act runs and is recorded as `STS-ADMIN-0976`. In development mode nothing is held: the act runs and is recorded as `STS-ADMIN-1161`. See [Two-person approval](admin-console.md#two-person-approval). |
 | `admin.dualControlLifetimeHours` | `STS_ADMIN_DUAL_CONTROL_LIFETIME_HOURS` | `24` | yes | How long a held act waits for a decision, 1 to 168 hours; after it the act has expired and never runs. |
 | `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds every console role (in a trust realm, Admin Read and Admin Write) UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NONE of the role groups has a member. |
 | `adminApi.writesPerSubject` | `ADMIN_API_WRITES_PER_SUBJECT` | *(0; 1200 in product)* | yes | How many changes one signed-in administrator may make through `/admin-api` (the admin console included) in an `adminApi.writeWindowS` window. Counted by the token's subject, not by address. Every POST that writes counts; reads do not. Past it a change is refused with 429 and `Retry-After` until the window passes, and reading goes on. A program's token is counted by `adminApi.programWritesPerSubject` instead. 0 means no limit, which is the development default. Product mode defaults to 1200. |
@@ -3304,7 +3334,7 @@ The page is [Audit export](admin-console.md#audit-export--adminaudit-export). Ex
 | `auditExport.skipTlsVerification` | `AUDIT_EXPORT_SKIP_TLS_VERIFICATION` | `false` | yes | WARNING. Development mode only. On sends webhook, Splunk HEC and syslog TLS without verifying the certificate of whoever answers. Every such delivery is logged. In product mode it is ignored and cannot be set. Name a private CA in the CA file setting instead. |
 | `auditExport.caFile` | `AUDIT_EXPORT_CA_FILE` | `` | yes | A PEM file of CA certificates a webhook, Splunk HEC or syslog TLS destination may chain to, beside node's own CA store. Empty uses node's store alone. A file that cannot be read refuses the delivery. |
 | `auditExport.allowPrivateDestinations` | `AUDIT_EXPORT_ALLOW_PRIVATE_DESTINATIONS` | `false` | yes | Whether a destination may be a loopback, link-local or private address, including RFC 6598 carrier-grade NAT (`100.64.0.0/10`). Off, product mode refuses those, and development mode still allows loopback so a test listener works. Cloud metadata addresses are refused even when this is on. |
-| `auditExport.fileRoots` | `AUDIT_EXPORT_FILE_ROOTS` | `` | yes | Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names. A relative path, a path that climbs out of its directory, and a path outside these roots are refused. |
+| `auditExport.fileRoots` | `AUDIT_EXPORT_FILE_ROOTS` | *(empty; `/usr/src/sts/data/audit-export,/var/log` in product)* | yes | Absolute directories a filesystem destination may write under, separated by commas. Empty allows any absolute path an administrator names. A destination saved with another path before the product default keeps working. A relative path, a path that climbs out of its directory, and a path outside these roots are refused. |
 | `auditExport.redactKeys` | `AUDIT_EXPORT_REDACT_KEYS` | `password,secret,token,authorization,client_secret,assertion,access_token,refresh_token,id_token` | yes | Detail attribute names, separated by commas, removed from every exported event. Matching is case-insensitive. A destination may name more. Passwords, tokens and assertions are on the default list. |
 
 ### Delegation
@@ -3443,6 +3473,7 @@ What it lacks there is ATTESTATION, not authentication, and no mode changes it.
 | `spiffe.sshpopCanonicalDomain` | `STS_SPIFFE_SSHPOP_CANONICAL_DOMAIN` | (empty) | yes | The first principal must end in it; the Hostname is the principal without it. |
 | `spiffe.sshpopAgentPathTemplate` | `STS_SPIFFE_SSHPOP_AGENT_PATH_TEMPLATE` | (empty) | yes | SPIRE's agent_path_template for sshpop. |
 | `spiffe.sshpopVerifyClientIp` | `STS_SPIFFE_SSHPOP_VERIFY_CLIENT_IP` | `false` | yes | The agent's address must be in the certificate's source-address critical option. |
+| `spiffe.allowWeakAttestation` | `STS_SPIFFE_ALLOW_WEAK_ATTESTATION` | *(on; off in product)* | yes | Whether the sshpop and tpm_devid node attestors accept a signature over SHA-1 and an RSA key under 2048 bits. A SPIRE agent whose SSH host key is RSA signs over SHA-1, so turn this on for it, or give the host an ECDSA or Ed25519 host key and certificate. |
 | `spiffe.tpmDevidCaBundle` | `STS_SPIFFE_TPM_DEVID_CA_BUNDLE` | (empty) | yes | PEM anchors for tpm_devid DevID certificates. Empty refuses every tpm_devid agent. |
 | `spiffe.tpmEndorsementCaBundle` | `STS_SPIFFE_TPM_ENDORSEMENT_CA_BUNDLE` | (empty) | yes | PEM anchors for TPM endorsement key certificates. Empty refuses every tpm_devid agent. |
 | `spiffe.k8sPsatClusters` | `STS_SPIFFE_K8S_PSAT_CLUSTERS` | (empty) | yes | k8s_psat clusters as JSON: allow list, audience, apiServer, caFile, tokenFile, label keys. The bearer token is always a FILE; no apiServer means in-cluster. |

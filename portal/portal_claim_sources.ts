@@ -504,7 +504,12 @@ class PortalClaimSources {
           return ctx.json(res, 200, view);
         } },
       { method: 'POST', path: ctx.BASE + '/claim-sources',
-        operationId: 'linkClaimSource', access: 'person', body: LINK_FORM,
+        operationId: 'linkClaimSource', access: 'person',
+        // Linking one is asked; unlinking is never waited for.
+        recentAuthFor: function (body): boolean {
+          return String((body || {}).action || '') !== 'unlink';
+        },
+        body: LINK_FORM,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
           return self.act(ctx, req, res, caller, input.body);

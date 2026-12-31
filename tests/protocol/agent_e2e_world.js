@@ -538,14 +538,12 @@ async function make(root, spec, gateway, state) {
     const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
       Object.assign({ lab: id, base: base, caPem: anchors(),
         discovery: SEEING,
-        // `urn`: the gateway's own name in a token's chain where it is also
-        // registered as an agent (the agent form), so it asks about the
-        // agent behind it.
         // No `pep`: whoever asks AuthZEN asks as its own client, the
         // gateway's or a service's (`authzenCallers()`).
+        // The gateway asks about the token's current actor, never an agent
+        // behind it in a nested `act` (#3683): in the agent form that is the
+        // gateway's own agent.
         gateway: Object.assign({ audience: w.audience, client: own,
-          urn: w.agents.gateway && w.agents.gateway.id &&
-            !w.agents.gateway.standsIn ? w.agents.gateway.urn : '',
           // No `api`: the lab's gateway asks as its own client.
         },
         gatewayMore),
