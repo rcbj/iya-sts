@@ -70,6 +70,7 @@ was given. The gateway holds nothing either way.
 | [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
+| [Model Context Protocol (MCP) authorization](mcp.md) | Iya-STS as the identity provider and authorization server for MCP clients and servers |
 | [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
 | [Governance of agents](agent-governance.md) | Who answers for an agent, what it never does, reviews, drills, and what can be shown afterwards |
 
@@ -193,7 +194,8 @@ These checks are made in development mode and in product mode alike.
 | Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
 | Issuing an ID-JAG, and Resource Authorization Servers that redeem one | In place. A Resource Authorization Server is a named authorization server with `resource_authorization` set |
 | An application mapped to one authorization server (`oauthResourceAuthorizationServer`) | In place. Empty is the realm's default authorization server |
-| RFC 9728 protected resource metadata | In place, for the resources an administrator configures on a Resource Authorization Server |
+| RFC 9728 protected resource metadata | In place, for this service's own APIs and for the resources an administrator configures on a Resource Authorization Server |
+| [MCP authorization](mcp.md) (2026-07-28), as the identity provider and authorization server | In place. Clients that describe themselves are off by default |
 | Transaction Tokens | In place |
 | Quarantine, start dates, reviews, shutdown drills and the accountability record | In place |
 

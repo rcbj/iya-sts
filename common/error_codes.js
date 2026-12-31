@@ -14257,6 +14257,14 @@ const CODES = [
       'every session in the realm was ended (authn.sessionsEndedBefore), so ' +
       'it was not redeemed.',
     spec: 'invalid_grant (HTTP 400) at the token endpoint' },
+  { code: 'STS-OAUTH-1136',
+    summary: 'A client that this realm accepts only because ' +
+      'oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside ' +
+      'the authorization code flow: device authorization, backchannel ' +
+      'authentication, introspection or the identity assertion issuer ' +
+      '(#3716). To let it, list its client_id in ' +
+      'oauth2.clientIdMetadataAllowed.',
+    spec: '401 invalid_client' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

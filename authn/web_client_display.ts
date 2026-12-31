@@ -37,7 +37,9 @@
 // host its client_id proves is drawn beside the name it gives itself, with a
 // sentence where nobody here has reviewed it and another where it is still
 // being developed (draft-ietf-oauth-client-id-metadata-document-03, sections
-// 10.6, 10.10 and 10.13). Its logo is a copy on this origin, the one address
+// 10.6, 10.10 and 10.13), and a third where every address it registers is on
+// the person's own machine, so nothing proves which program there is asking
+// (#3716). Its logo is a copy on this origin, the one address
 // that is not https in the text.
 //
 // A view with no `clientDisplay` — no client, a client that registered
@@ -129,7 +131,10 @@ class WebClientDisplay {
             t.html(ns + '.client.development') + '</p>'
           : document.reviewed ? ''
           : '<p class="app" id="client-unchecked">' +
-            t.html(ns + '.client.unchecked') + '</p>');
+            t.html(ns + '.client.unchecked') + '</p>') +
+        (document.loopbackOnly
+          ? '<p class="app" id="client-loopback">' +
+            t.html(ns + '.client.loopback') + '</p>' : '');
     const logo = copied || WebClientDisplay.https(logoUri)
       ? '<img id="client-logo" class="client-logo" src="' +
         esc(copied || logoUri) +

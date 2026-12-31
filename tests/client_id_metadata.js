@@ -267,7 +267,7 @@ function childMain() {
     const admit = function (url, by) {
       return (by || one).admit({ headers: { host: 'sts.test' },
         protocol: 'https', query: {}, get: function () { return 'sts.test'; }
-      }, [url], { federation: false, credential: false });
+      }, [url], { federation: false, credential: false, signIn: true });
     };
     const metadata = async function () {
       return (await send('GET', '/.well-known/oauth-authorization-server'))
@@ -1101,6 +1101,163 @@ function childMain() {
          JSON.stringify(['x', byLdap]),
          'N13. and an LDIF import knows which client_ids it brings');
 
+    // --- O. Any publisher (#3716) -------------------------------------------
+    const cors = require(ROOT + '/common/cors');
+    const screen = require(ROOT + '/tests/tools/authn_screen');
+    const S = 'https://stranger.example/mcp.json';
+    const LOCAL = 'http://localhost:3000/cb';
+    pages[S] = { body: document(S, { client_name: 'A tool',
+      redirect_uris: [LOCAL], response_types: ['code', 'token'],
+      grant_types: ['authorization_code', 'refresh_token',
+                    'client_credentials', 'implicit'] }) };
+    const originOf = function (id, origin) {
+      return cors.decide({ method: 'POST', path: '/oauth2/token', url:
+        '/oauth2/token', headers: { origin: origin, host: 'sts.test',
+          'content-type': 'application/x-www-form-urlencoded' },
+        query: {}, body: 'client_id=' + encodeURIComponent(id),
+        get: function (name) {
+          return this.headers[String(name).toLowerCase()];
+        } }).allowed;
+    };
+    r = await admit(S);
+    note(r && r.code === 'STS-OAUTH-1101' && dials(S) === 0 &&
+         consent.required(S) === (config.value('oauth2.consentRequired') ===
+                                  true) &&
+         originOf(S, 'https://stranger.example') === false,
+         'O1. off, a client nobody listed is refused unread, and allows no ' +
+         'origin', JSON.stringify(r));
+    set('clientIdMetadataAnyPublisher', 'true');
+    r = await admit(S);
+    const stranger = applications.clientConfigOf(S);
+    const flows = applications.declaredFlowsOf(S);
+    note(r === null && stranger.known && dials(S) === 1 &&
+         JSON.stringify([].concat(flows.grant_types).sort()) ===
+           '["authorization_code","refresh_token"]' &&
+         JSON.stringify([].concat(flows.response_types)) === '["code"]',
+         'O2. on, it is accepted, with the authorization code flow and no ' +
+         'other', JSON.stringify([r, flows]));
+    r = await send('POST', '/oauth2/token',
+                   { grant_type: 'client_credentials', client_id: S });
+    note(r.status >= HttpStatus.BAD_REQUEST && !r.json.access_token,
+         'O3. so it has no token of its own', r.status + ' ' + r.text);
+    r = await send('POST', '/oauth2/device_authorization',
+                   { client_id: S, scope: 'openid' });
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         r.json.error === 'invalid_client' && !/STS-/.test(r.text) &&
+         codes.indexOf('STS-OAUTH-1136') >= 0,
+         'O4. nor a device code', r.status + ' ' + r.text);
+    set('clientIdMetadataInternalAddresses', 'true');
+    pages['https://inside.example/s'] =
+      { body: document('https://inside.example/s') };
+    r = await admit('https://inside.example/s');
+    note(r && r.code === 'STS-OAUTH-1105' &&
+         dials('https://inside.example/s') === 0,
+         'O5. a private address is not dialled, whatever ' +
+         'clientIdMetadataInternalAddresses says', JSON.stringify(r));
+    set('clientIdMetadataInternalAddresses', 'false');
+    r = await admit('https://stranger.example/c?v=1');
+    note(r && r.code === 'STS-OAUTH-1101',
+         'O6. nor is an address with a query accepted', JSON.stringify(r));
+    shown = applications.clientDisplayOf(S);
+    drawn = Display.render(shown, { html: function (name) { return name; } },
+                           'consent');
+    note(shown.document.reviewed === false &&
+         shown.document.loopbackOnly === true &&
+         drawn.indexOf('consent.client.unchecked') >= 0 &&
+         drawn.indexOf('consent.client.loopback') >= 0 &&
+         applications.clientDisplayOf(at('plus')).document.loopbackOnly ===
+           false,
+         'O7. a person is told it is unchecked, and that it answers on ' +
+         'their own machine', drawn);
+    note(originOf(S, 'https://stranger.example') === true &&
+         originOf(S, 'http://localhost:3000') === true &&
+         originOf(S, 'https://elsewhere.example') === false,
+         'O8. its own origins may read its answers, and no other');
+
+    const jar = {};
+    const ask = function (state, extra) {
+      return screen.call({ port: port, jar: jar, method: 'GET',
+        path: '/oauth2/authorize?' + new URLSearchParams(Object.assign({
+          client_id: S, response_type: 'code', redirect_uri: LOCAL,
+          state: state, code_challenge_method: 'S256', code_challenge:
+            nodeCrypto.createHash('sha256').update('v'.repeat(43))
+              .digest('base64url') }, extra || {})).toString() });
+    };
+    const where = function (got) {
+      return String((got.headers || {}).location || '');
+    };
+    set('consentRequired', 'false');
+    r = await ask('s1');
+    const sent = await screen.submit({ port: port, jar: jar, at: where(r),
+      fields: { action: 'login', username: 'cimd-alice', password: 'x' } });
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(sent.location).replace(/^https?:\/\/[^/]+/, '') });
+    note(/\/oauth2\/consent\?/.test(where(r)),
+         'O9. a request with no scope is asked about, with consent turned ' +
+         'off for the realm', r.status + ' ' + where(r));
+    const answered = await screen.answerConsent({ port: port, jar: jar,
+                                                   at: where(r) });
+    note(answered.view && answered.view.redirectHost === 'localhost:3000',
+         'O10. and the page names the host the answer goes to',
+         JSON.stringify(answered.view));
+    r = await screen.call({ port: port, jar: jar, method: 'GET',
+      path: String(answered.location).replace(/^https?:\/\/[^/]+/, '') });
+    const got = where(r).indexOf(LOCAL) === 0
+      ? new URL(where(r)).searchParams : new URLSearchParams();
+    note(!!got.get('code') && got.get('state') === 's1' && !!got.get('iss'),
+         'O11. Allow gives it a code, and names the issuer',
+         r.status + ' ' + where(r));
+    r = await send('POST', '/oauth2/token', { grant_type:
+      'authorization_code', client_id: S, code: got.get('code') || '',
+      redirect_uri: LOCAL, code_verifier: 'v'.repeat(43) },
+      { origin: 'http://localhost:3000' });
+    const strangerToken = r.json.access_token;
+    note(r.status === HttpStatus.OK && !!strangerToken &&
+         r.headers['access-control-allow-origin'] === 'http://localhost:3000',
+         'O12. which its page exchanges, and may read', r.status + r.text);
+    r = await ask('s2');
+    note(/\/oauth2\/consent\?/.test(where(r)),
+         'O13. the next request is asked about again', where(r));
+    r = await ask('s3', { prompt: 'none' });
+    note(where(r).indexOf(LOCAL) === 0 &&
+         new URL(where(r)).searchParams.get('error') === 'consent_required',
+         'O14. and prompt=none is told so', where(r));
+
+    const heldNow = require(ROOT + '/common/realms')
+      .handleFor('oauth2.clientIdDocuments');
+    const rowCount = heldNow ? heldNow.dump('default').length : 0;
+    note(rowCount > 4, 'O15. (the rows are found)', rowCount);
+    set('clientIdMetadataMaxClients', String(rowCount + 1));
+    const S2 = 'https://stranger2.example/c';
+    pages[S2] = { body: document(S2) };
+    pages[at('chosen')] = doc('chosen');
+    r = await admit(S2);
+    note(r && r.code === 'STS-OAUTH-1113' && dials(S2) === 0 &&
+         await admit(at('chosen')) === null,
+         'O16. they cannot take the room of the ones an administrator listed',
+         JSON.stringify(r));
+    set('clientIdMetadataMaxClients', '1000');
+    set('clientIdMetadataAllowed', 'https://app.example,' + S);
+    pages[S] = { body: document(S, { client_name: 'A tool',
+      redirect_uris: [LOCAL], response_types: ['code'],
+      grant_types: ['authorization_code', 'refresh_token',
+                    'client_credentials'] }) };
+    r = await admit(S);
+    note(r === null && dials(S) === 2 && [].concat(applications
+      .declaredFlowsOf(S).grant_types).indexOf('client_credentials') >= 0,
+         'O17. listed, it is read again and may use every grant it declares',
+         JSON.stringify([r, dials(S), applications.declaredFlowsOf(S)]));
+    set('clientIdMetadataAllowed', 'https://app.example');
+    note(await admit(S) === null && dials(S) === 3 && [].concat(applications
+      .declaredFlowsOf(S).grant_types).indexOf('client_credentials') < 0,
+         'O18. and off the list, it is held to the code flow again',
+         JSON.stringify([dials(S), applications.declaredFlowsOf(S)]));
+    set('clientIdMetadataAnyPublisher', 'false');
+    note(!applications.clientConfigOf(S).known &&
+         await active(strangerToken) === false &&
+         originOf(S, 'https://stranger.example') === false,
+         'O19. off again, it is unknown and what it held is not good');
+
     // --- I. The clean-up ----------------------------------------------------
     set('clientIdMetadataAllowed', 'https://app.example,' +
         'https://q.example/c?v=1');
@@ -1154,6 +1311,7 @@ async function run(t) {
       maxBuffer: 64 * 1024 * 1024,
       env: Object.assign(clean, { CIMD_ROOT: ROOT, CIMD_OUT: out,
         LDAP_PORT: '0', LDAPS_PORT: '0',
+        STS_AUTHN_MULTIPLE_ACCOUNTS: 'false',
         LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal' }) });
   let findings = [];
   try {

@@ -19090,6 +19090,40 @@ function forAudienceKey(audience) {
 }
 
 /**
+ * The one registered audience that is an address with this key
+ * (`addressKey()`), as it is registered (#3716).
+ *
+ * @param key - the key
+ * @returns the audience, '' where no registered application has one, or null
+ *   where several do and the key names none of them
+ */
+function audienceSpelledAs(key) {
+  log.debug("Entering audienceSpelledAs().");
+  // A sighting is not a registration (#494).
+  const found = lookedUp('byAudienceKey', key).filter(function (row) {
+    return !!String(row.registeredBy || '');
+  });
+  if (found.length > 1) {
+    log.warn(errorCodes.tag('STS-REG-0026') +
+             'applications: ' + found.length + ' applications have ' +
+             'registered an audience that is the address "' + key +
+             '", each written its own way (' + found.map(function (row) {
+               return row.identifier;
+             }).join(', ') + '). A request that writes it another way is ' +
+             'taken to name none of them.');
+    log.debug("Leaving audienceSpelledAs(). Several.");
+    return null;
+  }
+  const spelled = found.length
+    ? valuesOf(found[0].fields.oauthAudience).map(String)
+      .filter(function (one) {
+        return addressKey(one) === key;
+      })[0] || '' : '';
+  log.debug("Leaving audienceSpelledAs(). " + !!spelled);
+  return spelled;
+}
+
+/**
  * Warns, under STS-REG-0026 as an exact duplicate is, that a folded key
  * (`addressKey()`) names more than one application.
  *
@@ -20185,6 +20219,30 @@ function permissionIdOf(base, name) {
   const leaf = String(name == null ? '' : name).trim();
   log.debug("Leaving permissionIdOf().");
   return (prefix && leaf) ? prefix + leaf : '';
+}
+
+/**
+ * Whether an audience is the API a permission belongs to: its base, or that
+ * address without the slash `permissionBaseOf()` ends it in.
+ *
+ * AN API'S ADDRESS NEED NOT END IN ONE (#3716). A Model Context Protocol
+ * server is at `https://x.example/mcp`, and a client names it so in
+ * `resource`, while its permissions hang off `https://x.example/mcp/`. Only
+ * where one application registers the audience and defines the permission: two
+ * applications are two APIs, whatever their addresses look like.
+ *
+ * @param identifier - the application that defines the permission
+ * @param base - the permission's base URI, as `permissionBaseOf()` answers it
+ * @param audience - the audience asked about
+ * @returns whether it is
+ */
+function permissionIsAt(identifier, base, audience) {
+  log.debug("Entering permissionIsAt().");
+  const at = String(audience == null ? '' : audience);
+  const out = at === String(base) || (permissionBaseOf(at) === String(base) &&
+    (forAudience(at) || {}).identifier === identifier);
+  log.debug("Leaving permissionIsAt(). " + out);
+  return out;
 }
 
 // `write` or `write|Change widgets on somebody's behalf`. The FIRST `|` is the
@@ -23679,6 +23737,7 @@ module.exports = {
   // why it is a lookup and not a check.
   forAudience: forAudience,
   forAudienceKey: forAudienceKey,
+  audienceSpelledAs: audienceSpelledAs,
   forPermissionBaseKey: forPermissionBaseKey,
   forPermissionKey: forPermissionKey,
   addressKey: addressKey,
@@ -23714,6 +23773,7 @@ module.exports = {
   // ---------------------------------------------------------------------------
   permissionBaseOf: permissionBaseOf,
   permissionIdOf: permissionIdOf,
+  permissionIsAt: permissionIsAt,
   parsePermissionValue: parsePermissionValue,
   permissionValueOf: permissionValueOf,
   permissionNameProblem: permissionNameProblem,

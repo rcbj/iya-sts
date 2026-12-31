@@ -31,6 +31,8 @@
   "client.host": "This application is at {host}.",
   "client.unchecked": "Its name and links come from that address, and nobody here has checked them. Continue only if you expected this address.",
   "client.development": "This application is still being developed. Continue only if you know who is building it.",
+  "client.loopback": "It receives its answer on this device, so any program running here could be the one asking. Continue only if you just started it yourself.",
+  "redirect": "Allow sends you, and this access, to <strong>{host}</strong>.",
   "resources": "It will be used at:",
   "duration": "This lasts until you withdraw it from your account.",
   "lifetime": "Each time, it can keep access for up to {hours} hours."

@@ -31,6 +31,8 @@
   "client.host": "Diese Anwendung befindet sich unter {host}.",
   "client.unchecked": "Ihr Name und ihre Links stammen von dieser Adresse und wurden hier nicht geprüft. Fahren Sie nur fort, wenn Sie diese Adresse erwartet haben.",
   "client.development": "Diese Anwendung wird noch entwickelt. Fahren Sie nur fort, wenn Sie wissen, wer sie entwickelt.",
+  "client.loopback": "Die Antwort geht an dieses Gerät, daher könnte jedes hier laufende Programm die Anfrage gestellt haben. Fahren Sie nur fort, wenn Sie die Anwendung gerade selbst gestartet haben.",
+  "redirect": "Mit „Zulassen“ werden Sie und dieser Zugriff an <strong>{host}</strong> übergeben.",
   "resources": "Verwendet unter:",
   "duration": "Dies gilt, bis Sie es über Ihr Konto widerrufen.",
   "lifetime": "Jedes Mal kann sie den Zugriff bis zu {hours} Stunden behalten."

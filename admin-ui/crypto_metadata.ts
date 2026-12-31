@@ -2326,6 +2326,32 @@ class CryptoMetadata {
           ];
         } },
 
+      { name: 'Model Context Protocol (MCP) authorization',
+        signs: 'The access token a client presents to an MCP server, and ' +
+               'the ID Token, refresh token and identity assertion (ID-JAG) ' +
+               'beside it: OAuth 2.0 / OIDC\'s own, above, with the same ' +
+               'keys and the same settings.',
+        verifies: 'A client assertion by the key in the client\'s metadata ' +
+                  'document or registration, a DPoP proof, and an identity ' +
+                  'assertion redeemed at a Resource Authorization Server.',
+        encrypts: 'The refresh token, as OAuth 2.0 / OIDC does.',
+        decrypts: 'The refresh token.',
+        hashes: 'PKCE `S256`, SHA-256 over the verifier.',
+        whatItDoesNot: 'It signs, reads and carries no MCP message. An MCP ' +
+                       'server verifies the access token itself, with this ' +
+                       'realm\'s JWK Set.',
+        envelopes: ['jws', 'jwe', 'jwk', 'jwt', 'dpop', 'pkce'],
+        algorithms: function () {
+          log.debug("Entering algorithms().");
+          log.debug("Leaving algorithms().");
+          return [
+            ['Client assertion', clientAuth.ASYMMETRIC_METHODS],
+            ['DPoP proof',
+             helpers.publishedSigningAlgs(
+               'dpop_signing_alg_values_supported', dpop.SIGNING_ALGS)]
+          ];
+        } },
+
       { name: 'Federation',
         signs: 'The SAML 2.0 `<AuthnRequest>` it sends a foreign identity ' +
                'provider, enveloped, RSA-SHA256 over exclusive c14n — the ' +

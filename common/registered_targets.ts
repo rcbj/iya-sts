@@ -285,6 +285,57 @@ export = class RegisteredTargets {
     return '';
   }
 
+  // ---------------------------------------------------------------------------
+  // THE SAME ADDRESS WRITTEN ANOTHER WAY (#3716). A target is still compared
+  // whole, everywhere: this is asked once, where a request's `resource` is
+  // read, and answers the REGISTERED spelling of what it names, so what is
+  // compared, and what the token carries, is that. Only what RFC 3986
+  // sections 6.2.2.1 and 6.2.3 call equivalent: the case of the scheme and the
+  // host, a default port, and an empty path beside `/`. A slash after a path
+  // is another address and stays one.
+  //
+  // A target that is registered as it was sent is never looked at again, and
+  // one whose folded form belongs to SEVERAL applications is left as it was
+  // sent, and refused as unregistered: a guess would pick who can read the
+  // token.
+  // ---------------------------------------------------------------------------
+  /**
+   * The registered spelling of a target a request names.
+   *
+   * @param target - the resource indicator, as sent
+   * @param req - the request, or nothing
+   * @returns the registered spelling, or the target as sent where it is
+   *   registered as it is, or not at all
+   */
+  static canonical(target: string, req?: Json): string {
+    log.debug("Entering RegisteredTargets.canonical().");
+    if (RegisteredTargets.application(target) ||
+        (req && RegisteredTargets.ownResourceServer(target, req))) {
+      log.debug("Leaving RegisteredTargets.canonical(). As sent.");
+      return target;
+    }
+    let out = target;
+    try {
+      const applications = require('./applications');
+      const key = String(applications.addressKey(target) || '');
+      const spelled = key ? applications.audienceSpelledAs(key) : '';
+      if (spelled) {
+        out = spelled;
+      } else if (key && key !== target && spelled !== null &&
+                 (RegisteredTargets.application(key) ||
+                  (req && RegisteredTargets.ownResourceServer(key, req)))) {
+        out = key;
+      }
+    } catch (e) {
+      // No registry (a library tested on its own): nothing is registered.
+      log.debug("Caught in RegisteredTargets.canonical(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving RegisteredTargets.canonical(). " +
+              (out === target ? 'As sent.' : 'The registered spelling.'));
+    return out;
+  }
+
   // WHETHER A TOKEN ADDRESSED TO `target` WOULD BE ONE FOR THE MANAGEMENT API
   // (#1050), for the token funnel's certificate-binding rule. With a request
   // it is `admin_api.ts`'s own `namesThisApi()`, the check a token meets

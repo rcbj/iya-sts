@@ -244,6 +244,7 @@ agent, and how a person passes it a limited authority.
 [Agent approvals](agent-approvals.md) ·
 [Cross-domain agent delegation](cross-domain-agents.md) ·
 [Agent authorization, risk and signals](agent-authorization.md) ·
+[Model Context Protocol (MCP) authorization](mcp.md) ·
 [Agent gateways](agent-gateways.md) ·
 [Governance of agents](agent-governance.md) ·
 [Video: agentgateway, end to end](agentgateway-tutorial-video.md) ·
@@ -428,6 +429,7 @@ This table is the same ground by protocol family.
 | AuthZEN Callback Notifications Profile 1.0 (draft) — a notification to a URL registered on the calling application when a task finishes. A network error or an HTTP 5xx is tried again; the task status is unchanged | the application's registered callback | [authzen](authzen.md#callbacks) |
 | Application-scoped fine-grained authorization — a policy each application owns for the details of its own `authorization_details` types, created with it and retired with it, enforced at issuance and at AuthZEN access evaluations once the application switches it on | `/admin/applications` (Fine-grained authorization tab), `/admin/xacml` | [fga](fga.md) |
 | **AI agent identity** — an agent registered with an owner and a sponsor, a person's delegation to it, a token exchanged per call (RFC 8693) through a gateway, an approval of one transaction, holds and revocation, the Identity Assertion and Workload Authorization grants (drafts), and an audit trail export (draft) | `/admin/agents`, `/portal/agent-delegations`, the token endpoint, `/access/v1/*` | [agent-identity](agent-identity.md) |
+| Model Context Protocol (MCP) authorization, 2026-07-28 — the identity provider and authorization server for MCP clients and servers, with the Enterprise-Managed Authorization and OAuth Client Credentials extensions | `/oauth2/*`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/*` | [mcp](mcp.md) |
 | GNAP (RFC 9635) with RFC 9767 resource server connections | `/gnap/*`, `/admin/gnap` | [gnap](gnap.md) |
 | User-Managed Access 2.0 — a resource owner's own XACML policy per person, the protection API, the `uma-ticket` grant; off until a realm turns it on | `/uma/*`, `/.well-known/uma2-configuration`, `/portal/shared` | [uma](uma.md) |
 | ACME, EST and SCEP certificate enrollment | `/enroll/acme`, `/.well-known/est`, `/enroll/scep` | [acme](acme.md), [est](est.md), [scep](scep.md) |

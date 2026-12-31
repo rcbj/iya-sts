@@ -340,6 +340,8 @@ class ConsentScreen {
       // the same rule `authn.js`'s record follows for `forcePasswordless`.
       scopes: Array.isArray(info.scopes) ? info.scopes : [],
       resources: Array.isArray(info.resources) ? info.resources : [],
+      // Where the answer goes (#3716); '' for a protocol that names none.
+      redirectUri: String(info.redirectUri || ''),
       // What the whole request asked for, including the scopes already
       // agreed. Shown under a fold, because "you already agreed to these
       // three" is the answer to the question somebody asks when a screen they
@@ -552,6 +554,27 @@ class ConsentScreen {
   // request carried is data and is drawn as it is.
   // -------------------------------------------------------------------------
   /**
+   * What a person is shown of the address an answer goes to: its host and a
+   * port that is not the default, or the scheme of an application's own.
+   *
+   * @param uri - the redirect URI
+   * @returns the host, `scheme:`, or '' where there is no address
+   */
+  static redirectHostOf(uri: unknown): string {
+    helpers.log.debug("Entering ConsentScreen.redirectHostOf().");
+    let out = '';
+    try {
+      const url = new URL(String(uri || ''));
+      out = /^https?:$/.test(url.protocol) ? url.host : url.protocol;
+    } catch (e) {
+      helpers.log.debug("Caught in ConsentScreen.redirectHostOf(): " +
+                ((e && e.message) || e));
+    }
+    helpers.log.debug("Leaving ConsentScreen.redirectHostOf(). " + out);
+    return out;
+  }
+
+  /**
    * The consent screen's view: every fact the page is drawn from, and no
    * words.
    *
@@ -576,6 +599,9 @@ class ConsentScreen {
       // where it registered any of them, drawn above the card's body by
       // the sign-in surface's frame as on the sign-in pages; null otherwise.
       clientDisplay: this.deps.authn.clientDisplay(record.clientId),
+      // WHO RECEIVES THE ANSWER (#3716): the one thing on the page the client
+      // cannot choose freely, because it was held to a registered address.
+      redirectHost: ConsentScreen.redirectHostOf(record.redirectUri),
       // ASVS 5.0.0 10.7.2: where the access will be used.
       resources: record.resources || [],
       // ASVS 5.0.0 10.7.2: how long one grant of this access can last.
@@ -871,7 +897,8 @@ class ConsentScreen {
                'client is told access_denied.');
       errorCodes.mark(res, 'STS-OAUTH-0152');
       this.backToCaller(res, record, 'access_denied',
-        'The user did not consent to ' + names.join(' ') + '.');
+        'The user did not consent to ' +
+        (names.join(' ') || 'this request') + '.');
       log.debug("Leaving ConsentScreen.consentAct(). Denied.");
       return;
     }

@@ -454,6 +454,7 @@ import ErrorPage = require('../common/error_page');
 // the registry, the access-token profile and the management API lazily, at
 // request time, so this require closes no cycle.
 import RegisteredTargets = require('../common/registered_targets');
+import OwnResourceMetadata = require('./own_resource_metadata');
 // Identity-provider-initiated sign-in's launch record (#426, #713).
 import LaunchLinks = require('../common/launch_links');
 import HttpStatus = require('../common/http_status');
@@ -3650,8 +3651,9 @@ class OAuth2Server {
   // -------------------------------------------------------------------------
   // RFC 9728 SECTION 3 — PROTECTED RESOURCE METADATA (#3028).
   //
-  // Published only for a resource an administrator configured on a
-  // Resource Authorization Server. The URL is the insertion form: the
+  // Published for a resource an administrator configured on a Resource
+  // Authorization Server, and for this service's own APIs (#3716,
+  // `own_resource_metadata.ts`). The URL is the insertion form: the
   // well-known segment between the host and the resource path, so a
   // realm's resource is `/.well-known/oauth-protected-resource/realm/<id>/…`
   // and arrives here with the default realm still ambient. The identifier
@@ -3721,9 +3723,13 @@ class OAuth2Server {
     const profileId = found && found.profileId;
     const at = base + (profileId &&
       profileId !== authorizationServers.DEFAULT_ID ? '/' + profileId : '');
+    // A resource an administrator configured, or one of this service's own
+    // APIs (#3716), whose authorization server is the realm's default one.
     const doc = found
       ? authorizationServers.protectedResourceDocument(found.entry,
-        this.issuerOf(at)) : null;
+        this.issuerOf(at))
+      : OwnResourceMetadata.documentFor(base, path ? '/' + path : '',
+        this.issuerOf(baseUrlOf(req, 'oauth-oidc')));
     if (!doc || doc.resource !== identifier) {
       errorCodes.mark(res, 'STS-OAUTH-1058');
       log.debug("Leaving OAuth2Server.sendProtectedResourceMetadata()." +
@@ -9119,13 +9125,22 @@ class OAuth2Server {
   // A request that names none is unaffected and gets the default audience,
   // which is what keeps this invisible to every existing caller.
   // ---------------------------------------------------------------------------
+  //
+  // A FOURTH SINCE #3716: a resource written another way that RFC 3986 says is
+  // the same address (the scheme or host in another case, the default port, a
+  // bare root slash) is READ AS THE REGISTERED ONE, here, before anything
+  // compares it, so the token, the consent page and a later narrowing all
+  // carry the registered spelling. The Model Context Protocol asks it of an
+  // authorization server. `RegisteredTargets.canonical()` decides.
   /**
    * Parses a request's RFC 8707 `resource` parameters.
    *
    * @param raw - the parameter, one value or several
-   * @returns `{ resources }`, or `{ error }`
+   * @param req - the request, by whose address this service's own APIs are
+   *   known
+   * @returns `{ resources }`, each as it is registered, or `{ error }`
    */
-  parseResourceIndicators(raw: Json): Json {
+  parseResourceIndicators(raw: Json, req?: Json): Json {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.parseResourceIndicators().");
     const asked = raw === undefined || raw === null ? []
@@ -9158,13 +9173,25 @@ class OAuth2Server {
                         'audience carrying one names something no resource ' +
                         'server can match.' };
       }
-      if (wanted.indexOf(text) < 0) {
-        wanted.push(text);
+      const registered = RegisteredTargets.canonical(text, req);
+      if (wanted.indexOf(registered) < 0) {
+        wanted.push(registered);
       }
     }
     log.debug("Leaving OAuth2Server.parseResourceIndicators(). " +
               wanted.length + " resource(s).");
     return { resources: wanted };
+  }
+
+  // One `resource` of a request already held to the rules above, as it is
+  // registered; anything else as it came.
+  private canonicalResource(raw: Json, req: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.canonicalResource().");
+    const out = typeof raw === 'string' && raw.trim()
+      ? RegisteredTargets.canonical(raw.trim(), req) : raw;
+    log.debug("Leaving OAuth2Server.canonicalResource().");
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -13725,6 +13752,15 @@ class OAuth2Server {
     });
     const seen = [];
     const scopes = [];
+    const addressed: string[] = self.audienceList(explicit).map(String);
+    // The address the request names the permission's API by, which may lack
+    // the slash its base ends in (`permissionIsAt()`, #3716).
+    const audienceOf = function (permission: Json): string {
+      return addressed.filter(function (one: string): boolean {
+        return applications.permissionIsAt(permission.identifier,
+                                           permission.audience, one);
+      })[0] || permission.audience;
+    };
     String(scope || '').split(/\s+/).filter(Boolean).forEach(function (one) {
       if (seen.indexOf(one) >= 0) {
         return;
@@ -13734,7 +13770,7 @@ class OAuth2Server {
       if (permission) {
         scopes.push({ value: one, kind: 'permission',
                       name: permission.permission,
-                      audience: permission.audience });
+                      audience: audienceOf(permission) });
         return;
       }
       if (applicationScopes.indexOf(one) >= 0) {
@@ -13940,7 +13976,7 @@ class OAuth2Server {
     // where the client can still be told: an authorization response goes back
     // to a redirect_uri the client controls, and a token endpoint refusal for a
     // parameter sent an interaction earlier is a message nobody is reading for.
-    const parsedResources = self.parseResourceIndicators(query.resource);
+    const parsedResources = self.parseResourceIndicators(query.resource, req);
     if (parsedResources.error) {
       log.debug("Leaving OAuth2Server.issueAuthorizationResponse(). " +
                 parsedResources.error);
@@ -15510,13 +15546,13 @@ class OAuth2Server {
   // (draft-ietf-oauth-client-id-metadata-document-03 section 10.12, #3516):
   // an answer given for one resource is not an answer for another. '' for any
   // other client, whose question is its scopes as it always was.
-  private askedResourcesOf(q: Json): string {
+  private askedResourcesOf(q: Json, req: Json): string {
     const { log, applications } = this.deps;
     log.debug("Entering OAuth2Server.askedResourcesOf().");
     const asked = q.resource === undefined ||
       !applications.clientConfigOf(q.client_id).metadata_document
-      ? [] : (this.parseResourceIndicators(q.resource).resources || [])
-        .map(String).sort();
+      ? [] : (this.parseResourceIndicators(q.resource, req).resources ||
+              []).map(String).sort();
     log.debug("Leaving OAuth2Server.askedResourcesOf(). " + asked.length);
     return asked.map(function (one: string): string {
       return ' resource=' + encodeURIComponent(one);
@@ -16529,7 +16565,7 @@ class OAuth2Server {
     // refused. A malformed resource is left for the shape check after
     // sign-in (STS-OAUTH-0154), which answers it as it always did. The token
     // exchange's own targets are `resolveTarget()`'s.
-    const askedResources = self.parseResourceIndicators(q.resource);
+    const askedResources = self.parseResourceIndicators(q.resource, req);
     const unregisteredResources = askedResources.error ? []
       : RegisteredTargets.unregistered(askedResources.resources, req);
     if (unregisteredResources.length) {
@@ -17417,25 +17453,32 @@ class OAuth2Server {
       // it under the scopes' digest, and the pass that follows consumes it.
       // Without it the second pass asked again, and the person went round
       // for ever. A later request finds nothing to spend and is asked.
-      const scopeAnswerDigest = consent.required() &&
+      const consentAsked = consent.required(q.client_id);
+      const scopeAnswerDigest = consentAsked &&
         consent.alwaysAsks(String(q.client_id || '').trim())
         ? richAuthorization.scopeAnswerDigestOf(String(q.scope || '') +
-            self.askedResourcesOf(q)) : '';
+            self.askedResourcesOf(q, req)) : '';
       const scopesAnswered = !!scopeAnswerDigest && !wantsConsent &&
         await richAuthorization.consumeConsented((session.user || {}).username,
                                                  q.client_id,
                                                  scopeAnswerDigest);
-      const decision: Json = consent.required()
+      const decision: Json = consentAsked
         ? consent.outstanding({ username: (session.user || {}).username,
                                 clientId: q.client_id,
                                 scope: q.scope, all: wantsConsent,
                                 answered: scopesAnswered })
-        : { outstanding: [], scopes: [] };
+        : { outstanding: [], scopes: [], names: [] };
+      // A CLIENT THAT DESCRIBES ITSELF IS ASKED ABOUT EVEN WHEN IT NAMES NO
+      // SCOPE (#3716). There is then no scope to be outstanding, and the
+      // person would be sent straight on to an address they were never shown.
+      const askedWithNoScope = !!scopeAnswerDigest && !scopesAnswered &&
+        !decision.scopes.length &&
+        applications.clientConfigOf(q.client_id).metadata_document === true;
       // RFC 9396: details of a declared type are asked about EVERY time, and an
       // Allow is spent here, on the pass that follows it — see
       // `authorization_details.ts`'s header. Unusable details are left for
       // issueAuthorizationResponse() to refuse, rather than asked about.
-      const consentDetails = consent.required()
+      const consentDetails = consentAsked
         ? self.parseAuthorizationDetails(q.authorization_details,
                                          { clientId: q.client_id, req: req })
         : { details: null };
@@ -17445,7 +17488,7 @@ class OAuth2Server {
       const detailsPlannable = !!consentDetails.details &&
         !self.accessTokenPlan(
           self.asBaseOf(req), String(q.scope || ''), q.client_id,
-          self.parseResourceIndicators(q.resource).resources || [],
+          self.parseResourceIndicators(q.resource, req).resources || [],
           consentDetails.details, req).refusal;
       const detailsDigest = detailsPlannable &&
         richAuthorization.needsConsent(consentDetails.details)
@@ -17509,7 +17552,8 @@ class OAuth2Server {
           }
         }
       }
-      if (decision.outstanding.length || detailsOutstanding) {
+      if (decision.outstanding.length || detailsOutstanding ||
+          askedWithNoScope) {
         // prompt=none FORBIDS ANY UI, and OIDC Core section 3.1.2.6 gives this
         // exact case its own error code. Answering `interaction_required` — the
         // general one — would be true and less useful: a client that gets
@@ -17528,6 +17572,7 @@ class OAuth2Server {
               .concat(detailsOutstanding
                 ? ['this request\'s authorization_details (RFC 9396), which ' +
                    'are asked about every time'] : [])
+              .concat(askedWithNoScope ? ['access with no scope'] : [])
               .join(', ') +
             ' for the client "' + (q.client_id || '') + '", and prompt=none ' +
             'forbids showing the consent screen. Retry without prompt=none, ' +
@@ -17597,14 +17642,17 @@ class OAuth2Server {
           clientId: String(q.client_id || ''),
           clientName: (entry && entry.name) || String(q.client_id || ''),
           scopes: decision.outstanding,
-          resources: [].concat(q.resource || []).map(String),
+          resources: self.parseResourceIndicators(q.resource, req)
+            .resources || [],
+          // The address the answer goes to, shown for what it is (#3716).
+          redirectUri: String(q.redirect_uri || ''),
           authorizationDetails: detailsOutstanding
             ? richAuthorization.describe(consentDetails.details,
                 { clientId: String(q.client_id || '') }) : [],
           detailsDigest: detailsOutstanding ? detailsDigest : '',
           // The digest a public client's Allow is recorded under, for the
           // next pass to spend; '' for every other client.
-          scopeAnswerDigest: decision.outstanding.length
+          scopeAnswerDigest: decision.outstanding.length || askedWithNoScope
             ? scopeAnswerDigest : '',
           // The details themselves, for their limits' controls (#432 phase 5).
           rawAuthorizationDetails: detailsOutstanding
@@ -21195,7 +21243,7 @@ class OAuth2Server {
     // array since it was written — nothing could ever hand it one. See
     // `bodyValues()` in helpers.js.
     const askedResources = self.parseResourceIndicators(
-        bodyValues(req, body, 'resource'));
+        bodyValues(req, body, 'resource'), req);
     if (askedResources.error) {
       log.debug("Leaving the token endpoint. " + askedResources.error);
       errorCodes.mark(res, 'STS-OAUTH-0154');
@@ -25994,7 +26042,7 @@ class OAuth2Server {
             : String(subject.scope || ''),
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource,
+          resource: self.canonicalResource(body.resource, req),
           agentSession: body.agent_session
         });
         if (projected.refused === true) {
@@ -26192,7 +26240,7 @@ class OAuth2Server {
           scope: issuedScope,
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource,
+          resource: self.canonicalResource(body.resource, req),
           agentSession: body.agent_session,
           mayMint: function (finished: Json): void {
             log.debug("Entering mayMint().");
@@ -27339,7 +27387,7 @@ class OAuth2Server {
       return refuse(400, 'invalid_authorization_details', details.error,
                     errorCodes.codeOf(details) || 'STS-OAUTH-0153');
     }
-    const resources = self.parseResourceIndicators(q.resource);
+    const resources = self.parseResourceIndicators(q.resource, req);
     if (resources.error) {
       log.debug("Leaving OAuth2Server.parRequest(). resource.");
       return refuse(400, 'invalid_target', resources.error, 'STS-OAUTH-0154');
@@ -28663,7 +28711,7 @@ class OAuth2Server {
                     scopeProblem.description);
     }
     const parsedResources = self.parseResourceIndicators(
-      bodyValues(req, body, 'resource'));
+      bodyValues(req, body, 'resource'), req);
     if (parsedResources.error) {
       log.debug("Leaving OAuth2Server.deviceAuthorizationRequest(). " +
                 "Resource.");
@@ -29011,7 +29059,7 @@ class OAuth2Server {
     let agentApproval: Json = null;
     if (named.entry) {
       const wanted = self.parseResourceIndicators(params === body
-        ? bodyValues(req, body, 'resource') : params.resource);
+        ? bodyValues(req, body, 'resource') : params.resource, req);
       if (wanted.error) {
         log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
                   "Resource.");
@@ -29817,7 +29865,9 @@ class OAuth2Server {
           !!(query.request || form.get('request') ||
              (pushed && form.get('client_assertion'))),
         credential: !authorize && (basic || !!form.get('client_secret') ||
-                                   !!form.get('client_assertion')) });
+                                   !!form.get('client_assertion')),
+        signIn: /\/oauth2\/(authorize|par|token|revoke)$/.test(
+          String(req.baseUrl || '')) });
     if (!refusal) {
       log.debug("Leaving OAuth2Server.admitDocumentClients(). Go on.");
       return true;

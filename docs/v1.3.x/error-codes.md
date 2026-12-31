@@ -2903,6 +2903,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1131` | A token request was refused because its subject_token, its actor_token or the code, device code, CIBA request or offer it redeems is about nobody the directory holds: the person was deleted, or, for a pairwise or an ephemeral subject in product, the token register does not say whom the token is about and its sign-on session has ended. | invalid_grant (HTTP 400) |
 | `STS-OAUTH-1132` | A request that authenticates or is granted with an assertion (a client assertion, an RFC 7523 or RFC 7522 grant, an RFC 8693 assertion) arrived with a Host, or a trusted proxy's X-Forwarded-Host, that is not a bare host[:port] (or a scheme that is not http or https), so nothing built from it can name this service as the assertion's audience. | invalid_request (HTTP 400) |
 | `STS-OAUTH-1135` | An authorization code, a device code, a CIBA request or a credential offer was granted on a sign-on session that ended when every session in the realm was ended (authn.sessionsEndedBefore), so it was not redeemed. | invalid_grant (HTTP 400) at the token endpoint |
+| `STS-OAUTH-1136` | A client that this realm accepts only because oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside the authorization code flow: device authorization, backchannel authentication, introspection or the identity assertion issuer (#3716). To let it, list its client_id in oauth2.clientIdMetadataAllowed. | 401 invalid_client |
 
 ## STS-SAML
 

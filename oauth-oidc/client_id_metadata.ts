@@ -115,6 +115,8 @@ const LOGO_PATH = '/web/client-logo/';
 // Served as `common/profile_photo.ts` serves a photo, and for its reasons.
 const LOGO_POLICY = Object.freeze({ 'style-src': null, 'img-src': null,
                                     sandbox: '' });
+// All a client nobody listed may use (`narrow()`).
+const UNLISTED_GRANTS = ['authorization_code', 'refresh_token'];
 // The fetch's failures that say nothing about the client (section 6.1).
 const TRANSIENT_KINDS = ['network', 'timeout', 'unresolved'];
 // The members of a document this service would dial later, beside jwks_uri.
@@ -293,12 +295,13 @@ class ClientIdMetadata {
    * @param ids - the client_ids it names, unverified
    * @param sent - `federation`: the request carries what an OpenID
    *   Federation automatic registration needs; `credential`: it carries a
-   *   client authentication
+   *   client authentication; `signIn`: the endpoint is one the authorization
+   *   code flow uses, the only flow of a client nobody listed
    * @returns a promise of null, or of the refusal
    */
   async admit(req: Req, ids: string[],
-              sent: { federation: boolean; credential: boolean }):
-      Promise<Outcome | null> {
+              sent: { federation: boolean; credential: boolean;
+                      signIn: boolean }): Promise<Outcome | null> {
     const { log, applications, federated } = this.deps;
     log.debug("Entering ClientIdMetadata.admit().");
     for (const id of ids) {
@@ -312,10 +315,12 @@ class ClientIdMetadata {
         continue;
       }
       const accepted = ClientIdUrl.accepts(id) && state !== 'spelling';
-      // An OpenID Federation Entity Identifier is an https URL too. One this
-      // realm does not accept as a document, in a request that carries the
+      const unlisted = accepted && ClientIdUrl.unlisted(id);
+      // An OpenID Federation Entity Identifier is an https URL too. One no
+      // administrator listed as a document, in a request that carries the
       // proof automatic registration asks for, is left to the endpoint.
-      if (!accepted && sent.federation && federated().wants(req, id)) {
+      if ((!accepted || (unlisted && state === 'none')) && sent.federation &&
+          federated().wants(req, id)) {
         continue;
       }
       const problem = ClientIdUrl.problem(id);
@@ -328,6 +333,15 @@ class ClientIdMetadata {
         log.debug("Leaving ClientIdMetadata.admit(). Not accepted.");
         return this.refuse('STS-OAUTH-1101', 'This authorization server ' +
                            'does not accept this client_id.');
+      }
+      // A CLIENT NOBODY LISTED ACTS ONLY FOR A PERSON WHO WAS ASKED (#3716):
+      // the code flow, the refresh of what it gave, and the revocation of
+      // either. `narrow()` holds its grants to the same two.
+      if (unlisted && !sent.signIn) {
+        log.debug("Leaving ClientIdMetadata.admit(). Not for a client " +
+                  "nobody listed.");
+        return this.refuse('STS-OAUTH-1136', 'This client may use the ' +
+                           'authorization code flow only.');
       }
       const got = await this.ensure(req, id);
       if (!got.ok) {
@@ -370,6 +384,9 @@ class ClientIdMetadata {
     const row = this.deps.rows.get(url);
     const out = !!row && !row.refusedAt && !row.ended &&
       Number(row.until) > this.deps.now() &&
+      // What it may do differs with whether somebody listed it, so a change
+      // of that is read again at once.
+      !!row.unlisted === ClientIdUrl.unlisted(url) &&
       this.deps.applications().clientDocumentStateOf(url) === 'document';
     log.debug("Leaving ClientIdMetadata.fresh(). " + out);
     return out;
@@ -463,8 +480,12 @@ class ClientIdMetadata {
       return { ok: true };
     }
     const row = rows.get(url) || null;
-    if (!row && rows.size >=
-        Number(config.value('oauth2.clientIdMetadataMaxClients'))) {
+    // Clients nobody listed may fill only a share of the limit, so they can
+    // never keep out the ones an administrator chose.
+    const most = Number(config.value('oauth2.clientIdMetadataMaxClients')) *
+      (ClientIdUrl.unlisted(url)
+        ? OauthOidcProperties.CLIENT_DOCUMENT_UNLISTED_SHARE : 1);
+    if (!row && rows.size >= most) {
       log.debug("Leaving ClientIdMetadata.fetchAndApply(). Full.");
       return this.told(url, this.refuse('STS-OAUTH-1113', 'This ' +
         'authorization server accepts no more clients of this kind.', true),
@@ -515,6 +536,7 @@ class ClientIdMetadata {
     const at = now();
     if (read.transient) {
       const usable = registered && !row.refusedAt && !row.ended &&
+        !!row.unlisted === ClientIdUrl.unlisted(url) &&
         at - Number(row.fetchedAt) <
           OauthOidcProperties.CLIENT_DOCUMENT_STALE_MS;
       if (usable) {
@@ -600,8 +622,8 @@ class ClientIdMetadata {
     const able = oauth2().documentCapabilities(req);
     const chosen = ClientIdDocument.methodsOf(metadata, able.methods);
     problem = ClientIdDocument.secretProblem(metadata) || chosen.problem ||
-      this.narrow(metadata, able) || this.redirectProblem(url, metadata,
-                                                          !!own) ||
+      this.narrow(metadata, able, ClientIdUrl.unlisted(url)) ||
+      this.redirectProblem(url, metadata, !!own) ||
       await this.addressProblem(metadata);
     if (problem) {
       log.debug("Leaving ClientIdMetadata.read(). " + problem.code);
@@ -657,9 +679,15 @@ class ClientIdMetadata {
     log.debug("Entering ClientIdMetadata.fetchDocument().");
     const host = new URL(url).host;
     const most = OauthOidcProperties.CLIENT_DOCUMENT_HOST_LIMIT;
+    // Anybody may name a client nobody listed, and a host costs its owner
+    // nothing, so those are counted by who asks as well.
+    const unlisted = ClientIdUrl.unlisted(url);
     const allowed = await websecurity().attemptShared('client-id-document',
-      req, host, { identity: most, address: Number.MAX_SAFE_INTEGER,
-                   identityOnly: true, windowS: 60, code: 'STS-OAUTH-1114' });
+      req, host, { identity: most, address: unlisted
+        ? OauthOidcProperties.CLIENT_DOCUMENT_UNLISTED_LIMIT
+        : Number.MAX_SAFE_INTEGER,
+                   identityOnly: !unlisted, windowS: 60,
+                   code: 'STS-OAUTH-1114' });
     if (!allowed.ok) {
       log.debug("Leaving ClientIdMetadata.fetchDocument(). Rate limited.");
       return this.told(url, this.refuse('STS-OAUTH-1114', 'This client ' +
@@ -747,7 +775,10 @@ class ClientIdMetadata {
 
   // SECTION 6: the grant and response types this server and the client both
   // have, written back to the metadata. An empty intersection is refused.
-  private narrow(metadata: Json, able: Json): Json {
+  // A client nobody listed has the code flow and its refresh, and no other
+  // grant it asks for: each of the others issues with no person asked, or
+  // asks one some other way than the consent page.
+  private narrow(metadata: Json, able: Json, unlisted: boolean): Json {
     const { log, applications } = this.deps;
     log.debug("Entering ClientIdMetadata.narrow().");
     const asked = applications().grantsAndResponseTypesOf(metadata);
@@ -755,7 +786,8 @@ class ClientIdMetadata {
       return String(type).split(/\s+/).filter(Boolean).sort().join(' ');
     };
     const grants: string[] = asked.grant_types.filter(function (one: string) {
-      return able.grants.indexOf(one) >= 0;
+      return able.grants.indexOf(one) >= 0 &&
+        (!unlisted || UNLISTED_GRANTS.indexOf(one) >= 0);
     });
     const known = able.responses.map(canonical);
     const code = grants.indexOf('authorization_code') >= 0;
@@ -763,20 +795,23 @@ class ClientIdMetadata {
     const responses: string[] = asked.response_types.filter(
       function (one: string): boolean {
         const parts = one.split(' ');
-        return known.indexOf(one) >= 0 &&
+        return known.indexOf(one) >= 0 && (!unlisted || one === 'code') &&
           (parts.indexOf('code') < 0 || code) &&
           (parts.every(function (part: string): boolean {
             return part === 'code' || part === 'none';
           }) || implicit);
       });
-    if (!grants.length || (asked.response_types.length && !responses.length)) {
+    if (!grants.length || (unlisted && !code) ||
+        (asked.response_types.length && !responses.length)) {
       log.debug("Leaving ClientIdMetadata.narrow(). Nothing in common.");
       return { code: 'STS-OAUTH-1111',
                why: 'this server supports none of its ' +
-                    (grants.length ? 'response_types' : 'grant_types') };
+                    (grants.length && (code || !unlisted)
+                      ? 'response_types' : 'grant_types') };
     }
     metadata.grant_types = grants;
-    metadata.response_types = responses;
+    // Written out: a client that declares none is held to none.
+    metadata.response_types = unlisted ? ['code'] : responses;
     log.debug("Leaving ClientIdMetadata.narrow().");
     return null;
   }
@@ -916,6 +951,7 @@ class ClientIdMetadata {
                    name: read.name,
                    consentAfter: different ? at
                                            : Number(before.consentAfter) || 0,
+                   unlisted: ClientIdUrl.unlisted(url),
                    changedAt: different || before.digest !== digest
                      ? at : Number(before.changedAt) || at,
                    refusedAt: 0, refusedCode: '',
@@ -1018,12 +1054,75 @@ class ClientIdMetadata {
   }
 
   /**
+   * Whether every redirect URI a document registers is on the person's own
+   * machine. Its client_id then proves nothing about who receives the
+   * answer: any program there can claim the client_id and listen (the Model
+   * Context Protocol's *localhost redirect URI risks*).
+   *
+   * @param redirects - the redirect URIs
+   * @returns true when there is one and all are loopback addresses
+   */
+  static loopbackOnly(redirects: unknown): boolean {
+    helpers.log.debug("Entering ClientIdMetadata.loopbackOnly().");
+    const uris = ClientIdMetadata.listed(redirects);
+    const out = uris.length > 0 && uris.every(function (one: string) {
+      try {
+        const host = new URL(one).hostname.replace(/\.$/, '');
+        return host === 'localhost' || host.endsWith('.localhost') ||
+          host === '[::1]' || /^127(\.\d+){3}$/.test(host);
+      } catch (e) {
+        helpers.log.debug("Caught in ClientIdMetadata.loopbackOnly(): " +
+                          ((e && e.message) || e));
+        return false;
+      }
+    });
+    helpers.log.debug("Leaving ClientIdMetadata.loopbackOnly(). " + out);
+    return out;
+  }
+
+  /**
+   * The origins a page of a client accepted from a document may call from:
+   * its client_id's, and those its document sends people to (#3716). Asked
+   * by `common/cors.js`.
+   *
+   * @param clientId - the client_id
+   * @returns the origins, none for a client_id the realm does not accept
+   */
+  originsOf(clientId: string): string[] {
+    const { log, rows, applications } = this.deps;
+    log.debug("Entering ClientIdMetadata.originsOf().");
+    const out: string[] = [];
+    const state = ClientIdUrl.looksLike(clientId) &&
+      ClientIdUrl.accepts(clientId)
+      ? applications().clientDocumentStateOf(clientId) : 'other';
+    if (state === 'none' || state === 'document') {
+      const row = state === 'document' ? rows.get(clientId) || {} : {};
+      [clientId].concat(row.refusedAt || row.ended
+        ? [] : ClientIdMetadata.listed(row.redirects))
+        .forEach(function (one: string): void {
+          try {
+            const url = new URL(one);
+            if (/^https?:$/.test(url.protocol) &&
+                out.indexOf(url.origin) < 0) {
+              out.push(url.origin);
+            }
+          } catch (e) {
+            log.debug("Caught in ClientIdMetadata.originsOf(): " +
+                      ((e && e.message) || e));
+          }
+        });
+    }
+    log.debug("Leaving ClientIdMetadata.originsOf(). " + out.length);
+    return out;
+  }
+
+  /**
    * How a client registered from a document is shown to a person (sections
    * 10.6, 10.8 to 10.10 and 10.13).
    *
    * @param clientId - the client_id
-   * @returns `{ host, reviewed, development, logo }`; the logo is an address
-   *   on this origin, or ''
+   * @returns `{ host, reviewed, development, logo, loopbackOnly }`; the logo
+   *   is an address on this origin, or ''
    */
   displayOf(clientId: string): Json {
     const { log, rows, config } = this.deps;
@@ -1036,7 +1135,8 @@ class ClientIdMetadata {
       ? realms.currentPrefix() + LOGO_PATH + row.logo : '';
     log.debug("Leaving ClientIdMetadata.displayOf().");
     return { host: new URL(clientId).host, reviewed: reviewed,
-             development: development, logo: logo };
+             development: development, logo: logo,
+             loopbackOnly: ClientIdMetadata.loopbackOnly(row.redirects) };
   }
 
   /**
@@ -1317,9 +1417,9 @@ class ClientIdMetadata {
   // is a scheduler job*). Correctness is `fresh()`'s and `accepts()`'s.
   // -------------------------------------------------------------------------
   /**
-   * Removes the clients whose document was not fetched for 90 days, the rows
-   * and logos nothing uses, and the published documents that ended. A client
-   * an agent's credential names is kept.
+   * Removes the clients whose document was not fetched for 90 days, or 30 for
+   * one nobody listed, the rows and logos nothing uses, and the published
+   * documents that ended. A client an agent's credential names is kept.
    *
    * @returns a promise of `{ removed, published }`
    */
@@ -1328,10 +1428,12 @@ class ClientIdMetadata {
     log.debug("Entering ClientIdMetadata.cleanUp().");
     await this.endDelisted();
     const cutoff = now() - OauthOidcProperties.CLIENT_DOCUMENT_IDLE_MS;
+    const unlistedCutoff = now() -
+      OauthOidcProperties.CLIENT_DOCUMENT_UNLISTED_IDLE_MS;
     const idle: string[] = [];
     const used = new Set<string>();
     rows.forEach(function (row: Json, url: string): void {
-      if (Number(row.fetchedAt) < cutoff) {
+      if (Number(row.fetchedAt) < (row.unlisted ? unlistedCutoff : cutoff)) {
         idle.push(url);
       } else if (row.logo) {
         used.add(String(row.logo));
@@ -1464,8 +1566,9 @@ class ClientIdMetadata {
       title: 'Clients from Client ID Metadata Documents that are not used',
       describe: 'Removes each client registered from its Client ID ' +
                 'Metadata Document whose document was not fetched for 90 ' +
-                'days, unless an agent\'s credential names it, the logos no ' +
-                'client uses, and the development documents that ended.',
+                'days, or 30 for one no administrator listed, unless an ' +
+                'agent\'s credential names it, the logos no client ' +
+                'uses, and the development documents that ended.',
       owner: 'oauth-oidc/client_id_metadata.ts',
       kind: 'cluster', scope: 'realm', everyMs: function (): number {
         return OauthOidcProperties.CLIENT_DOCUMENT_CLEANUP_MS;
@@ -1561,6 +1664,7 @@ export = {
   ensure: slot.forward('ensure'),
   consentAfter: slot.forward('consentAfter'),
   displayOf: slot.forward('displayOf'),
+  originsOf: slot.forward('originsOf'),
   describe: slot.forward('describe'),
   expire: slot.forward('expire'),
   preRegister: slot.forward('preRegister'),

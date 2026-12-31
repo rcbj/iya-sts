@@ -9,6 +9,8 @@ title: "Agent gateways"
 An MCP gateway sits between agents and tools. It is the place where a policy
 can be enforced once for many tools. This service is what the gateway asks: it
 identifies the agent, issues the token for each tool, and decides each call.
+How an MCP client gets a token with no gateway is on
+[Model Context Protocol (MCP) authorization](mcp.md).
 
 ## What the gateway does
 
@@ -34,7 +36,7 @@ and, in `act`, the gateway acting for the agent. A client the agent's
 application does not name is refused (`STS-AGENT-0110`).
 
 The gateway speaks the
-[Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25)
+[Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28)
 as JSON-RPC 2.0. A tool is not a URL path and a verb. The methods that
 matter here are `tools/list` and `tools/call`. `tools/list` returns each
 tool's name and the JSON Schema of its arguments. `tools/call` sends

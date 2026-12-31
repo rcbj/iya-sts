@@ -1962,19 +1962,23 @@ const SPECS: Spec[] = [
               'statement is this service\'s answer to a closed endpoint.' },
   { id: 'rfc9728', name: 'RFC 9728 — OAuth 2.0 Protected Resource Metadata',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9728',
-    coverage: 'partial: CONSUMED, and published only for a resource an ' +
-              'administrator configured on a Resource Authorization Server. ' +
+    coverage: 'partial: CONSUMED, and published for this service\'s own ' +
+              'APIs and for a resource an administrator configured on a ' +
+              'Resource Authorization Server. ' +
               '/admin/applications/new reads a protected resource\'s ' +
               'metadata document — pasted, uploaded or fetched from a URL — ' +
               'checks every section 2 member and section 3.3\'s resource ' +
               'match, and creates an application from it. This service does ' +
-              'not publish a document for every audience. A Resource ' +
+              'not publish a document for every audience. Its own are the ' +
+              'management, account, reporting, AuthZEN, remote PEP and UMA ' +
+              'protection APIs, whose Bearer and DPoP challenges carry ' +
+              'resource_metadata (section 5.1). A Resource ' +
               'Authorization Server publishes one at ' +
               '/.well-known/oauth-protected-resource, for a resource it was ' +
               'configured with, and names those resources in ' +
-              'protected_resources. It does not read a WWW-Authenticate ' +
-              'resource_metadata parameter (section 5), and does not verify ' +
-              'signed_metadata.' },
+              'protected_resources. As a client it does not read a ' +
+              'WWW-Authenticate resource_metadata parameter, and does not ' +
+              'verify signed_metadata.' },
   { id: 'client-id-metadata',
     name: 'OAuth Client ID Metadata Document ' +
           '(draft-ietf-oauth-client-id-metadata-document-03)',
@@ -1986,7 +1990,10 @@ const SPECS: Spec[] = [
               'client_id is an https URL on the administrator\'s list is ' +
               'read from the document there: at the authorization, pushed ' +
               'authorization, token, device and backchannel authentication ' +
-              'endpoints. The optional parts have settings of their own. ' +
+              'endpoints. With oauth2.clientIdMetadataAnyPublisher on, a ' +
+              'client nobody listed is read too, for the authorization ' +
+              'code flow only, and a person is asked every time. ' +
+              'The optional parts have settings of their own. ' +
               'Stricter than the draft: a URL must be written in its normal ' +
               'form, and the address must be a public one unless ' +
               'oauth2.clientIdMetadataInternalAddresses is on. As a client, ' +
@@ -2254,17 +2261,47 @@ const SPECS: Spec[] = [
               'does not outlive the grant. aud_tenant and the token ' +
               'endpoint as aud are not supported. No platform registered, ' +
               'no grant accepted.' },
-  { id: 'mcp-authorization', name: 'Model Context Protocol (2025-11-25), ' +
+  { id: 'mcp-authorization', name: 'Model Context Protocol (2026-07-28), ' +
       'Authorization',
     where: 'Model Context Protocol (Agentic AI Foundation)',
-    url: 'https://modelcontextprotocol.io/specification/2025-11-25/basic/' +
+    url: 'https://modelcontextprotocol.io/specification/2026-07-28/basic/' +
       'authorization',
-    coverage: 'minimal: this service speaks no MCP itself; a gateway or a ' +
-              'tool does. It is the authorization server and the ' +
-              'protected resource metadata MCP\'s authorization relies on ' +
-              '(RFC 8414, RFC 9728, RFC 8707), and an agent operation\'s ' +
-              'request and response schemas are JSON Schema, as MCP\'s ' +
-              'inputSchema and outputSchema are.' },
+    coverage: 'full for the authorization server, the one role this service ' +
+              'has: it speaks no MCP itself; a client, a server or a ' +
+              'gateway does. OAuth 2.1 with PKCE, metadata discovery (RFC ' +
+              '8414 and OpenID Connect), the iss parameter (RFC 9207), ' +
+              'resource indicators (RFC 8707), protected resource metadata ' +
+              '(RFC 9728) for the resources it hosts or is configured with, ' +
+              'and all three ways for a client to be known: registered by ' +
+              'an administrator, by its Client ID Metadata Document, and by ' +
+              'Dynamic Client Registration. The second is off by default, ' +
+              'and so is accepting one from a publisher nobody listed ' +
+              '(oauth2.clientIdMetadataAnyPublisher). The third is closed ' +
+              'in product mode unless oauth2.openRegistration is on. ' +
+              'Development mode requires PKCE and exact redirect URIs only ' +
+              'where oauth2.oauth21 or oauth2.rfc9700 is on; product ' +
+              'always does.' },
+  { id: 'mcp-enterprise-managed-authorization',
+    name: 'Model Context Protocol, Enterprise-Managed Authorization ' +
+      'extension (io.modelcontextprotocol/enterprise-managed-authorization)',
+    where: 'Model Context Protocol (Agentic AI Foundation)',
+    url: 'https://modelcontextprotocol.io/extensions/auth/' +
+      'enterprise-managed-authorization',
+    coverage: 'full for both of its server roles: the enterprise identity ' +
+              'provider that issues an Identity Assertion JWT ' +
+              'Authorization Grant (ID-JAG) by token exchange, and the ' +
+              'authorization server that redeems one, which here is a ' +
+              'Resource Authorization Server an administrator configured.' },
+  { id: 'mcp-oauth-client-credentials',
+    name: 'Model Context Protocol, OAuth Client Credentials extension ' +
+      '(io.modelcontextprotocol/oauth-client-credentials)',
+    where: 'Model Context Protocol (Agentic AI Foundation)',
+    url: 'https://modelcontextprotocol.io/extensions/auth/' +
+      'oauth-client-credentials',
+    coverage: 'full for the authorization server: the client_credentials ' +
+              'grant with a private_key_jwt assertion or a client secret, ' +
+              'for a client an administrator registered or listed. A ' +
+              'client accepted from any publisher may not use it.' },
   { id: 'agent-audit-trail', name: 'Agent Audit Trail (draft 12)',
     where: 'IETF (individual draft)', url: 'https://datatracker.ietf.org/' +
       'doc/draft-sharif-agent-audit-trail/',
@@ -10087,8 +10124,10 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'RFC 9728 section 3 inserts ' +
           '/.well-known/oauth-protected-resource before the resource path, ' +
           'including a realm prefix. The returned resource member is that ' +
-          'identifier. Served only for a resource an administrator ' +
-          'configured on a Resource Authorization Server in the realm the ' +
+          'identifier. Served for this service\'s own APIs (/admin-api, ' +
+          '/account-api, /report-api, /access/v1, /xacml/pep and /uma, ' +
+          'each while it takes a token) and for a resource an administrator ' +
+          'configured on a Resource Authorization Server, in the realm the ' +
           'path names. A query does not choose the document. Absent, the ' +
           'path is a 404.' },
   { path: '/.well-known/webfinger', group: 'OAuth 2.0 / OIDC',
@@ -12273,6 +12312,18 @@ const PROTOCOLS: Protocol[] = [
           'authorization servers as have been asked for. RFC 9700 mode ' +
           'turns the BCP\'s refusals on, and OAuth 2.1 mode ' +
           '(draft-ietf-oauth-v2-1-16) turns those on and adds its own.' },
+  { name: 'Model Context Protocol (MCP) authorization',
+    groups: ['OAuth 2.0 / OIDC'],
+    specs: ['mcp-authorization', 'mcp-enterprise-managed-authorization',
+            'mcp-oauth-client-credentials', 'client-id-metadata', 'rfc9728',
+            'rfc8707', 'id-jag'],
+    what: 'THE IDENTITY PROVIDER AND AUTHORIZATION SERVER FOR MCP. It signs ' +
+          'the person in, asks for their consent, and issues the access ' +
+          'token an MCP client presents to an MCP server, addressed to ' +
+          'that server alone. It is also the enterprise identity provider ' +
+          'of the Enterprise-Managed Authorization extension. It is not an ' +
+          'MCP client or server: the MCP messages pass between those two, ' +
+          'or through a gateway, and never through here.' },
   { name: 'User portal', groups: ['User portal', 'Account API'],
     specs: [],
     // **THE ONE CARD ON THIS PAGE THAT IMPLEMENTS NO SPECIFICATION, AND IT

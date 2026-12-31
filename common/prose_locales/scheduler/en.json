@@ -118,7 +118,7 @@
   "sched.jobs.oauth2.claim-sources-refresh.title": "Claims Providers: refresh linked tokens",
   "sched.jobs.oauth2.claim-sources-refresh.describe": "Refreshes each person's token at a Claims Provider they linked before it expires, and drops link requests nobody finished (#147).",
   "sched.jobs.oauth2.client-id-metadata-cleanup.title": "Clients from Client ID Metadata Documents that are not used",
-  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": "Removes each client registered from its Client ID Metadata Document whose document was not fetched for 90 days, unless an agent's credential names it, the logos no client uses, and the development documents that ended.",
+  "sched.jobs.oauth2.client-id-metadata-cleanup.describe": "Removes each client registered from its Client ID Metadata Document whose document was not fetched for 90 days, or 30 for one no administrator listed, unless an agent's credential names it, the logos no client uses, and the development documents that ended.",
   "sched.jobs.oauth2.client-secret-expiry.title": "Client secret expiry",
   "sched.jobs.oauth2.client-secret-expiry.describe": "Checks every client secret of every application: an audit row for an application holding one that expires within oauth2.clientSecretExpiryWarningDays, and for one whose every secret has expired; and removes the expired secrets an application holds an unexpired one beside — never its last, which stays and is refused in product. First it rotates the secret of every application listed in oauth2.clientSecretAutoRotate that expires within oauth2.clientSecretAutoRotateDays.",
   "sched.jobs.oauth2.command-sweep.title": "OpenID Provider Commands sweep",
