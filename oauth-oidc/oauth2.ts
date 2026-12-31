@@ -9880,8 +9880,8 @@ class OAuth2Server {
    * may (rcbj, 2026-12-28): the token was issued by this realm to the
    * agent's own OAuth client, it is the agent's (its `act` names that
    * agent and no other above it), that client's application lists the
-   * presenting client, or its application, in `oauthAgentGateway`, and
-   * the token is addressed to the presenting client itself: its `aud`
+   * presenting client, or its application, in `oauthDownstreamDelegationActor`,
+   * and the token is addressed to the presenting client itself: its `aud`
    * names that client_id, `urn:sts:client:<id>`, or its application's
    * identifier or an `oauthAudience` value. Both applications are found
    * by client_id only, and each has to be the one registered entry that
@@ -9957,7 +9957,8 @@ class OAuth2Server {
       if (agentApp && front) {
         const names = [clientId, 'urn:sts:client:' + clientId,
           String(front.identifier || '')].filter(Boolean);
-        const listed = listOf((agentApp.fields || {}).oauthAgentGateway)
+        const listed = listOf((agentApp.fields || {})
+          .oauthDownstreamDelegationActor)
           .some(function (one: string): boolean {
             return names.indexOf(one) >= 0;
           });
@@ -10941,8 +10942,8 @@ class OAuth2Server {
     // A GATEWAY IN FRONT OF AN AGENT IS NO AGENT (rcbj, 2026-12-28). An
     // application that is no agent, presenting a token this realm issued to
     // an agent's own client, stands in that agent's place when that client's
-    // application names it in `oauthAgentGateway`: the exchange is then
-    // the agent's, decided on the delegation the token was issued on and
+    // application names it in `oauthDownstreamDelegationActor`: the exchange is
+    // then the agent's, decided on the delegation the token was issued on and
     // nothing wider, with the agent's host, and the gateway goes on top of
     // the chain the token already carries. No delegation to the gateway is
     // made or read. Any other client is the chain used as the grant
@@ -11519,8 +11520,8 @@ class OAuth2Server {
    * transaction for the audience asked for, which is not carried to the
    * agent exchanging it (#3585, STS-AGENT-1023): that agent is neither the
    * one it was approved for nor its gateway directly below, or
-   * `agents.approvalCarriesToGateway` is off. The exchange is decided as
-   * before, as if the token carried no transaction. An audit row and no log
+   * `agents.approvalCarriesToDownstreamActor` is off. The exchange is decided
+   * as before, as if the token carried no transaction. An audit row and no log
    * line, as one is written for each such exchange.
    *
    * @param input - `projectTokenExchange()`'s input
@@ -11548,14 +11549,15 @@ class OAuth2Server {
         errorCode: 'STS-AGENT-1023',
         summary: 'The approved transaction the subject token carries was ' +
           'not carried to ' + (agentId || 'the client') + ': it is not ' +
-          'the agent the transaction was approved for nor its gateway, or ' +
-          'the carry-over is off. The exchange was decided without it.',
+          'the agent the transaction was approved for nor its downstream ' +
+          'delegation actor, or the carry-over is off. The exchange was ' +
+          'decided without it.',
         detail: { relationshipId: String(relationship.id),
           approvedRelationshipId: String(subject.relationshipId || ''),
           transactionId: String(t.transaction_id),
           operation: String(t.actions[0]), resource: resource,
           carryOver: config.value(
-            'agents.approvalCarriesToGateway') === true } });
+            'agents.approvalCarriesToDownstreamActor') === true } });
     }
     log.debug("Leaving OAuth2Server.leftBehind(). " + forIt);
   }
@@ -11577,7 +11579,7 @@ class OAuth2Server {
       protocol: 'OAuth 2.0 Token Exchange', outcome: 'success',
       summary: 'A token for ' + String(carried.carried.to) + ' was issued ' +
         'on the approval given for ' + String(carried.carried.from) +
-        ', carried over to its gateway.',
+        ', carried over to its downstream delegation actor.',
       detail: { approvalId: String(carried.carried.approvalId),
         carriedFrom: String(carried.carried.from),
         carriedTo: String(carried.carried.to),

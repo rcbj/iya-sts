@@ -22,7 +22,7 @@ MCP server. It supports revision **2026-07-28**.
 | Identity provider, of the person and, with Enterprise-Managed Authorization, of the company | **Iya-STS** |
 | MCP client | The AI application |
 | MCP server | The tool. It checks the token itself, with the realm's JWK Set |
-| Gateway, if there is one | A product of your choice; see [Agent gateways](agent-gateways.md) |
+| Gateway, if there is one | A product of your choice, which acts as the agent's downstream delegation actor; see [Downstream delegation actors](downstream-delegation-actors.md) |
 
 Iya-STS is not an MCP client or an MCP server. No MCP message passes through
 it.
@@ -178,7 +178,8 @@ that only found the document can do nothing.
 ## What it does not do
 
 * It does not run an MCP server or client, or read an MCP message. To decide
-  about each tool call, use a [gateway](agent-gateways.md) or
+  about each tool call, use an MCP gateway as a
+  [downstream delegation actor](downstream-delegation-actors.md), or
   [external authorization](external-authorization.md).
 * A client that nobody listed cannot use the two extensions, or the device flow.
 
@@ -186,6 +187,6 @@ that only found the document can do nothing.
 
 * [Agent identity](agent-identity.md): an identity for the agent itself, and
   what a person passes to it
-* [Agent gateways](agent-gateways.md)
+* [Downstream delegation actors](downstream-delegation-actors.md)
 * [Agent sessions and tokens](agent-tokens.md)
 * [OAuth 2.0 and OpenID Connect](oauth-oidc.md)

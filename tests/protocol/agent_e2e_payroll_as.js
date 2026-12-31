@@ -191,9 +191,10 @@ async function signInApplication(s, jwks, n = '3. ') {
   w.subjectTokenType = ID_TOKEN;
   // The application the assistant signs in through names the gateway, as
   // the video's Payroll assistant entry does.
-  if (valuesOf(entry, 'oauthAgentGateway').indexOf(w.gatewayClient) < 0) {
+  if (valuesOf(entry, 'oauthDownstreamDelegationActor')
+      .indexOf(w.gatewayClient) < 0) {
     await kit.admin(s.base, '/applications/add', { application: w.web,
-      attribute: 'oauthAgentGateway', value: w.gatewayClient });
+      attribute: 'oauthDownstreamDelegationActor', value: w.gatewayClient });
   }
   s.check(n + (one ? 'the assistant\'s one client is the sign-in client, ' +
     'and its host runs it there' : 'the assistant\'s host runs it on the ' +

@@ -11,14 +11,16 @@ separate decision, made when the call arrives.
 
 ## Asking for a decision
 
-A gateway or a tool asks the realm over [AuthZEN](authzen.md):
+An enforcement point asks the realm over [AuthZEN](authzen.md): a tool, a
+[downstream delegation actor](downstream-delegation-actors.md) such as an MCP
+gateway or another agent, or a gateway in front of an API. It sends
 `POST /access/v1/evaluation`, or its batch form for a list of tools. The
 [XACML](xacml.md) policy decision point answers, as it does for everything
 else in the realm.
 
-The gateway says which agent, which action and which resource. **The realm
+The caller says which agent, which action and which resource. **The realm
 reads the rest from its own records:** the delegation, the session, the
-agent's state, its host and the risk. A value the gateway sends for one of
+agent's state, its host and the risk. A value the caller sends for one of
 those does not replace the record.
 
 * An explicit Deny wins over any Permit.
@@ -34,13 +36,14 @@ the outermost `act`**, because RFC 8693 section 4.1 says the current actor
 and the top-level claims are what an access decision considers. Where the
 token also has a top-level `actor` claim, the decision is about that agent.
 
-* **The gateway is an agent.** The current actor is the gateway's agent, so
-  the decision is about the gateway's agent, on the delegation to it.
-* **The gateway is an application.** The current actor is the gateway's
-  client. The token's top-level `actor` names the agent the person delegated
+* **The downstream delegation actor is an agent.** The current actor is that
+  agent, so the decision is about it, on the delegation to it.
+* **The downstream delegation actor is an application.** The current actor
+  is its client. The token's top-level `actor` names the agent the person delegated
   to, so the decision is about that agent, on the person's delegation to it.
-  The gateway is still checked: it must be the token's client, and the
-  application of the agent's client must name it in `oauthAgentGateway`. A
+  The actor is still checked: it must be the token's client, and the
+  application of the agent's client must name it in
+  `oauthDownstreamDelegationActor`. A
   token that arrives through any other client is refused
   (`STS-AGENT-1054`).
 * **A nested `act` is never what a decision is about.** It records earlier

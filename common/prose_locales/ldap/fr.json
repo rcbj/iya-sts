@@ -1155,9 +1155,9 @@
     "en": "5308a92257a7b8f9",
     "text": "LES CIBLES POUR LESQUELLES CETTE APPLICATION PEUT OBTENIR UN JETON AU NOM DE QUELQU’UN D’AUTRE, lorsqu’elle est l’INTERMÉDIAIRE d’une requête WS-Trust OnBehalfOf / ActAs ou d’un échange de jeton RFC 8693 — l’équivalent de msDS-AllowedToDelegateTo de Kerberos, côté frontal. Un identifiant d’application (ou l’audience / l’AppliesTo littéral) par valeur. Appliqué en mode produit ; le mode développement consigne sur /admin/delegation ce qui aurait été refusé. appAllowedToActOnBehalfOf sur la CIBLE est l’autre manière d’autoriser la même paire."
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
-    "en": "1fc2c23abdf00101",
-    "text": "LES PASSERELLES QUI PEUVENT SE SUBSTITUER À L’AGENT AUQUEL APPARTIENT CE CLIENT, sur l’application du client OAuth propre d’un agent : un client_id de passerelle ou un identifiant d’application par valeur. Une passerelle listée, présentant un jeton que ce domaine a émis à ce client pour l’agent et adressé à la passerelle (son `aud` nomme le client_id de la passerelle, son application ou l’une de ses valeurs oauthAudience), peut l’échanger à la place de l’agent, la décision reposant sur la délégation propre de l’agent. appAllowedToDelegateTo n’est pas lu pour cela. Vide, aucune passerelle ne peut se substituer à l’agent."
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
+    "en": "93b12cb7685440d6",
+    "text": "LES ACTEURS DE DÉLÉGATION EN AVAL QUI PEUVENT SE SUBSTITUER À L’AGENT AUQUEL APPARTIENT CE CLIENT, sur l’application du client OAuth propre d’un agent : un client_id ou un identifiant d’application par valeur. Un acteur de délégation en aval est la partie par laquelle la délégation de l’agent est présentée et qui agit en aval sur sa base — un produit placé devant des outils, ou un autre agent d’IA. Un acteur listé, présentant un jeton que ce domaine a émis à ce client pour l’agent et adressé à cet acteur (son `aud` nomme le client_id de l’acteur, son application ou l’une de ses valeurs oauthAudience), peut l’échanger à la place de l’agent, la décision reposant sur la délégation propre de l’agent. appAllowedToDelegateTo n’est pas lu pour cela. Vide, aucun acteur de délégation en aval ne peut se substituer à l’agent."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

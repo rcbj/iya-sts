@@ -248,7 +248,7 @@
     - { title: "Agents: risk", url: "/agents.html#agent-risk" }
     - { title: "Agents: hosts", url: "/agents.html#agent-hosts" }
     - { title: "Agents: restriction holds", url: "/agents.html#restriction-holds" }
-    - { title: "Agents: what every gateway needs", url: "/agent-gateways.html#what-every-gateway-needs-in-the-realm" }
+    - { title: "Agents: what every downstream delegation actor needs", url: "/downstream-delegation-actors.html#what-every-downstream-delegation-actor-needs-in-the-realm" }
     - { title: "Agents: gateway rules for external authorization", url: "/external-authorization.html#gateway-rules" }
     - { title: "Agents: a call that needs an approval", url: "/external-authorization.html#a-call-that-needs-an-approval" }
     - { title: "Agents: questions forwarded by a remote PEP", url: "/remote-pep.html#questions-about-an-agent-forwarded" }
@@ -272,7 +272,7 @@
     - { title: "Agent hosts", url: "/agents.html#agent-hosts" }
     - { title: "Restriction holds", url: "/agents.html#restriction-holds" }
     - { title: "MCP authorization", url: /mcp.html }
-    - { title: Agent gateways, url: /agent-gateways.html }
+    - { title: Downstream delegation actors, url: /downstream-delegation-actors.html }
     - { title: "Video: agentgateway, end to end", url: /agentgateway-tutorial-video.html }
     - { title: "Try the agentgateway tutorial yourself", url: /agentgateway-tutorial-hands-on.html }
     - { title: "Videos: ContextForge registered as an agent", url: /contextforge-videos.html }

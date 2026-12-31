@@ -2967,8 +2967,9 @@ const CHOICE_IDS = PROTOCOL_IDS.concat(COMBINED_CHOICES.map(function (one) {
 const FIELD_EXAMPLES = {
   appRequiredRole: 'claims-readers',
   appAllowedToDelegateTo: 'api-backend',
-  // A gateway's client_id, on the application of an agent's own client.
-  oauthAgentGateway: 'mcp-gateway',
+  // A downstream delegation actor's client_id, on the application of an
+  // agent's own client.
+  oauthDownstreamDelegationActor: 'downstream-actor',
   appAllowedToActOnBehalfOf: 'web-frontend',
   appDelegationSubjectGroup: 'cn=delegable,ou=groups,dc=example,dc=com',
   appDelegationSemantics: 'delegation',
@@ -19079,8 +19080,8 @@ function buildListing(backing) {
     // permission removed from its resource finds the clients whose tokens
     // carry it without a walk of the listing.
     byDelegatedPermission: new Map(),
-    // The applications naming each gateway in `oauthAgentGateway`, by the
-    // value as written (a client_id, its `urn:sts:client:`, or an
+    // The applications naming each gateway in `oauthDownstreamDelegationActor`,
+    // by the value as written (a client_id, its `urn:sts:client:`, or an
     // application identifier), so an AuthZEN question about a gateway
     // finds the agents behind it without a walk of the listing.
     byAgentGateway: new Map(),
@@ -19162,7 +19163,7 @@ function buildListing(backing) {
     valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
       indexInto(listing.byDelegatedPermission, String(value), item);
     });
-    valuesOf(fields.oauthAgentGateway).forEach(function (value) {
+    valuesOf(fields.oauthDownstreamDelegationActor).forEach(function (value) {
       const named = String(value).trim();
       if (named) {
         indexInto(listing.byAgentGateway, named, item);
@@ -21264,7 +21265,8 @@ function registeredForClientId(clientId) {
 }
 
 /**
- * Every application that names a gateway in `oauthAgentGateway`, sightings
+ * Every application that names a gateway in `oauthDownstreamDelegationActor`,
+ * sightings
  * included: a question that has to know whether a client stands in front of
  * an agent takes more entries, never fewer.
  *

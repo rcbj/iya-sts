@@ -9,7 +9,7 @@
 // THE GATEWAYS AN AGENT SCENARIO RUNS OVER (#3028), and what each can do.
 //
 // `CAPABILITIES` IS THE ONE TABLE. Each cell was found by trying the product
-// (docs/v1.3.x/agent-gateways.md), and each `false` has a PROOF: a function
+// (docs/v1.3.x/downstream-delegation-actors.md), and each `false` has a PROOF: a function
 // that tries the thing and fails the job where it works after all. So a cell
 // cannot say less than the product does, and a scenario that needs a missing
 // thing names the gap instead of leaving a step out.

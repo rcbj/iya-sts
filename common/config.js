@@ -27526,12 +27526,12 @@ const SETTINGS = [
     dflt: 2, min: 1, max: 64, runtime: true,
     description: 'How deep a delegation a person may grant in the user ' +
                  'portal: how many agents may act one after another on ' +
-                 'it, the first one included. A gateway the agent calls ' +
-                 'through is an application, not an agent, and does not ' +
-                 'count. An agent that asks another agent needs 2. The ' +
-                 'access-control policy refuses a deeper one, which an ' +
-                 'administrator can still grant. A change does not alter ' +
-                 'a delegation that was granted before it.' },
+                 'it, the first one included. A downstream delegation ' +
+                 'actor registered as an application, not as an agent, ' +
+                 'does not count. An agent that asks another agent needs ' +
+                 '2. The access-control policy refuses a deeper one, ' +
+                 'which an administrator can still grant. A change does ' +
+                 'not alter a delegation that was granted before it.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',
@@ -27555,20 +27555,22 @@ const SETTINGS = [
                  'it.' },
   // #3585 (rcbj, 2026-12-29: "Make this configurable. Default to 'yes'.").
   // `common/agent_carry_over.ts` reads it and is the one place it decides.
-  { key: 'agents.approvalCarriesToGateway', group: 'Agents',
-    label: 'An approval carries over to the gateway\'s agent',
-    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_GATEWAY', type: 'bool',
+  { key: 'agents.approvalCarriesToDownstreamActor', group: 'Agents',
+    label: 'An approval carries over to the downstream delegation actor',
+    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_DOWNSTREAM_ACTOR', type: 'bool',
     dflt: true, runtime: true,
     description: 'On, the default, a person\'s approval of a transaction ' +
-                 'for an agent also counts for a gateway registered as an ' +
-                 'agent directly below it, when the agent\'s application ' +
-                 'names that gateway in oauthAgentGateway, the call is for ' +
-                 'the same transaction and audience, and the person who ' +
+                 'for an agent also counts for a downstream delegation ' +
+                 'actor registered as an agent directly below it (another ' +
+                 'agent, or a product registered as one), when the ' +
+                 'agent\'s application names that actor in ' +
+                 'oauthDownstreamDelegationActor, the call is for the ' +
+                 'same transaction and audience, and the person who ' +
                  'approved is the one the delegation begins with. The ' +
                  'approval is still spent once, by whichever of the two ' +
                  'uses it, and a hold or a suspension anywhere in the ' +
-                 'chain still refuses. Off, the gateway\'s agent needs an ' +
-                 'approval of its own.' },
+                 'chain still refuses. Off, the downstream delegation ' +
+                 'actor needs an approval of its own.' },
   { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
     label: 'Transaction Token lifetime (seconds)',
     env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',

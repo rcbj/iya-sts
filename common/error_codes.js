@@ -29013,9 +29013,10 @@ const CODES = [
     summary: 'An agent\'s token, or a token for one, was refused because a ' +
       'restriction hold is in force for the person at the host of an ' +
       'agent above it on its delegation chain, as the realm recorded the ' +
-      'chain (#3028). A gateway that is an agent below the calling ' +
-      'agent\'s delegation is stopped with that agent, whatever token it ' +
-      'already holds, and is good again once the hold is lifted.',
+      'chain (#3028). A downstream delegation actor that is an agent ' +
+      'below the calling agent\'s delegation is stopped with that agent, ' +
+      'whatever token it already holds, and is good again once the hold ' +
+      'is lifted.',
     spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
       'invalid_grant' },
   { code: 'STS-AGENT-0987',
@@ -29144,13 +29145,15 @@ const CODES = [
     spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-1020',
     summary: 'A person\'s approval of an agent\'s transaction did not ' +
-      'carry over to the gateway registered as an agent directly below it, ' +
+      'carry over to the downstream delegation actor registered as an ' +
+      'agent directly below it, ' +
       'because the person who answered is not the one the delegation ' +
       'begins with (#3585).',
     spec: 'RFC 8693 section 2.2.2 invalid_grant; an AuthZEN decision of ' +
       'false (AuthZEN Authorization API 1.0 section 6.2)' },
   { code: 'STS-AGENT-1021',
-    summary: 'A gateway registered as an agent named the transaction ' +
+    summary: 'A downstream delegation actor registered as an agent named ' +
+      'the transaction ' +
       'approved for the agent above it, under its id, with another member ' +
       'or for an audience the approval was not given for, so the approval ' +
       'did not carry over (#3585).',
@@ -29158,7 +29161,8 @@ const CODES = [
       'false (AuthZEN Authorization API 1.0 section 6.2)' },
   { code: 'STS-AGENT-1022',
     summary: 'Whether a person\'s approval for an agent carries over to ' +
-      'its gateway registered as an agent could not be read: a register ' +
+      'its downstream delegation actor registered as an agent could not ' +
+      'be read: a register ' +
       'or the directory could not be asked, so nothing was carried and ' +
       'nothing was decided (#3585).',
     spec: 'RFC 8693 section 2.2.2 temporarily_unavailable; an AuthZEN ' +
@@ -29167,15 +29171,17 @@ const CODES = [
     summary: 'A token exchange\'s subject token carried a transaction a ' +
       'person approved, for the audience asked for, and it was not carried ' +
       'to the agent exchanging it: that agent is neither the one it was ' +
-      'approved for nor its gateway registered as an agent directly below, ' +
-      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'approved for nor its downstream delegation actor registered as an ' +
+      'agent directly below, or agents.approvalCarriesToDownstreamActor is ' +
+      'off. It was decided ' +
       'without it, and recorded on the audit row only (#3585).',
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
   { code: 'STS-AGENT-1024',
     summary: 'A token exchange by an application an agent\'s application ' +
-      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'names in oauthDownstreamDelegationActor was refused: there was no ' +
+      'delegation to ' +
       'stand in on. The delegation the subject token was issued on, or one ' +
       'above it, is not live; the agent is not its delegate; the token is ' +
       'about somebody the delegation\'s chain does not begin with, by its ' +
@@ -29301,8 +29307,9 @@ const CODES = [
   { code: 'STS-AGENT-1054',
     summary: 'A question about an agent was refused because the token it ' +
       'was asked for came through a client that is neither one of the ' +
-      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
-      'names in oauthAgentGateway (#3683).',
+      'agent\'s own OAuth clients nor a downstream delegation actor the ' +
+      'agent\'s application ' +
+      'names in oauthDownstreamDelegationActor (#3683).',
     spec: 'AuthZEN decision false; ext_authz denied' },
   { code: 'STS-AGENT-1060',
     summary: 'An agent was to name an agent host this realm does not hold: ' +
@@ -29320,7 +29327,8 @@ const CODES = [
   { code: 'STS-AGENT-1075',
     summary: 'An AuthZEN question about an agent\'s work was refused ' +
       'because the delegation it is on could not be identified: its ' +
-      'subject is a gateway in front of an agent, or it names an agent\'s ' +
+      'subject is a downstream delegation actor acting for an agent, or ' +
+      'it names an agent\'s ' +
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
@@ -33991,7 +33999,8 @@ const CODES = [
   { code: 'STS-AUTHZEN-0201',
     summary: 'A question about a call that a person had approved was ' +
       'answered no, because the approval was already answered with a yes ' +
-      'once. The service received a token that a gateway exchanged for the ' +
+      'once. The service received a token that a downstream delegation ' +
+      'actor exchanged for the ' +
       'approved one.',
     spec: 'HTTP 200, decision false' },
   { code: 'STS-AUTHZEN-0202',

@@ -202,7 +202,7 @@ function world(k) {
   kit.application(k, plain);
   const assistant = kit.agent(k, owner);
   kit.must(k.applications.updateApplication(assistant.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: gateway,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gateway,
     actor: 'the-admin' }), 'the assistant names the gateway');
   const assistantAt = 'https://subject-assistant-' + tag + '.example/';
   kit.must(k.applications.updateApplication(assistant.client, {

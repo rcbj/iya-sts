@@ -1155,9 +1155,9 @@
     "en": "5308a92257a7b8f9",
     "text": "ANG MGA TARGET NA PUWEDENG KUHAAN NG TOKEN NG APPLICATION NA ITO SA NGALAN NG IBA, kapag ito ang INTERMEDIARY ng isang WS-Trust OnBehalfOf / ActAs request o ng RFC 8693 token exchange — ang katapat ng msDS-AllowedToDelegateTo ng Kerberos, sa front end. Isang application identifier (o ang literal na audience / AppliesTo) bawat value. Ipinapatupad sa product mode; itinatala ng development sa /admin/delegation ang tatanggihan sana. Ang appAllowedToActOnBehalfOf sa TARGET ang isa pang paraan para pahintulutan ang parehong pares."
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
-    "en": "1fc2c23abdf00101",
-    "text": "ANG MGA GATEWAY NA PUWEDENG HUMALILI SA AHENTENG KINABIBILANGAN NG CLIENT NA ITO, sa application ng sariling OAuth client ng isang ahente: isang client_id ng gateway o application identifier bawat value. Ang nakalistang gateway, na nagpapakita ng token na inissue ng realm na ito sa client na ito para sa ahente at naka-address sa gateway (pinangangalanan ng `aud` nito ang client_id ng gateway, ang application nito o isa sa mga oauthAudience value nito), ay puwedeng mag-exchange nito sa lugar ng ahente, na pinagpapasyahan ayon sa sariling delegasyon ng ahente. Hindi binabasa ang appAllowedToDelegateTo para rito. Kapag walang laman, walang gateway na puwedeng humalili."
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
+    "en": "93b12cb7685440d6",
+    "text": "ANG MGA DOWNSTREAM DELEGATION ACTOR NA MAAARING HUMALILI SA AGENT NA PINAGMUMULAN NG CLIENT NA ITO, sa application ng sariling OAuth client ng isang agent: isang client_id o application identifier bawat value. Ang downstream delegation actor ay ang partidong dinaraanan ng delegasyon ng agent at kumikilos sa ibaba nito batay roon — isang produktong nasa harap ng mga tool, o ibang AI agent. Ang nakalistang actor, na nagpapakita ng token na inilabas ng realm na ito sa client na ito para sa agent at naka-address sa actor na iyon (pinangangalanan ng `aud` nito ang client_id ng actor, ang application nito o isa sa mga oauthAudience value nito), ay maaaring ipagpalit ito sa lugar ng agent, na pinagpapasyahan batay sa sariling delegasyon ng agent. Hindi binabasa ang appAllowedToDelegateTo para rito. Kapag walang laman, walang downstream delegation actor na maaaring humalili."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",
