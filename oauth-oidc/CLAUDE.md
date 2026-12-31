@@ -3714,6 +3714,35 @@ DN). Introspection returns the chain as carried (#469). WS-Trust's own JWT
 `act` (`wstrust.ts`) is not a token exchange and is unchanged.
 `tests/token_exchange_product.js` 7a, 7b, 7n, 7n2 and 9.
 
+**AND IT HOLDS WHEN AGENTS TAKE PART (rcbj, 2026-12-30): "a critical audit,
+troubleshooting, and application runtime decision making concept that MUST be
+preserved (applications, agents, a mix of the two)."** An agent's token is not
+this exchange's chain carried down: `agent_act_chain.ts`'s `onRelationship()`
+writes the chain of the delegation it was issued on, which has no place for a
+client, so where Alice signed in to web application W and delegated to agent
+A with a client of its own, W was in `client_id` and `sts_origin_clients` and
+in no `act` of A's token or any token after it. The rule is now ONE function
+pair in that module, asked by every agent path: `priorParties()` reads what the
+subject token says came before its first agent — the client it was issued to
+when it has no `act` (`signInClient()`, which `originalClientAct()` also asks
+for its entry), what lies beneath its innermost agent when it has one, the
+whole chain when it names no agent — off a token this realm signed and
+verified only; `withPriorParties()` nests that beneath the agent chain, leaving
+out its first party where that is the innermost actor or a client the agent
+holds (one client), and keeping the chain as it was where it would pass
+`DEPTH_MAX`. Asked in `tokenGrant()`'s agent branch on a delegation's chain
+(the stand-in included) for a person's token (`forPerson()`), by WS-Trust's
+JWT and SAML delegates off the verified token presented (`priorFrom`), and by
+`identity_assertion_issue.ts` for an access token another client was issued,
+with the actor profile on. GNAP's derivation already began its chain with the
+original client (#526). The refresh grant carries the chain on
+`agentBinding.act`. Not asked: an agent's own token (its `sub` is the agent),
+an outside platform's assertion (another server's word, #443's first limit),
+an ID-JAG redeemed elsewhere without the actor profile. It is informational
+as every nested entry is: the projection is asked before it and reads the
+exchange's own `act`, and `may_act`, the policy and the register read the
+outermost actor. `tests/act_chain_mixed.js`.
+
 **AND THE
 SCOPE MAY NOT WIDEN**: `body.scope || subject.scope` was never compared with
 what the subject granted, and #110's `scopeRefusal()` and `tokenSet()`'s
