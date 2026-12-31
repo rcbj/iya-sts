@@ -85,7 +85,7 @@ model AgentPortalApprovalRow {
   `state`?: "pending" | "approved";
   @js(#{`description`:"The agents the request came through, from the register: the one that acts for the person first, and the one that asks last."})
   `agents`?: AgentPortalActor[];
-  @js(#{`description`:"The agent that asks, which may be a gateway the acting agent went through."})
+  @js(#{`description`:"The agent that asks, which may be a downstream delegation actor the acting agent went through."})
   `agentId`?: string;
   `agentName`?: string;
   @js(#{`description`:"The delegation the agent acts on."})

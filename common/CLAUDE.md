@@ -20755,8 +20755,8 @@ of the subject token, and nobody was ever asked. Three rules follow:
 
 **`agent_carry_over.ts` IS THE ONE PLACE THAT SAYS WHETHER ANOTHER AGENT'S
 APPROVAL COUNTS (#3585, rcbj 2026-12-29: "Make this configurable. Default to
-'yes'.")**: a gateway also registered as an agent, directly below the
-approved agent in the stored chain and named in `oauthAgentGateway` on that
+'yes'.")**: a downstream delegation actor (another agent, or a product such
+as a gateway) registered as an agent, directly below the approved agent in the stored chain and named in `oauthDownstreamDelegationActor` on that
 agent's application, for the same transaction and audience, where the person
 who answered is the chain's principal (`AgentApprovers.principalOf()`). Every
 door asks it: `settle()` (and so every `settleIssuance()` door),
@@ -20773,8 +20773,8 @@ agent, and external authorization, with no asker, finds nothing to spend.
 required until then, or every question about the gateway's agent would be a
 yes nobody claims (the #3595 review). Holds and the rest are the asking
 agent's chain's, which holds the approved link. The gateway is read at each
-use, so changing `oauthAgentGateway` moves the carry-over.
-`agents.approvalCarriesToGateway` off is exactly the behaviour before it, for
+use, so changing `oauthDownstreamDelegationActor` moves the carry-over.
+`agents.approvalCarriesToDownstreamActor` off is exactly the behaviour before it, for
 every use from then on; a token already issued on a carried approval lives
 out `agents.approvedTokenLifetimeS`. `tests/agent_approval_carry_over.js`.
 

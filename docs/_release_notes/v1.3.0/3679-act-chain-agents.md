@@ -9,8 +9,9 @@ every party in `act`, back to and including the application the person
 signed in to. Before, a token an agent was issued named the agent and the
 agents above it, and the application the person had signed in to was missing
 when it was not the agent's own. Every token issued from the agent's token
-now carries that application beneath the agents too: a gateway's token,
-whether the gateway is registered as an application or as an agent, a token
+now carries that application beneath the agents too: a downstream delegation
+actor's token, whether the actor is registered as an application or as an
+agent, a token
 handed on to another agent, a refreshed token, the delegates of a SAML
 assertion over WS-Trust, and an identity assertion with the actor profile on.
 

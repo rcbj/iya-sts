@@ -1155,9 +1155,9 @@
     "en": "5308a92257a7b8f9",
     "text": "LOS DESTINOS PARA LOS QUE ESTA APLICACIÓN PUEDE OBTENER UN TOKEN EN NOMBRE DE OTRA PERSONA, cuando es el INTERMEDIARIO de una solicitud OnBehalfOf / ActAs de WS-Trust o de un intercambio de tokens RFC 8693 — el análogo del msDS-AllowedToDelegateTo de Kerberos, en el lado frontal. Un identificador de aplicación (o la audiencia / AppliesTo literal) por valor. Se hace cumplir en modo producto; el modo desarrollo registra en /admin/delegation lo que se habría rechazado. appAllowedToActOnBehalfOf en el DESTINO es la otra forma de permitir el mismo par."
   },
-  "applications.schema.attributes.oauthAgentGateway.what": {
-    "en": "1fc2c23abdf00101",
-    "text": "LAS PASARELAS QUE PUEDEN ACTUAR EN LUGAR DEL AGENTE AL QUE PERTENECE ESTE CLIENTE, en la aplicación del propio cliente OAuth de un agente: un client_id de pasarela o un identificador de aplicación por valor. Una pasarela de la lista que presente un token que este dominio emitió a este cliente para el agente y dirigido a la pasarela (su `aud` nombra el client_id de la pasarela, su aplicación o uno de sus valores de oauthAudience) puede intercambiarlo en lugar del agente, decidido según la propia delegación del agente. appAllowedToDelegateTo no se lee para esto. Vacío, ninguna pasarela puede actuar en su lugar."
+  "applications.schema.attributes.oauthDownstreamDelegationActor.what": {
+    "en": "93b12cb7685440d6",
+    "text": "LOS ACTORES DE DELEGACIÓN DESCENDENTES QUE PUEDEN SUSTITUIR AL AGENTE AL QUE PERTENECE ESTE CLIENTE, en la aplicación del cliente OAuth propio de un agente: un client_id o un identificador de aplicación por valor. Un actor de delegación descendente es la parte a través de la cual se presenta la delegación del agente y que actúa aguas abajo con ella: un producto situado delante de herramientas u otro agente de IA. Un actor listado que presente un token que este dominio emitió a este cliente para el agente y dirigido a ese actor (su `aud` nombra el client_id del actor, su aplicación o uno de sus valores oauthAudience) puede intercambiarlo en lugar del agente, decidido según la delegación propia del agente. appAllowedToDelegateTo no se lee para esto. Vacío, ningún actor de delegación descendente puede sustituir al agente."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

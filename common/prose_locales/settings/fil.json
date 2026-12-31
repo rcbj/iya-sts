@@ -15340,8 +15340,8 @@
     "text": "Pinakamaraming magkakasunod na ahenteng maaaring payagan ng isang tao"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang gateway na dinaraanan ng tawag ng ahente ay isang application, hindi ahente, at hindi ito binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
+    "en": "df062ed009799c10",
+    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang downstream delegation actor na nakarehistro bilang application, hindi bilang ahente, ay hindi binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15367,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "Ang pinakamatagal na bisa ng access token na inisyu para sa inaprubahang transaksyon. Walang refresh token na inisyu kasama nito."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Ang pag-apruba ay para rin sa agent ng gateway"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "Ang pag-apruba ay para rin sa downstream delegation actor"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa gateway na nakarehistro bilang agent nang direkta sa ilalim nito, kapag pinangalanan ng application ng agent ang gateway na iyon sa oauthAgentGateway, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng agent ng gateway ng sarili nitong pag-apruba."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa downstream delegation actor na nakarehistro bilang agent nang direkta sa ilalim nito (ibang agent, o produktong nakarehistro bilang agent), kapag pinangalanan ng application ng agent ang actor na iyon sa oauthDownstreamDelegationActor, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng downstream delegation actor ng sarili nitong pag-apruba."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

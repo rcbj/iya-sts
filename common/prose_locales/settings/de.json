@@ -15340,8 +15340,8 @@
     "text": "Höchstzahl aufeinanderfolgender Agenten, die eine Person erlauben darf"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Wie tief eine Delegierung sein darf, die eine Person im Benutzerportal erteilt: wie viele Agenten auf ihrer Grundlage nacheinander handeln dürfen, der erste eingeschlossen. Ein Gateway, über das der Agent aufruft, ist eine Anwendung und kein Agent und zählt nicht mit. Ein Agent, der sich an einen anderen Agenten wendet, braucht 2. Die Zugriffsrichtlinie lehnt eine tiefere ab, die ein Administrator weiterhin erteilen kann. Eine Änderung wirkt sich nicht auf zuvor erteilte Delegierungen aus."
+    "en": "df062ed009799c10",
+    "text": "Wie tief eine Delegierung sein darf, die eine Person im Benutzerportal erteilt: wie viele Agenten auf ihrer Grundlage nacheinander handeln dürfen, der erste eingeschlossen. Ein nachgelagerter Delegationsakteur, der als Anwendung und nicht als Agent registriert ist, zählt nicht mit. Ein Agent, der sich an einen anderen Agenten wendet, braucht 2. Die Zugriffsrichtlinie lehnt eine tiefere ab, die ein Administrator weiterhin erteilen kann. Eine Änderung wirkt sich nicht auf zuvor erteilte Delegierungen aus."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15367,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "Die längste Lebensdauer eines Zugriffstokens, das für eine genehmigte Transaktion ausgestellt wird. Ein Aktualisierungstoken wird nicht dazu ausgestellt."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Eine Genehmigung gilt auch für den Agenten des Gateways"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "Eine Genehmigung gilt auch für den nachgelagerten Delegationsakteur"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "Ein, die Voreinstellung: Die Genehmigung einer Person für eine Transaktion eines Agenten gilt auch für ein Gateway, das als Agent direkt unter ihm registriert ist, wenn die Anwendung des Agenten dieses Gateway in oauthAgentGateway nennt, der Aufruf für dieselbe Transaktion und Zielgruppe ist und die genehmigende Person diejenige ist, mit der die Delegation beginnt. Die Genehmigung wird weiterhin nur einmal verbraucht, von demjenigen der beiden, der sie nutzt, und eine Sperre oder Aussetzung irgendwo in der Kette lehnt weiterhin ab. Aus: Der Agent des Gateways braucht eine eigene Genehmigung."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "Ein, die Voreinstellung: Die Genehmigung einer Person für eine Transaktion eines Agenten gilt auch für einen nachgelagerten Delegationsakteur, der als Agent direkt unter ihm registriert ist (ein anderer Agent oder ein als Agent registriertes Produkt), wenn die Anwendung des Agenten diesen Akteur in oauthDownstreamDelegationActor nennt, der Aufruf für dieselbe Transaktion und Zielgruppe ist und die genehmigende Person diejenige ist, mit der die Delegation beginnt. Die Genehmigung wird weiterhin nur einmal verbraucht, von demjenigen der beiden, der sie nutzt, und eine Sperre oder Aussetzung irgendwo in der Kette lehnt weiterhin ab. Aus: Der nachgelagerte Delegationsakteur braucht eine eigene Genehmigung."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",

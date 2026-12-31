@@ -16,5 +16,5 @@ tab with something waiting shows how many, and what you typed on one is there
 after a look at another.
 
 The addresses did not change, so a saved link opens the right tab. The
-documentation has a new picture of how an agent, the person it acts for, the
-gateway and Iya-STS work together.
+documentation has a new picture of how an agent, the person it acts for, a
+downstream delegation actor and Iya-STS work together.

@@ -11,5 +11,5 @@ prints what to do next: the portal and console addresses, the values Alice
 delegates with, the assistant's page and Mailpit's. `status` says what runs,
 and `down` removes all of it. Every port is published on `127.0.0.1`, and each
 can be changed. The service runs in development mode, so this is for local
-evaluation only. See [Run the example yourself](agent-gateways.md#run-the-example-yourself)
+evaluation only. See [Run the example yourself](downstream-delegation-actors.md#run-the-example-yourself)
 and [the tutorial videos](agentgateway-tutorial-video.md).

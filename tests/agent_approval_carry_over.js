@@ -7,12 +7,13 @@
 //
 // ===========================================================================
 // A PERSON'S APPROVAL FOR AN AGENT CARRIES OVER TO ITS GATEWAY REGISTERED AS
-// AN AGENT (#3585), by `agents.approvalCarriesToGateway`, on by default.
+// AN AGENT (#3585), by `agents.approvalCarriesToDownstreamActor`, on by
+// default.
 //
 // The real decision, approvals, delegations, applications, holds and token
 // exchange projection. The owner delegates to the assistant, the assistant
 // to the gateway's agent directly below it, and the assistant's application
-// names the gateway's client in `oauthAgentGateway`.
+// names the gateway's client in `oauthDownstreamDelegationActor`.
 //
 //   1. on: the AuthZEN decision about the gateway's agent permits on the
 //      assistant's approval, and names both agents; off: refused as before
@@ -69,7 +70,7 @@ const log = require('bunyan').createLogger({
   name: 'agent_approval_carry_over',
   level: process.env.LOG_LEVEL || 'info' });
 
-const SETTING = 'agents.approvalCarriesToGateway';
+const SETTING = 'agents.approvalCarriesToDownstreamActor';
 const RESOURCE = world.RESOURCE;
 const SCOPES = ['openid'];
 const AUDIENCES = [RESOURCE];
@@ -104,8 +105,8 @@ function made(k, terms, gateway, linkTerms) {
   { parent: top.id, sponsor: w.owner.dn }));
   if (gateway !== false) {
     world.must(applications.updateApplication(w.agent.client, {
-      attribute: 'oauthAgentGateway', mode: 'add', value: below.client,
-      actor: 'the-admin' }), 'the gateway is named');
+      attribute: 'oauthDownstreamDelegationActor', mode: 'add',
+      value: below.client, actor: 'the-admin' }), 'the gateway is named');
   }
   const out = Object.assign(w, { relationship: top.id,
     session: world.session(k, w.agent.urn, top.id), gateway: below,
@@ -246,8 +247,8 @@ async function notTheGateway(t, k) {
   const low = world.grant(k, middle.urn, deep.urn, { approval: 'ciba',
     parent: mid.id, sponsor: w.owner.dn });
   world.must(applications.updateApplication(w.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: deep.client,
-    actor: 'the-admin' }), 'the deep gateway is named');
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add',
+    value: deep.client, actor: 'the-admin' }), 'the deep gateway is named');
   const two = Object.assign(w, { relationship: top.id,
     session: world.session(k, w.agent.urn, top.id) });
   const far = transactions.whole('cv-3', 'read', RESOURCE);
@@ -979,8 +980,8 @@ async function leftBehindIsRecorded(t, k) {
   world.grant(k, middle.urn, deep.urn, Object.assign({}, ASKS_BY_CLASS,
     { parent: mid.id, sponsor: v.owner.dn }));
   world.must(applications.updateApplication(v.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: deep.client,
-    actor: 'the-admin' }), 'the deep gateway is named');
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add',
+    value: deep.client, actor: 'the-admin' }), 'the deep gateway is named');
   const far = paying('cv-pay-3');
   const token = { sub: v.owner.name, username: v.owner.name,
     jti: 'cv-' + crypto.randomBytes(6).toString('hex'),

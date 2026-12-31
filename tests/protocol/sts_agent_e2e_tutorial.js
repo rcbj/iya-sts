@@ -47,7 +47,7 @@
 //
 // THE GATEWAY IS AN APPLICATION, AS IN THE VIDEO (rcbj, 2026-12-28): no
 // agent, no host, no delegation of its own, as in every world. The
-// assistant's application names it in `oauthAgentGateway`, and its
+// assistant's application names it in `oauthDownstreamDelegationActor`, and its
 // exchange is decided on Alice's delegation to the assistant. Scene 5 checks
 // that it gets no more than that delegation, and that a client the
 // assistant's application does not name is refused (STS-AGENT-0110).
@@ -1113,7 +1113,7 @@ async function record(s, session) {
       }), 'the assistant: ' + text.slice(0, 600));
       // The gateway is an application the assistant's names, not an agent.
       const named = JSON.stringify(app);
-      assert.ok(named.indexOf('oauthAgentGateway') >= 0 &&
+      assert.ok(named.indexOf('oauthDownstreamDelegationActor') >= 0 &&
                 named.indexOf(s.world.gatewayClient) >= 0,
                 'the gateway: ' + named.slice(0, 600));
     });

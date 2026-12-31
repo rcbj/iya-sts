@@ -4,14 +4,14 @@ title: "Iya-STS and agentgateway: a person's delegation to an AI agent, in two v
 
 # Iya-STS and agentgateway: A Person's Delegation to an AI Agent
 
-Two narrated videos of one run. Alice works in payroll, and her payroll assistant is an AI agent that calls tools for her. [agentgateway](agent-gateways.md), configured and not changed, stands in front of every tool and of the assistant's language model, asks Iya-STS before each tool call and exchanges the token on the way. The gateway is an application of the realm, not an agent: Alice delegates to the assistant alone. Iya-STS knows who each party is, keeps Alice's delegation, decides, and keeps the record. The short video tells the story in fourteen minutes; the full one also shows every step of the setup, on the admin console and on agentgateway's own page. [Agent identity](agent-identity.md) explains the model the videos follow.
+Two narrated videos of one run. Alice works in payroll, and her payroll assistant is an AI agent that calls tools for her. [agentgateway](downstream-delegation-actors.md), configured and not changed, stands in front of every tool and of the assistant's language model, asks Iya-STS before each tool call and exchanges the token on the way. The gateway is an application of the realm, not an agent: Alice delegates to the assistant alone. Iya-STS knows who each party is, keeps Alice's delegation, decides, and keeps the record. The short video tells the story in fourteen minutes; the full one also shows every step of the setup, on the admin console and on agentgateway's own page. [Agent identity](agent-identity.md) explains the model the videos follow.
 
 * TOC
 {:toc}
 
 ## Try It Yourself
 
-One command starts a live environment on your own machine, set up as the video is, for you to use yourself. [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) takes you through it step by step, with the video's timestamps beside each step. The command itself is in [Run the example yourself](agent-gateways.md#run-the-example-yourself).
+One command starts a live environment on your own machine, set up as the video is, for you to use yourself. [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) takes you through it step by step, with the video's timestamps beside each step. The command itself is in [Run the example yourself](downstream-delegation-actors.md#run-the-example-yourself).
 
 ## The Videos
 
@@ -60,7 +60,7 @@ The tools, and how the recording, the narration and the captions were put togeth
 
 * [Try the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md): a live environment on your own machine, step by step
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS
-* [Agent gateways](agent-gateways.md): what a gateway asks, and how it is configured
+* [Downstream delegation actors](downstream-delegation-actors.md): what a downstream delegation actor asks, and how agentgateway is configured
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
 * [Agents](agents.md): registration, hosts and restriction holds
 * [Envoy external authorization](external-authorization.md): the protocol agentgateway asks with

@@ -27,7 +27,7 @@
 // front of an agent is an application, and a token it exchanged as the
 // agent's stand-in names the gateway's client as its actor. A question
 // whose subject is such a gateway (a client, or its application, that an
-// agent's application names in `oauthAgentGateway`), or whose
+// agent's application names in `oauthDownstreamDelegationActor`), or whose
 // `context.sts_agent` names a delegation, a session, a transaction or a
 // client, is about an agent's work whatever its subject's type says. It is
 // decided as the agent of the delegation it names, with that delegation, its
@@ -217,7 +217,7 @@ interface DecisionDeps {
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
   // The applications that name this client, or this application, in
-  // `oauthAgentGateway`.
+  // `oauthDownstreamDelegationActor`.
   gatewaysOf(named: string): Json[];
 }
 
@@ -571,7 +571,8 @@ class AgentDecision {
     }
     const self = this;
     // A listing names the agents behind it, each live. With no applications
-    // store the listing is empty, and so is every `oauthAgentGateway` the token
+    // store the listing is empty, and so is every
+    // `oauthDownstreamDelegationActor` the token
     // exchange reads (`exchangeIntermediary()`): no gateway could have stood
     // in for an agent, so none is missed here.
     const fronts = (gateway ? this.deps.gatewaysOf(gateway) : [])
@@ -605,8 +606,8 @@ class AgentDecision {
     if (fronts.length && !fronts.some(function (agents: string[]): boolean {
       return agents.indexOf(uuid) >= 0;
     })) {
-      throw new Refusal(UNIDENTIFIED, 'the subject is not a gateway in ' +
-        'front of the agent of the delegation named');
+      throw new Refusal(UNIDENTIFIED, 'the subject is not a downstream ' +
+        'delegation actor of the agent of the delegation named');
     }
     log.debug("Leaving AgentDecision.onBehalf().");
     return held;
@@ -1020,7 +1021,8 @@ class AgentDecision {
    * THE CLIENT THE TOKEN CAME THROUGH (#3683). Where the question names it
    * (`context.sts_agent.client`), it has to be one of the agent's own OAuth
    * clients, or a gateway registered as an application that the agent's
-   * application names in `oauthAgentGateway` (`agent_carry_over.ts`,
+   * application names in `oauthDownstreamDelegationActor`
+   * (`agent_carry_over.ts`,
    * `presents()`). A token about an agent's delegation that arrived through
    * any other client is refused (STS-AGENT-1054), whoever the question says
    * the agent is.
@@ -1049,7 +1051,8 @@ class AgentDecision {
     if (!may) {
       log.debug("Leaving AgentDecision.presentedBy(). Refused.");
       throw new Refusal('STS-AGENT-1054', 'the token came through a client ' +
-        'that is neither the agent\'s nor a gateway its application names');
+        'that is neither the agent\'s nor a downstream delegation actor ' +
+        'its application names');
     }
     log.debug("Leaving AgentDecision.presentedBy().");
   }
@@ -1138,7 +1141,7 @@ class AgentDecision {
       to: String(carry.to), approvalId: String(carry.row.id) } : null;
     if (used) {
       out.why = out.why + ', on the approval given for ' + used.from +
-        ', carried over to its gateway ' + used.to;
+        ', carried over to its downstream delegation actor ' + used.to;
     }
     return { verdict: out, approval: approval, spends: spends,
              carried: used };

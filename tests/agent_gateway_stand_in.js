@@ -10,8 +10,8 @@
 // THAT DELEGATION CAME FROM (#3028, rcbj 2026-12-29).
 //
 // The gateway is an application, never an agent: the agent's application
-// names it in `oauthAgentGateway`, it holds no delegation and it adds no
-// hop. Every request goes through the token endpoint's own code
+// names it in `oauthDownstreamDelegationActor`, it holds no delegation and it
+// adds no hop. Every request goes through the token endpoint's own code
 // (`tokenGrant()`), every token is minted, signed and decoded here, and the
 // registers and policies are the real ones.
 //
@@ -215,7 +215,7 @@ function world(k) {
   ['assistant', 'specialist', 'bridge', 'nightly'].forEach(function (name) {
     w[name] = kit.agent(k, owner);
     kit.must(k.applications.updateApplication(w[name].client, {
-      attribute: 'oauthAgentGateway', mode: 'add', value: gateway,
+      attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gateway,
       actor: 'the-admin' }), name + ' names the gateway');
   });
   kit.must(k.applications.updateApplication(w.bridge.client, {
@@ -537,7 +537,7 @@ async function nobodyPresent(t, k, server, w) {
   // named by its application.
   const daytime = kit.agent(k, w.owner);
   kit.must(k.applications.updateApplication(daytime.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: w.gateway,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: w.gateway,
     actor: 'the-admin' }), 'it names the gateway');
   const watched = kit.grant(k, w.owner.dn, daytime.urn, {
     audiences: [API, w.gatewayAt], resources: [API, w.gatewayAt] });
@@ -558,7 +558,7 @@ async function nobodyPresent(t, k, server, w) {
   // there is nothing to stand in on, and nothing unlimited to fall back to.
   const loose = kit.agent(k, w.owner);
   kit.must(k.applications.updateApplication(loose.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: w.gateway,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: w.gateway,
     actor: 'the-admin' }), 'it names the gateway');
   const itself = await token(server, { grant_type: 'client_credentials',
     client_id: loose.client, client_secret: 'x', scope: 'openid',

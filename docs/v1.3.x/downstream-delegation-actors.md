@@ -1,42 +1,53 @@
 ---
-title: "Agent gateways"
+title: "Downstream delegation actors"
 ---
 
-# Agent gateways
+# Downstream delegation actors
 
 > **Draft for 1.3.0**, which is not released yet, so details can still change.
 
-An MCP gateway sits between agents and tools. It is the place where a policy
-can be enforced once for many tools. This service is what the gateway asks: it
-identifies the agent, issues the token for each tool, and decides each call.
-How an MCP client gets a token with no gateway is on
+A **downstream delegation actor** is the party an agent's delegation is
+presented through, acting downstream on that delegation. It receives a token
+this realm issued for the agent and exchanges it, in the agent's place, for a
+token addressed to the next party. It may be a product in front of tools,
+such as an MCP gateway, a bridge to an older back end, or another AI agent.
+Iya-STS is what it asks: the realm identifies the agent, issues the token for
+each next party, and decides each call. How an MCP client gets a token with
+nothing in between is on
 [Model Context Protocol (MCP) authorization](mcp.md).
 
-## What the gateway does
+This page names products where it describes what was tested with them. What
+it says about the role holds for any downstream delegation actor.
 
-1. It authenticates the agent, and the person when there is one.
-2. It asks for a decision before it lists tools, and again before it calls one.
-3. It exchanges the token it received for one addressed to the tool.
+<a id="what-the-gateway-does"></a>
+
+## What a downstream delegation actor does
+
+1. It receives the agent's token, and is authenticated by its own client.
+2. It exchanges that token for one addressed to the next party: a tool, a
+   service, or another agent.
+3. Where it is a product in front of tools, it may also ask for a decision
+   before it lists tools, and again before it calls one.
 4. It reports what happened, with the session's id.
 
-**It never forwards the person's token.** A tool that receives a token
+**It never forwards the person's token.** A party that receives a token
 addressed to somebody else has to refuse it.
 
-The gateway is one application in the realm. It may also be registered as
-an agent, and it is still that one application. It acts for the agent that
-called it, which the person delegated to. The application of
-that agent's client names the gateway's client in `oauthAgentGateway`. The
-gateway may then exchange the agent's token when the token is addressed to the
-gateway itself: its `aud` names the gateway's client, the gateway client's
-application or one of that application's `oauthAudience` values. A token
-addressed to another gateway, even one listed beside it, is refused. The
-exchange is decided
-as the agent's, on the person's delegation, with the agent's
+The downstream delegation actor is one application in the realm. It may also
+be registered as an agent, and it is still that one application. It acts for
+the agent that called it, which the person delegated to. The application of
+that agent's client names the actor's client in
+`oauthDownstreamDelegationActor`. The actor may then exchange the agent's
+token when the token is addressed to the actor itself: its `aud` names the
+actor's client, the actor client's application or one of that application's
+`oauthAudience` values. A token addressed to another downstream delegation
+actor, even one listed beside it, is refused. The exchange is decided as the
+agent's, on the person's delegation, with the agent's
 [host](agents.md#agent-hosts). The token it gets names the person in `sub`
-and, in `act`, the gateway acting for the agent. A client the agent's
+and, in `act`, the actor acting for the agent. A client the agent's
 application does not name is refused (`STS-AGENT-0110`).
 
-The gateway speaks the
+Where the downstream delegation actor is an MCP gateway, it speaks the
 [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28)
 as JSON-RPC 2.0. A tool is not a URL path and a verb. The methods that
 matter here are `tools/list` and `tools/call`. `tools/list` returns each
@@ -46,16 +57,18 @@ This service does not.
 
 ## A worked example
 
-Alice's assistant may read payroll. Paying somebody needs her approval.
+Alice's assistant may read payroll. Paying somebody needs her approval. The
+assistant calls its tools through an MCP gateway, which is the downstream
+delegation actor here.
 
 | Step | What happens | If it fails |
 |---|---|---|
 | 1 | An administrator registers the agent, with Alice as owner and sponsor, and [activates it](agents.md#lifecycle) | A pending agent gets nothing |
 | 2 | The agent names the [host](agents.md#an-agent-names-its-host) it runs on, and the host names the application the agent signs in as. The agent's own OAuth client is left out unless it needs an application of its own | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
-| 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
+| 4 | The MCP gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
 | 5 | The agent asks to pay, and is told that [a person has to approve it](agents.md#why-it-was-decided). The agent asks the realm for a token for that one payment, and Alice [approves](agent-approvals.md) it in the user portal | Without her answer, no token |
-| 6 | The gateway [exchanges](agent-tokens.md#token-exchange) the agent's token for one the payroll tool accepts, on Alice's delegation to the agent | Another tool refuses it |
+| 6 | The MCP gateway [exchanges](agent-tokens.md#token-exchange) the agent's token for one the payroll tool accepts, on Alice's delegation to the agent | Another tool refuses it |
 | 7 | The payroll tool asks for a [decision](agent-authorization.md) and pays | A Deny stops it |
 | 8 | Alice revokes the delegation | The next request is refused |
 
@@ -118,13 +131,15 @@ caused. **Metrics → Agents** in the console and `GET /admin-api/metrics` have
 [the figures](agents.md#agent-metrics). An agent that returns is counted
 once.
 
-## Tested gateways
+<a id="tested-gateways"></a>
 
-Three gateways are run in front of tools, unmodified, with a realm of this
-service issuing every token and making every decision. These are the versions
-that are tested:
+## Tested products
 
-| Gateway | Version | Who gets in | Where the tool's token comes from | Who asks for the decision |
+Three MCP gateways are run in front of tools as downstream delegation actors,
+unmodified, with a realm of this service issuing every token and making every
+decision. These are the versions that are tested:
+
+| Product | Version | Who gets in | Where the tool's token comes from | Who asks for the decision |
 |---|---|---|---|---|
 | [agentgateway](https://agentgateway.dev) | 1.8.1 | a token of the realm, addressed to the gateway | token exchange, for each call | the gateway |
 | [ContextForge](https://ibm.github.io/mcp-context-forge/) | 1.1.3 | a token of the realm, addressed to the gateway | token exchange, kept until the token expires | the tool |
@@ -137,23 +152,24 @@ With each of them:
 - the tool receives a token with itself as the only audience, never the
   person's token, the gateway's, or a key;
 - a hold on the agent's host, or a revoked delegation, stops the next call,
-  and a hold on the agent's host also stops a gateway that is an agent
-  itself, below the agent's delegation;
+  and a hold on the agent's host also stops a downstream delegation actor
+  that is an agent itself, below the agent's delegation;
 - when the realm cannot be reached, nothing runs.
 
 **A person's approval belongs to the agent's delegation, not to the
-gateway.** The agent asks for it: it asks the realm for a token that carries
+downstream delegation actor.** The agent asks for it: it asks the realm for a token that carries
 the one transaction, and calls through the gateway with that token once the
-person has approved ([Agent approvals](agent-approvals.md#through-a-gateway)).
+person has approved ([Agent approvals](agent-approvals.md#through-a-downstream-delegation-actor)).
 The gateway then makes its ordinary exchange. Over agentgateway the assistant
 asks for an identity assertion that carries the transaction, and redeems it at
 the Resource Authorization Server.
 
-A gateway can also ask for the approval itself, as an option: it names the
-transaction in its own token exchange, the person is asked there, and it
-makes the call once they have approved. None of the four does that. The
-agent lab's own gateway in the test companion can, with
-`gateway.approvals` set to `gateway`; it is off by default.
+A downstream delegation actor can also ask for the approval itself, as an
+option: it names the transaction in its own token exchange, the person is
+asked there, and it makes the call once they have approved. None of the
+tested products does that. The agent lab's own MCP gateway in the test
+companion can, with `gateway.approvals` set to `gateway`; it is off by
+default.
 
 **A gateway that asks by [external
 authorization](external-authorization.md) instead can.** Iya-STS then asks the
@@ -165,7 +181,7 @@ and holds its own token for the tool server.
 agentgateway and ContextForge also stand in front of other agents, and in front of a model provider.
 What each does there, as tested:
 
-| Gateway | Model provider | Who may use the model | Another agent, over A2A | Checks the token for that agent |
+| Product | Model provider | Who may use the model | Another agent, over A2A | Checks the token for that agent |
 |---|---|---|---|---|
 | agentgateway | yes, with its own key for the provider | a token of the realm | yes | yes, before the message goes on |
 | ContextForge | yes, with its own key for the provider | a token of the realm | yes, with `AUTH_HEADER_NAME` set | no, the agent has to |
@@ -184,12 +200,13 @@ tokens short. As they are set up here, neither receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
 **A service that asks for the decision itself can wait for a person's
-approval behind such a gateway.** It asks over
+approval behind a downstream delegation actor.** It asks over
 [AuthZEN](authzen.md) and sends the transaction its token carries. Iya-STS
 finds the approval by that transaction when all of this holds:
 
-* **The realm names the service for the gateway.** The gateway's application
-  lists the service's application in `appAllowedToDelegateTo`. Without that,
+* **The realm names the service for the downstream delegation actor.** The
+  actor's application lists the service's application in
+  `appAllowedToDelegateTo`. Without that,
   no approval is carried through, and the answer is that a person has to
   approve the call.
 * **The approved resource is at that service.** An address belongs to the
@@ -197,10 +214,10 @@ finds the approval by that transaction when all of this holds:
   belongs to the service whose gateway rules define it, or to the only
   service listed. Two services that define the same name are neither.
 * **That service asks**: its own application, or an enforcement point that the
-  realm lets ask about it. The gateway's own question does not count. Do not
-  give the gateway's own process a credential in `AUTHZEN_PEPS` that is scoped
-  to the services behind it: that credential would count as an enforcement
-  point for those services.
+  realm lets ask about it. The downstream delegation actor's own question
+  does not count. Do not give the actor's own process a credential in
+  `AUTHZEN_PEPS` that is scoped to the services behind it: that credential
+  would count as an enforcement point for those services.
 
 **The approval is used up by the service's yes, and only by that.** A no from
 any policy leaves it for the next question. A gateway that asks by external
@@ -208,94 +225,102 @@ authorization is answered yes once as well, and leaves the service's yes to
 the service.
 
 **Keep each `transaction_id`, and carry out each one once.** An answer to the
-approved token itself, one that no gateway exchanged, is repeated until the
+approved token itself, one that no downstream delegation actor exchanged, is
+repeated until the
 approval's lifetime ends. So a service that pays has to recognize a
 `transaction_id` it has already carried out, and not pay again.
 
-A gateway
-[also registered as an agent](#a-gateway-also-registered-as-an-agent) has a
-delegation of its own. The agent's approval counts for it too, while
-`agents.approvalCarriesToGateway` is on, once the approval has been spent by
-a token exchange. The service's yes then uses it up in the same way, once,
+A downstream delegation actor
+[also registered as an agent](#a-downstream-delegation-actor-also-registered-as-an-agent)
+has a delegation of its own. The agent's approval counts for it too, while
+`agents.approvalCarriesToDownstreamActor` is on, once the approval has been
+spent by a token exchange. The service's yes then uses it up in the same way, once,
 whichever of the two agents the question is about.
 
 **After a stop, the agent works again by itself.** When the delegation is
 resumed or the hold lifted, an agent that calls through agentgateway or ContextForge needs no
 new sign-in of the person's.
 
-### A gateway also registered as an agent
+<a id="a-gateway-also-registered-as-an-agent"></a>
 
-**A gateway is always registered as an application.** That is enough for the
-set-up this page describes, and it is the simpler one. It can also be
-registered as an [agent](agents.md), with a [host](agents.md#agent-hosts) of
-its own and a delegation passed on from the calling agent's. The tests run
-each gateway both ways. The second works with all three, and differs in this:
+### A downstream delegation actor also registered as an agent
+
+**A downstream delegation actor is always registered as an application.**
+That is enough for the set-up this page describes, and it is the simpler one.
+It can also be registered as an [agent](agents.md), with a
+[host](agents.md#agent-hosts) of its own and a delegation passed on from the
+calling agent's. Another AI agent acting as one is registered that way. The
+tests run each tested product both ways. The second works with all three, and
+differs in this:
 
 | | An application only | Also an agent |
 |---|---|---|
-| What lets it act | its client in `oauthAgentGateway` on the agent's application | a delegation from the agent, below the person's |
-| Whose session and host a tool's token is of | the agent's | the gateway's |
+| What lets it act | its client in `oauthDownstreamDelegationActor` on the agent's application | a delegation from the agent, below the person's |
+| Whose session and host a tool's token is of | the agent's | the actor's |
 | The depth the person's delegation needs | 1 | 2 |
-| A hold on the agent's host | stops the next call | stops the next call, a token the gateway has kept included |
-| An approval of the agent's | is used by the gateway | carries over (below) |
+| A hold on the agent's host | stops the next call | stops the next call, a token the actor has kept included |
+| An approval of the agent's | is used by the actor | carries over (below) |
 
 **Whom an access decision is about.** A tool's token carries `act.sub`, the
 party presenting the token now, and the top-level `actor` claim, the agent the
-delegation is held by. When the gateway is also an agent, the two are the
-same: the gateway's agent. When the gateway is only an application, `act.sub`
-is the gateway's client and `actor` is the agent it stands in for, so an
-access decision about the agent reads `actor`. That is a top-level claim, and
-RFC 8693 section 4.1 lets a decision consider those alongside the current
+delegation is held by. When the downstream delegation actor is also an agent,
+the two are the same: the actor's agent. When it is only an application,
+`act.sub` is the actor's client and `actor` is the agent it stands in for, so
+an access decision about the agent reads `actor`. That is a top-level claim,
+and RFC 8693 section 4.1 lets a decision consider those alongside the current
 actor. A nested `act` names an earlier party only and is never what a
 decision is about. The development companion's sample services read the
 subject the same way, so the films and the shipped code ask about the same
 agent.
 
-**The approval carries over only to the gateway directly below the agent.**
-The gateway's agent has to be on a delegation passed on by that agent, and
-registered as its gateway in `oauthAgentGateway`. The call has to be for the
-same transaction, with every member the same, and for an audience the
-approval was given for or the service its resource is under. The person who
-approved has to be the one the delegation begins with, whatever either is
-called by then. A member of a backup
-approver group who approved gives no carry-over (`STS-AGENT-1020`), and the
-same `transaction_id` with any member changed is refused (`STS-AGENT-1021`).
+**The approval carries over only to the downstream delegation actor directly
+below the agent.** The actor's agent has to be on a delegation passed on by
+that agent, and registered as its downstream delegation actor in
+`oauthDownstreamDelegationActor`. The call has to be for the same
+transaction, with every member the same, and for an audience the approval was
+given for or the service its resource is under. The person who approved has
+to be the one the delegation begins with, whatever either is called by then.
+A member of a backup approver group who approved gives no carry-over
+(`STS-AGENT-1020`), and the same `transaction_id` with any member changed is
+refused (`STS-AGENT-1021`).
 
 **Only a token exchange spends an approval, and the service's yes claims
 it.** Until an exchange has spent the approval, by the agent or by the
-gateway's agent, AuthZEN, external authorization and a search still answer
+actor's agent, AuthZEN, external authorization and a search still answer
 that a person has to approve the call, however often they are asked. Once it
 is spent, the service's yes is given once, by the same claim as for the agent
 itself, whichever of the two agents the question is about. External
 authorization does not use that yes up. A hold, a suspension, a revocation or
 a compromise mark anywhere in the chain still refuses. The audit rows name
 both agents. An agent further below, or one not named in
-`oauthAgentGateway`, needs an approval of its own.
+`oauthDownstreamDelegationActor`, needs an approval of its own.
 
-**The gateway is read when the approval is used, not when it is given.**
-Changing `oauthAgentGateway` on the agent's application moves the carry-over
-to the gateway it now names. Turning `agents.approvalCarriesToGateway` off
-stops every carry-over at once, but a token the gateway's agent was already
-issued on a carried approval stays good until it expires, at most
-`agents.approvedTokenLifetimeS` (300 seconds by default).
+**The downstream delegation actor is read when the approval is used, not when
+it is given.** Changing `oauthDownstreamDelegationActor` on the agent's
+application moves the carry-over to the actor it now names. Turning
+`agents.approvalCarriesToDownstreamActor` off stops every carry-over at once,
+but a token the actor's agent was already issued on a carried approval stays
+good until it expires, at most `agents.approvedTokenLifetimeS` (300 seconds by
+default).
 
 Revoking the person's delegation stops the next call either way.
 
-**A gateway that asks for the [identity assertion](agent-tokens.md) (ID-JAG)
-itself has to be registered as an agent as well** in the domain of the tool. In that flow the person
-signs in to the gateway, the gateway exchanges their ID Token for an assertion,
-and it redeems that at the tool's authorization server. Iya-STS issues the
-assertion to either, and redeems it only for the client of an agent
-(`STS-AGENT-0627`): the assertion does not say which agent a gateway that is an
-application only stands in for. The tool's token then names the gateway as the agent, and not the
-assistant that called it. To keep the assistant in the token, let it redeem the
-assertion itself and let the gateway exchange the token.
+**A downstream delegation actor that asks for the
+[identity assertion](agent-tokens.md) (ID-JAG) itself has to be registered as
+an agent as well** in the domain of the tool. In that flow the person signs
+in to the actor, the actor exchanges their ID Token for an assertion, and it
+redeems that at the tool's authorization server. Iya-STS issues the assertion
+to either, and redeems it only for the client of an agent (`STS-AGENT-0627`):
+the assertion does not say which agent an actor that is an application only
+stands in for. The tool's token then names the actor as the agent, and not
+the assistant that called it. To keep the assistant in the token, let it
+redeem the assertion itself and let the actor exchange the token.
 
 ### A back end that takes no token
 
 A back end that is older than OAuth2 may take only a SAML assertion or a
 Kerberos ticket. **Put a bridge in front of it**: a tool server of its own,
-which is also an agent, with a [delegation](agent-delegation.md) passed on
+which is a downstream delegation actor registered as an agent, with a [delegation](agent-delegation.md) passed on
 from the calling agent's. It exchanges the token it received for what its back end takes:
 
 | The back end takes | The bridge asks for it at | The realm needs |
@@ -336,8 +361,10 @@ names the person and every agent of the chain. The second agent is refused what
 it was not handed, and revoking the person's delegation ends the hand-off with
 it.
 
-An exchanging gateway adds no agent to the chain. It is an application named
-in `oauthAgentGateway`, and the depth of a delegation counts agents only. A
+A downstream delegation actor registered as an application only adds no
+agent to the chain. It is an application named in
+`oauthDownstreamDelegationActor`, and the depth of a delegation counts agents
+only. One registered as an agent, such as the second agent here, counts. A
 person who lets an assistant ask one other agent needs a delegation of two
 agents in a row, which [`agents.personDelegationDepth`](configuration.md)
 allows unless it was lowered.
@@ -345,8 +372,9 @@ allows unless it was lowered.
 ### An agent of another organization
 
 An outside agent [redeems an assertion](agent-tokens.md#a-person-from-an-outside-identity-provider) of its own issuer for
-a token of the realm's, bound to a key the agent holds. It needs a gateway that
-takes a token of the realm's, so agentgateway or ContextForge.
+a token of the realm's, bound to a key the agent holds. Where it calls tools
+through an MCP gateway, that product has to take a token of the realm's, so
+agentgateway or ContextForge.
 
 **Have the key checked.** agentgateway checks no key itself. With the
 [set-up below](#agentgateway), Iya-STS checks it for agentgateway: a token bound
@@ -354,35 +382,39 @@ to a key is refused without a fresh proof of that key. ContextForge lets such a
 token in without one, so there a copied token works for whoever has it until it
 expires or the realm refuses it. Keep the lifetime of these tokens short.
 
-### What every gateway needs in the realm
+<a id="what-every-gateway-needs-in-the-realm"></a>
 
-1. An [application](applications.md) for the gateway with a client secret and
-   the token-exchange grant. **Do not give it the `refresh_token` grant.**
-2. The gateway's client in `oauthAgentGateway` on the application of each
-   agent's client that calls through it. The gateway's audience, the address
-   the agent's tokens for it are issued for, goes in `oauthAudience` on the
-   gateway client's own application. A client listed only in
-   `appAllowedToDelegateTo`, where the agent's client may get a token for, is
-   no gateway because of it.
-3. An application for each tool server, with its own `oauthAudience`.
+### What every downstream delegation actor needs in the realm
+
+1. An [application](applications.md) for the downstream delegation actor
+   with a client secret and the token-exchange grant. **Do not give it the
+   `refresh_token` grant.**
+2. The actor's client in `oauthDownstreamDelegationActor` on the application
+   of each agent's client whose delegation it acts on. The actor's audience,
+   the address the agent's tokens for it are issued for, goes in
+   `oauthAudience` on the actor client's own application. A client listed only
+   in `appAllowedToDelegateTo`, where the agent's client may get a token for,
+   is no downstream delegation actor because of it.
+3. An application for each tool server or other next party, with its own
+   `oauthAudience`.
 4. The person's [delegation](agent-delegation.md) to the agent lists the tool
    servers' audiences, the resources and the operations, one of which is the
    operation a listing asks for. Give each operation the agent runs alone a
    [class](agent-governance.md#what-an-agent-may-do-alone): one the realm gave no
    class needs a person's approval every time. The person does not
-   delegate to the gateway. Where the gateway is also an agent, the agent
-   hands it a delegation below the person's.
-5. Whoever asks for the decision, the gateway or the tool server, as an
+   delegate to the downstream delegation actor. Where the actor is also an
+   agent, the agent hands it a delegation below the person's.
+5. Whoever asks for the decision, the actor or the tool server, as an
    [AuthZEN caller](authzen.md) on its own application, scoped to the
    application it asks about. Neither is given another application for it.
-6. The service's Root certificate, where the gateway reads its trusted
+6. The service's Root certificate, where the actor reads its trusted
    authorities. Never turn verification off.
 
 **An agent needs one token of its own for each tool server** it reaches
-through a gateway that exchanges tokens. This service holds a token to the first audience it was
-exchanged for, and refuses to exchange it for another. A gateway that opens
-several tool servers for one inbound token gets a token for the first, and is
-refused for the rest.
+through a downstream delegation actor that exchanges tokens. This service
+holds a token to the first audience it was exchanged for, and refuses to
+exchange it for another. An actor that opens several tool servers for one
+inbound token gets a token for the first, and is refused for the rest.
 
 ### One application for each party
 
@@ -392,11 +424,11 @@ party plays is a setting on its application, not another application.
 | Party | Its one application |
 |---|---|
 | The assistant | The application Alice signs in to and the agent's client: the authorization-code grant and a redirect URI for her sign-in, and the token-exchange grant for the next token. It is the credential recorded on the agent |
-| The gateway | Its audience, the address a token for it is issued to, in `oauthAudience`. Its client, named in `oauthAgentGateway` on the agent's application, exchanges that token for one addressed to a tool, and is not given `refresh_token`. Where it asks AuthZEN, it asks as this application: by a client certificate in `authzen-peps`, or by a token from `client_credentials` with the evaluate permission. It may also be registered as an [agent](agents.md), as ContextForge is in the [tutorial](contextforge-tutorial-hands-on.md), and it stays one application |
-| The payroll service | Its audience and its permissions. Where the gateway asks nobody, the service asks AuthZEN for itself, as this application, scoped to it |
+| The downstream delegation actor (an MCP gateway here) | Its audience, the address a token for it is issued to, in `oauthAudience`. Its client, named in `oauthDownstreamDelegationActor` on the agent's application, exchanges that token for one addressed to a tool, and is not given `refresh_token`. Where it asks AuthZEN, it asks as this application: by a client certificate in `authzen-peps`, or by a token from `client_credentials` with the evaluate permission. It may also be registered as an [agent](agents.md), as ContextForge is in the [tutorial](contextforge-tutorial-hands-on.md), and it stays one application |
+| The payroll service | Its audience and its permissions. Where the actor asks nobody, the service asks AuthZEN for itself, as this application, scoped to it |
 
 A payroll demonstration therefore has three applications: the assistant's,
-the gateway's and the payroll service's. A grouping on the console would
+the downstream delegation actor's and the payroll service's. A grouping on the console would
 only be a view of them.
 
 ### agentgateway
@@ -522,9 +554,9 @@ were made is on
   actor token beside the agent's token. The realm names ContextForge's
   agent in the new token's `act`, acting for the calling agent, and decides
   the exchange on a delegation the calling agent hands ContextForge below
-  the person's ([a gateway also registered as an agent](#a-gateway-also-registered-as-an-agent)).
+  the person's ([a downstream delegation actor also registered as an agent](#a-downstream-delegation-actor-also-registered-as-an-agent)).
   The calling agent's application names ContextForge's client in
-  `oauthAgentGateway` and in `appAllowedToDelegateTo`, and the
+  `oauthDownstreamDelegationActor` and in `appAllowedToDelegateTo`, and the
   person's delegation lets the agent pass it on to ContextForge, with two
   agents in a row. ContextForge can also be run as an application only,
   without the actor token, and its exchanges are still decided; registering

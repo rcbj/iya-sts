@@ -432,7 +432,7 @@ function childMain() {
     const standIn = clientOf('stand-in', {
       oauthAudience: [GATEWAY_AUDIENCE] });
     const named = applications.updateApplication(one.worker.client, {
-      attribute: 'oauthAgentGateway', mode: 'add', value: standIn,
+      attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: standIn,
       actor: 'alh' });
     note(named && named.ok === true, 'fixture: the worker\'s application ' +
       'names the gateway', JSON.stringify(named));

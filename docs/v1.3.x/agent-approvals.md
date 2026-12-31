@@ -7,7 +7,7 @@ title: "Agent approvals"
 > **Draft for 1.3.0.** Approval of one transaction and standing approvals are
 > in place for token exchange and for GNAP. Approval of one transaction is also
 > in place for an identity assertion redeemed at a Resource Authorization
-> Server ([through a gateway](#through-a-gateway)). A call through a gateway that asks
+> Server ([through a downstream delegation actor](#through-a-downstream-delegation-actor)). A call through a gateway that asks
 > by external authorization can also wait for an approval
 > ([a call that waits](external-authorization.md#a-call-that-waits)).
 > [Agent identity](agent-identity.md#status) lists the state of each part.
@@ -162,13 +162,16 @@ application answers to, or with an application whose rules do not name
 the tool, is refused with `invalid_target` (`STS-AGENT-0985`). The name
 itself is never the token's audience.
 
-### Through a gateway
+<a id="through-a-gateway"></a>
+
+### Through a downstream delegation actor
 
 The approval belongs to the agent's delegation, and the agent asks for it. A
-gateway in front of the agent is an application. It is not asked, and it asks
-for nothing.
+[downstream delegation actor](downstream-delegation-actors.md) the delegation
+is presented through, a product in front of tools or another agent, is not
+asked, and it asks for nothing.
 
-Over agentgateway, the assistant gets its token from the payroll service's
+Over agentgateway, an MCP gateway acting as the downstream delegation actor, the assistant gets its token from the payroll service's
 Resource Authorization Server:
 
 1. The assistant asks the realm for an identity assertion (ID-JAG) that

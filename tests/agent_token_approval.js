@@ -186,7 +186,7 @@ async function standIn(t, k) {
   world.must(applications.createApplication({ identifier: gw,
     protocols: ['oauth2'], fields: { oauthClientId: [gw] } }), 'gateway');
   world.must(applications.updateApplication(w.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: gw,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gw,
     actor: 'the-admin' }), 'named');
   const asGateway = function () {
     return ask(w, { clientId: gw, tokenType: TYPE + 'access_token',
@@ -228,7 +228,7 @@ async function standInByClass(t, k) {
     world.must(applications.createApplication({ identifier: gw,
       protocols: ['oauth2'], fields: { oauthClientId: [gw] } }), 'gateway');
     world.must(applications.updateApplication(w.agent.client, {
-      attribute: 'oauthAgentGateway', mode: 'add', value: gw,
+      attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gw,
       actor: 'the-admin' }), 'named');
     says(t, await ask(w, { clientId: gw, tokenType: TYPE + 'access_token',
       subject: { sub: w.owner.name, username: w.owner.name,

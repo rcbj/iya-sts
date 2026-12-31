@@ -65,11 +65,11 @@ portal's **Agents** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **The person sees which agent acts for them.** A request that came through a
-gateway names the agent behind it and every agent between, on the page, in the
+downstream delegation actor names the agent behind it and every agent between, on the page, in the
 email, in the audit log and on the session list. What the agent wrote is apart
 from what the service checked.
 
-**A gateway can tell "ask a person" from "never".** An AuthZEN denial that an
+**An enforcement point can tell "ask a person" from "never".** An AuthZEN denial that an
 approval would lift carries an obligation that says so, for a caller that
 declares `custom` obligations. No other denial gives a reason.
 
@@ -103,14 +103,14 @@ a token an agent acts with, as `/admin-api` does, on an entry of the agent
 register.
 
 **A Transaction Token says why a chain of calls is happening.** An agent's
-client or its gateway asks for one with a token exchange. It names the
+client or a downstream delegation actor asks for one with a token exchange. It names the
 session, the delegation and the approved action from the realm's own records,
 goes beside a tool's access token in the `Txn-Token` header, and is refused
 everywhere as an access token or a client's credential. By default only a
 client bound to an agent host is issued one. Work that began at another
 issuer is still marked as that in the token and in every replacement.
 An agent's access token names the delegations above its own in
-`relationshipAncestors`, so a tool behind a gateway can tell that the two
+`relationshipAncestors`, so a tool behind a downstream delegation actor can tell that the two
 tokens belong together.
 [Transaction Tokens](agent-tokens.md) has the request and the claims.
 
@@ -142,7 +142,7 @@ request.
 
 **A realm can demand workload evidence for an operation.** The execution
 session records the SPIFFE ID an agent presented as the actor token and when it
-runs out, and the session of a gateway that exchanges the agent's token goes on
+runs out, and the session of a downstream delegation actor that exchanges the agent's token goes on
 from it. The parameter `evidenceClasses` of the `agent-authorization` policy
 names the classes of operations that are refused without it. It is `none` at
 first. [Credentials and workload
@@ -298,10 +298,10 @@ history can be exported as a signed chain, which is off unless it is switched
 on. [Governance of agents](agent-governance.md) says which of these follow a
 published source.
 
-**Three MCP gateways are tested in front of tools with a realm of this service
-behind them**: agentgateway, ContextForge and ToolHive, each as its project
+**Three MCP gateways are tested in front of tools, as downstream delegation
+actors, with a realm of this service behind them**: agentgateway, ContextForge and ToolHive, each as its project
 ships it.
-[Agent gateways](agent-gateways.md#tested-gateways) has the configuration of
+[Downstream delegation actors](downstream-delegation-actors.md#tested-products) has the configuration of
 each and what each one cannot do.
 
 Recording an OAuth client on an agent revokes the access and refresh tokens the
