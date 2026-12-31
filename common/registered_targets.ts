@@ -289,10 +289,18 @@ export = class RegisteredTargets {
   // THE SAME ADDRESS WRITTEN ANOTHER WAY (#3716). A target is still compared
   // whole, everywhere: this is asked once, where a request's `resource` is
   // read, and answers the REGISTERED spelling of what it names, so what is
-  // compared, and what the token carries, is that. Only what RFC 3986
-  // sections 6.2.2.1 and 6.2.3 call equivalent: the case of the scheme and the
-  // host, a default port, and an empty path beside `/`. A slash after a path
-  // is another address and stays one.
+  // compared, and what the token carries, is that. The folded form is
+  // `applications.addressKey()`'s, which is the WHATWG URL parser's: what
+  // RFC 3986 sections 6.2.2.1 and 6.2.3 call equivalent (the case of the
+  // scheme and the host, a default port, an empty path beside `/`), and also
+  // what that parser rewrites besides: dot segments removed, userinfo
+  // dropped, an international host name written in punycode, and an IPv4
+  // address written in any of its other forms in dotted decimal;
+  // `addressKey()` itself strips a host's trailing dot. A percent-encoded
+  // octet is left as it was sent. A slash after a path
+  // is another address and stays one. Whatever the fold, the answer is only
+  // ever a spelling some application or one of this service's own APIs
+  // registered, or the target as sent.
   //
   // A target that is registered as it was sent is never looked at again, and
   // one whose folded form belongs to SEVERAL applications is left as it was
