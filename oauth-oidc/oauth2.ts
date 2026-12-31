@@ -28015,7 +28015,12 @@ class OAuth2Server {
   /**
    * What a verified token is good for now (#3028). An agent's is decided
    * again, and has the scopes that are left. Any other is as it was issued,
-   * and nothing is asked about it.
+   * and nothing is asked about it. What is decided again is the delegation
+   * the token was issued on; of every delegation above it only whether it
+   * is live is asked (rcbj, 2026-12-30, #3689). So a token whose chain is
+   * not live is ended here, and one whose earlier delegation was only
+   * narrowed keeps the scope and the operations it was issued with until
+   * the next exchange decides the chain again.
    *
    * @param claims - the token's claims
    * @returns the claims to answer from, or null when it has ended

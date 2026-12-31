@@ -21,9 +21,9 @@ spends it, and any other response releases it. The tool never sees the
 assertion. A `tenant` claim is used only when that issuer's registration
 says the issuer has several tenants.
 
-[Agent gateways](agent-gateways.md#why-the-applications-stay-separate)
-says why the person's sign-in application and the agent's client stay
-two records, and why a gateway keeps an audience, a client and a
-decision caller. The gateway is an agent because a client id is never
-an actor. MCP there is JSON-RPC: `tools/list` and `tools/call`, with
+[Agent gateways](agent-gateways.md#one-application-for-each-party)
+says why each party is one application: the assistant's sign-in and
+its agent's client, the gateway's audience, client and AuthZEN caller,
+and the payroll service. A gateway may also be registered as an
+agent, and stays one application. MCP there is JSON-RPC: `tools/list` and `tools/call`, with
 each tool's schema coming from the tool server.

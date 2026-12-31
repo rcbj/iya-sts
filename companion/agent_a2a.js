@@ -78,7 +78,8 @@ class AgentPeers {
    *   skills, task, api }]`: `agent` is the lab's agent that does the work,
    *   `task` what it does it with, as `agent_assistant.js` takes it, and
    *   `api` (`{ client, secret }`) the application a token for it names,
-   *   which is who a realm in product mode answers about that token
+   *   which is who a realm in product mode answers about that token: its
+   *   agent's own, which signs with its key where no secret is given
    * @param {string} origin - the companion's address, with the lab's path
    * @returns {string} why they were refused, or ''
    */
@@ -97,9 +98,11 @@ class AgentPeers {
         return [String(one.name), row];
       }));
       given.forEach((one) => {
-        if (one.api) {
+        // A peer that asks as its agent's own client signs with the key
+        // the lab holds for it, and has no secret to keep.
+        if (one.api && one.api.secret) {
           this.lab.service.secrets.set(String(one.api.client),
-                                       String(one.api.secret || ""));
+                                       String(one.api.secret));
         }
       });
     }

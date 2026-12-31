@@ -27260,7 +27260,7 @@ const CODES = [
     summary: 'A refresh token or a GNAP rotation of an agent\'s token was ' +
       'refused: its delegation requires an approval, names another agent, ' +
       'or could not be read, its client is now another agent\'s, or its ' +
-      'execution session was ended (#3028).',
+      'agent session was ended (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0353',
     summary: 'An assertion grant by an agent was refused because the ' +
@@ -27330,19 +27330,19 @@ const CODES = [
       'or restricted, or an agent above it is not (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0394',
-    summary: 'An issuance was refused because the execution session it ' +
+    summary: 'An issuance was refused because the agent session it ' +
       'named belongs to another agent, delegation or audience ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
-      'its delegation, its agent or its execution session has ended, or ' +
+      'its delegation, its agent or its agent session has ended, or ' +
       'the delegator has lost every scope, or an API, it is for; or a ' +
       'token that names no agent was presented, and its client has become ' +
       'an agent\'s since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
-    summary: 'A request named an execution session that is not a string, or ' +
+    summary: 'A request named an agent session that is not a string, or ' +
       'named one where no agent is a party to what it asks for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0397',
@@ -27605,7 +27605,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0502',
     summary: 'An approval of an agent\'s transaction was refused because ' +
-      'its delegation, its agent or its execution session has ' +
+      'its delegation, its agent or its agent session has ' +
       'ended (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0503',
@@ -27664,17 +27664,17 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0515',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
-      'execution session, which they may not end. The denial stands ' +
+      'agent session, which they may not end. The denial stands ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0516',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
-      'execution session, which could not be found or ended. The denial ' +
+      'agent session, which could not be found or ended. The denial ' +
       'stands (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0517',
     summary: 'An answer to an agent\'s transaction was refused because it ' +
-      'asked to end the execution session without denying (#3028).',
+      'asked to end the agent session without denying (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0518',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +

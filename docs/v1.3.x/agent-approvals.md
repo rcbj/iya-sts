@@ -100,7 +100,7 @@ is asked again.
 ### Stopping the agent
 
 *Deny* refuses one action, and the agent goes on with the rest. **Deny and end
-the session** also stops what the agent is doing: the execution session the
+the session** also stops what the agent is doing: the agent session the
 request was made in ends, and its tokens stop working the next time this
 service is asked about them. Nothing else ends. The delegation stays, and so
 do the agent's other sessions, so the agent can start again under the same

@@ -252,6 +252,8 @@
     - { title: Agent gateways, url: /agent-gateways.html }
     - { title: "Video: agentgateway, end to end", url: /agentgateway-tutorial-video.html }
     - { title: "Try the agentgateway tutorial yourself", url: /agentgateway-tutorial-hands-on.html }
+    - { title: "Videos: ContextForge registered as an agent", url: /contextforge-videos.html }
+    - { title: "Try the ContextForge tutorial yourself", url: /contextforge-tutorial-hands-on.html }
 
 - section: Shared Signals
   items:

@@ -1460,6 +1460,18 @@ agent may do what BOTH allow.
 * **The facts and the policies are the ones every door asks**
   (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
   delegation and session the question is about, and decides nothing.
+* **A CALL DECIDES THE DELEGATION IT IS MADE ON, AND ONLY CHECKS THE ONES ABOVE
+  ARE LIVE** (rcbj, 2026-12-30, #3689). `ask()` and `onlyCovering()` gather
+  with `leafOnly`, as `AgentIssuance.mayUse()` does for Envoy's token
+  standing and introspection. rcbj's reasoning: every hop was decided in full
+  when its token exchange made it, the token is signed, and deciding the
+  whole history again on every call is processing for nothing. So an earlier
+  delegation narrowed, or a class or never list added above, takes effect at
+  the next exchange; one revoked, suspended, expired or held, an agent above
+  suspended or marked, a sponsor or the person disabled refuses the next
+  call. A question with no token behind it (a plain `/access/v1` evaluation)
+  is decided the same way, so it does not see a host class above that was
+  set before the hop was made either: the exchange that made the hop did.
 * **The hosts are the agent's own OAuth clients' and the caller's.** A gateway
   over mutual TLS has no client id and is not where the agent runs. Every one
   of them is asked for a hold on the person the chain begins with.

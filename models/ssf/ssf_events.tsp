@@ -620,7 +620,7 @@ model AccessRequestFinishedEvent {
   family: "sts",
   name: "Agent Status Changed",
   subject: "required",
-  what: "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+  what: "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and agent sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
   cite: "this service's own (#3028)"
 })
 model AgentStatusChangedEvent {

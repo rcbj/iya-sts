@@ -20,7 +20,9 @@
 //   5. an agent whose sponsor is disabled is refused at every door, though
 //      nothing suspended the delegation
 //   6. a delegation with a link that lists no operations gives no token, and
-//      one issued before is refused at use
+//      one issued before is refused at use where that link is the one the
+//      token was issued on; a parent above it is decided at the next
+//      issuance (#3689)
 //   7. a realm's policy that denies is the only change, and every door and
 //      every use refuses; put back, each is open again
 //   8  an agent that acts for itself needs no host; one it has that cannot be
@@ -244,8 +246,10 @@ async function noOperations(t, k) {
     ['one link', ['read'], null, () => true],
     ['a child under a parent that lists some', ['read'], ['read'],
      (i) => i === 0],
+    // A use decides the leaf and asks of the parent only whether it is
+    // live (rcbj, 2026-12-30, #3689): the refresh, an issuance, refuses.
     ['a parent above a child that lists some', ['read'], ['read'],
-     (i, n) => i === n - 1]];
+     (i, n) => i === n - 1, ['use']]];
   for (const one of cases) {
     const w = linked(k, one[1], one[2]);
     if (!w.session) {
@@ -260,8 +264,9 @@ async function noOperations(t, k) {
     stripped(w.relationship, one[3]);
     try {
       for (const name of names) {
-        t.equal(await all[name](), 'STS-AGENT-0420',
-          '6. ' + one[0] + ': ' + name);
+        const passes = (one[4] || []).indexOf(name) >= 0;
+        t.equal(await all[name](), passes ? '' : 'STS-AGENT-0420',
+          '6. ' + one[0] + ': ' + name + (passes ? ' still passes' : ''));
       }
     } finally {
       k.delegations.chainOf = real;
