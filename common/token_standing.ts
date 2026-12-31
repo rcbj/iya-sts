@@ -48,6 +48,14 @@
 // The account's and the registration's own readers answer "blocked" for that
 // already (`account_state.ts`, `registration_gate.ts`).
 //
+// AND A TOKEN ABOUT SOMEBODY ITS ISSUER DID NOT VERIFY. That is a fact about
+// the token and not about now, so it is a question of its own:
+// `unverifiedRefused()`. Where either realm is in product mode, the one that
+// issued the token or the one the request is about, a door that acts for the
+// person a token names refuses one that says `sts_unverified_subject`.
+// Development lets it in, and it still approves nothing there
+// (`approving_acts.ts`).
+//
 // A static utility. The modules it asks are reached at the moment of use:
 // `oauth2` and the directory register routes and slots when they load.
 // ===========================================================================
@@ -99,6 +107,47 @@ class TokenStanding {
     }
     log.debug("Leaving TokenStanding.refusal(). " + (reason || 'It stands.'));
     return reason;
+  }
+
+  /**
+   * Whether a token says that its issuer did not verify its subject.
+   *
+   * @param claims - the token's verified claims
+   * @returns true where it says so
+   */
+  static unverified(claims: any): boolean {
+    log.debug("Entering TokenStanding.unverified().");
+    const said = (claims || {}).sts_unverified_subject;
+    log.debug("Leaving TokenStanding.unverified().");
+    return said !== undefined && said !== null && said !== false;
+  }
+
+  /**
+   * Whether a door that acts for the person a token names refuses it, because
+   * its issuer did not verify that person.
+   *
+   * @param claims - the token's verified claims
+   * @param issuingRealm - the id of the realm that issued the token
+   * @param askedRealm - the id of the realm the request is about, where that
+   *   is not the ambient one
+   * @returns true where it is refused
+   */
+  static unverifiedRefused(claims: any, issuingRealm: string,
+                           askedRealm?: string): boolean {
+    log.debug("Entering TokenStanding.unverifiedRefused().");
+    if (!TokenStanding.unverified(claims)) {
+      log.debug("Leaving TokenStanding.unverifiedRefused(). Verified.");
+      return false;
+    }
+    const refused = [String(issuingRealm),
+      String(askedRealm || realms.currentId())].some(function (id): boolean {
+      const realm = realms.get(id);
+      return !realm || realms.run(realm, function (): boolean {
+        return require('./mode').refusesUnverifiedSubjects();
+      });
+    });
+    log.debug("Leaving TokenStanding.unverifiedRefused(). " + refused);
+    return refused;
   }
 
   // Whether anybody a token names is an agent of the ambient realm. A

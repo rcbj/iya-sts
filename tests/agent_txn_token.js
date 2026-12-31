@@ -370,6 +370,15 @@ async function people(t, k) {
   t.equal(said(first), 'issued', 'A. a person\'s own token');
   t.check(first.response && !read(first).tctx.agent &&
     !read(first).tctx.risk, 'A. which says nothing of an agent');
+  const unverified = await issue(w, await access(w, Object.assign({
+    sts_unverified_subject: true }, own)));
+  const after = unverified.response ? await replace(w,
+    unverified.response.access_token) : {};
+  t.check(first.response && !('sts_unverified_subject' in read(first)) &&
+    unverified.response && read(unverified).sts_unverified_subject === true &&
+    after.response && read(after).sts_unverified_subject === true,
+  'A. and from a token whose subject nobody verified it says so, as its ' +
+    'replacement does', said(unverified) + ' ' + said(after));
   w.live = false;
   t.equal(said(await issue(w, mine)) + ' ' +
     said(await replace(w, first.response.access_token)),

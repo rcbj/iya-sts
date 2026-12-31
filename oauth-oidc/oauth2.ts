@@ -153,6 +153,7 @@ import DpopAssertionGrant = require('./dpop_assertion_grant');
 import AgentPlatformGrant = require('./agent_platform_grant');
 import WorkloadGrantIssue = require('./workload_grant_issue');
 import TokenOrigins = require('./token_origins');
+import TokenStanding = require('../common/token_standing');
 import ActorProfile = require('./actor_profile');
 import AssertionIssuerTrust = require('./assertion_issuer_trust');
 import IdentityContinuation = require('./identity_continuation');
@@ -19278,6 +19279,10 @@ class OAuth2Server {
     if (values && values.length) {
       payload[claimName] = values;
     }
+    // Said again of a subject nobody verified: this is a statement about one.
+    if (TokenStanding.unverified(claims)) {
+      payload.sts_unverified_subject = true;
+    }
     const registered: Json = clientId
       ? (applications.clientConfigOf(clientId) || {}) : {};
     // Signed as the client's ID Token is, the default included (#3598).
@@ -19563,6 +19568,11 @@ class OAuth2Server {
     body.sub = self.subjectFor(claims.client_id, claims.sub || user.sub,
                                claims.sid ||
                                  stats.sessionIdOfJti(claims.jti));
+    // What the token says of its subject, this answer says too: nobody
+    // verified it.
+    if (TokenStanding.unverified(claims)) {
+      body.sts_unverified_subject = true;
+    }
     logArtifact('UserInfo response', 'as returned', body);
 
     // Section 5.3.2: the response is JSON unless the client registered a
@@ -27897,6 +27907,9 @@ class OAuth2Server {
       // token has no authentication behind it, for RFC 9068 section 2.2.1's
       // reason.
       acr: claims.acr, auth_time: claims.auth_time,
+      // That nobody verified its subject, for a resource server that cannot
+      // read an opaque token. Absent on every other.
+      sts_unverified_subject: claims.sts_unverified_subject,
       // #164 phase 6: the registered device the token was issued from, as
       // the token itself states it — so a resource server that introspects
       // learns what one reading the JWT does.
