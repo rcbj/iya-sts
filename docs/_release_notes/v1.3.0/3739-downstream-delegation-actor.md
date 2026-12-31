@@ -2,6 +2,7 @@
 title: "A downstream delegation actor of an agent is named for what it is"
 kind: changed
 issue: 3739
+pr: 3740
 ---
 The party an agent's delegation is presented through, acting downstream on
 it, may be a product in front of tools or another AI agent. Its 1.3.0 names
