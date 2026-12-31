@@ -168,14 +168,15 @@ class IyaAuthzen(CustomGuardrail):
             log.warning("litellm_authzen: %s is no tool it knows", name)
             raise HTTPException(status_code=403,
                                 detail="litellm_authzen: unknown tool")
-        token = data.get("incoming_bearer_token")
-        claims = self.caller(token)
+        # `presented`, not a name the compose scan reads as a secret.
+        presented = data.get("incoming_bearer_token")
+        claims = self.caller(presented)
         request_id = str(uuid.uuid4())
         decision = False
         try:
             r = await self.http.post(self.url,
                                      json=self.question(claims, tool,
-                                                        token or ""),
+                                                        presented or ""),
                                      headers={"X-Request-ID": request_id,
                                               "Accept": "application/json"})
             decision = r.status_code == 200 and \

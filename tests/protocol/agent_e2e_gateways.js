@@ -1066,6 +1066,10 @@ const litellm = {
   // It asks the realm before each tool call, by AuthZEN over mutual TLS,
   // from a guardrail of its own (litellm_authzen.py).
   asksWithCertificate: true,
+  // One application for the agent, one for this gateway and one for the
+  // service provider (rcbj, 2026-12-31). The gateway's entry holds the
+  // audience, the exchange credential and the certificate.
+  threeApplications: true,
   // Its guardrail verifies a token with PyJWT, which knows these.
   overrides: { 'keys.signingAlgorithms': 'RS256,ES384' },
   limits: ['It is let in at by a key of its own, in x-litellm-api-key; the ' +
@@ -1094,6 +1098,7 @@ const litellm = {
       __dirname, '..', 'agent-gateways', 'litellm_authzen.py'), 'utf8'));
     gateways.start(LL, { LITELLM_MASTER_KEY: master,
       DATABASE_URL: process.env.LITELLM_DATABASE_URL,
+      PYTHONPATH: '/gateway',
       IYA_GATEWAY_CLIENT_SECRET: w.secretOf(w.gatewayClient),
       IYA_MODEL_KEY: w.model ? w.model.key : 'none',
       SSL_CERT_FILE: '/gateway/ca.pem', SSL_VERIFY: '/gateway/ca.pem',

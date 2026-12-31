@@ -26,6 +26,12 @@
 //   point          a client certificate that may ask AuthZEN about this one
 //                  application.
 //
+// LITELLM'S REALM IS THREE APPLICATIONS (rcbj, 2026-12-31), and only when
+// `options.threeApplications` is set, which one job sets. The person signs
+// in at the worker's own client. The gateway's one entry holds the audience,
+// the exchange and the certificate. One tool server answers `search`,
+// `publish`, `pay` and `purge`. Every other job keeps the shape above.
+//
 // THE FOUR TOOLS ARE FOUR ANSWERS. `search` and `book` may be seen and
 // called. `publish` may be seen and not called, so the two questions are
 // two. `purge` is in nobody's delegation, so it is not even seen.
@@ -42,6 +48,7 @@
 // ---------------------------------------------------------------------------
 
 const assert = require('assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
@@ -316,7 +323,9 @@ function resourceOf(server, tool) {
  *   the tool servers ask the realm about each tool themselves, for a gateway
  *   that cannot; `overrides`, settings of the realm the gateway needs;
  *   `addressed`, the person's name is an address, for a gateway that knows
- *   people by one
+ *   people by one; `threeApplications`, the LiteLLM job alone: the worker
+ *   is the web client, the gateway's entry holds the audience, the exchange
+ *   and the certificate, and one server has `pay` instead of a second server
  * @returns {Promise<object>} the realm and the ways to use it
  */
 async function realm(root, w, options) {
@@ -331,26 +340,35 @@ async function realm(root, w, options) {
   const username = 'agw-p-' + stamp + (options.addressed
     ? '@people.example.com' : '');
   const password = 'Agent-' + kit.stamp() + '-9a!B';
+  const three = options.threeApplications === true;
   const web = 'agw-web-' + stamp;
   const redirect = 'https://web' + host + '/callback';
   const audience = 'https://gateway' + host;
-  const worker = 'agw-worker-' + stamp;
+  // The LiteLLM job's worker is the application the person signs in at.
+  const worker = three ? web : 'agw-worker-' + stamp;
   const gateway = 'agw-gateway-' + stamp;
   const pepName = 'agw-pep-' + stamp;
-  const servers = [
-    { name: 'docs', scopes: ['agw.docs'], tools: [
-      { name: 'search', operation: 'read' },
-      { name: 'publish', operation: 'publish' },
-      { name: 'purge', operation: 'purge',
-        resource: 'https://closed' + host + '/purge' }] },
-    { name: 'calendar', scopes: ['agw.calendar'], tools: [
-      { name: 'book', operation: 'book' }] }];
+  const servers = [{ name: 'docs', scopes: ['agw.docs'], tools: [
+    { name: 'search', operation: 'read' },
+    { name: 'publish', operation: 'publish' },
+    { name: 'purge', operation: 'purge',
+      resource: 'https://closed' + host + '/purge' }] }];
+  if (three) {
+    servers[0].tools.splice(2, 0, { name: 'pay', operation: 'pay',
+                                     once: true });
+  } else {
+    servers.push({ name: 'calendar', scopes: ['agw.calendar'], tools: [
+      { name: 'book', operation: 'book' }] });
+  }
+  const scopes = [];
   servers.forEach(function (one) {
     one.audience = options.byAddress ? w.tools.url(one.name)
       : 'https://' + one.name + host;
     one.client = 'agw-' + one.name + '-' + stamp;
+    one.scopes.forEach(function (scope) {
+      scopes.push(scope);
+    });
   });
-  const scopes = ['agw.docs', 'agw.calendar'];
 
   async function application(identifier, fields) {
     log.debug('Entering application(). ' + identifier);
@@ -362,6 +380,30 @@ async function realm(root, w, options) {
         oauthTokenEndpointAuthMethod: 'client_secret_post',
         oauthClientSecret: secrets[identifier] }, fields) });
     log.debug('Leaving application().');
+  }
+
+  // A certificate the realm issued, on an application that already exists,
+  // in the group that may ask AuthZEN. The LiteLLM gateway is that
+  // application: no separate entry holds the certificate.
+  async function issueOn(applicationName) {
+    log.debug('Entering issueOn(). ' + applicationName);
+    const entry = await kit.call('GET', base +
+      '/admin-api/applications?application=' +
+      encodeURIComponent(applicationName));
+    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+      member: entry.json.dn || (entry.json.application || {}).dn });
+    const password = crypto.randomBytes(18).toString('base64url');
+    const made = await kit.admin(base,
+      '/applications/issue-tls-client-certificate', {
+        application: applicationName, password: password,
+        keyAlg: 'ec-p384', label: 'gateway' });
+    const issued = { certPem: [made.certificate.certificatePem].concat(
+      made.certificate.chainPem || []).join('\n'),
+    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+      format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                      type: 'pkcs8' })) };
+    log.debug('Leaving issueOn().');
+    return issued;
   }
 
   function token(identifier, form) {
@@ -429,7 +471,9 @@ async function realm(root, w, options) {
   await registry.ensurePerson(base, username, password);
   const dn = await kit.personDn(base, username);
   await application(web, { oauthRedirectUri: [redirect],
-    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
+    oauthGrantType: three ? ['authorization_code', EXCHANGE]
+      : ['authorization_code'],
+    oauthResponseType: ['code'] });
   for (const one of servers) {
     await application(one.client, { oauthAudience: [one.audience] });
   }
@@ -439,48 +483,71 @@ async function realm(root, w, options) {
   // worker's delegation and host. As an AGENT, it is registered, has a host,
   // and acts on a delegation of its own below the worker's.
   const asAgent = w.form === FORMS.AGENT;
-  const receiver = asAgent ? 'agw-api-' + stamp : gateway;
-  if (asAgent) {
+  // The three-application realm has no separate audience application.
+  const receiver = (!three && asAgent) ? 'agw-api-' + stamp : gateway;
+  if (!three && asAgent) {
     await application(receiver, { oauthAudience: [audience] });
   }
-  const receivers = [receiver].concat(servers.map(function (one) {
-    return one.client;
-  }));
+  const receivers = (three ? [] : [receiver]).concat(servers.map(
+    function (one) {
+      return one.client;
+    }));
 
-  // The enforcement point, by certificate: this service's default.
-  const pep = await credentials.mint({
-    subject: 'CN=' + pepName + ',OU=agent gateways,O=iya-sts tests' });
-  const trusted = await credentials.trustRecorded(root, pep.anchorPem,
-                                                  anchors);
-  assert.ok(trusted.ok, 'the trust anchor was refused: ' + trusted.status);
-  const through = function (method) {
-    log.debug('Entering through().');
-    log.debug('Leaving through().');
-    return async function (url, value) {
-      const r = await kit.call(method, url, value);
-      return { status: r.status, body: r.json, text: r.text };
+  // The enforcement point, by certificate: this service's default. The
+  // three-application realm issues the certificate onto the gateway below,
+  // once that entry exists, and records no trust anchor of its own.
+  let pep;
+  if (!three) {
+    pep = await credentials.mint({
+      subject: 'CN=' + pepName + ',OU=agent gateways,O=iya-sts tests' });
+    const trusted = await credentials.trustRecorded(root, pep.anchorPem,
+                                                    anchors);
+    assert.ok(trusted.ok, 'the trust anchor was refused: ' + trusted.status);
+    const through = function (method) {
+      log.debug('Entering through().');
+      log.debug('Leaving through().');
+      return async function (url, value) {
+        const r = await kit.call(method, url, value);
+        return { status: r.status, body: r.json, text: r.text };
+      };
     };
-  };
-  await credentials.storeOnEntry({ get: through('GET'),
-    post: through('POST') }, root, '/realm/' + id, pepName, pep.leaf.pem);
-  await kit.admin(base, '/groups/add-member',
-    { group: 'authzen-peps', member: pepName });
-  await kit.admin(base, '/xacml/authzen/set-scope',
-    { caller: pepName, applications: [gateway] });
+    await credentials.storeOnEntry({ get: through('GET'),
+      post: through('POST') }, root, '/realm/' + id, pepName, pep.leaf.pem);
+    await kit.admin(base, '/groups/add-member',
+      { group: 'authzen-peps', member: pepName });
+    await kit.admin(base, '/xacml/authzen/set-scope',
+      { caller: pepName, applications: [gateway] });
+  }
   await kit.admin(base, '/xacml/import-alfa', { name: 'agw-open',
                                                 alfa: OPEN });
   await kit.admin(base, '/xacml/set-root', { name: 'agw-open' });
 
-  for (const one of [
-    [gateway, asAgent ? 'https://' + gateway + '.example.com' : audience,
-     options.gatewayFields],
-    [worker, 'https://' + worker + '.example.com', options.workerFields]]) {
+  const registering = [[gateway, (three || !asAgent) ? audience
+    : 'https://' + gateway + '.example.com', options.gatewayFields]];
+  if (!three) {
+    registering.push([worker, 'https://' + worker + '.example.com',
+                      options.workerFields]);
+  }
+  for (const one of registering) {
     await application(one[0], Object.assign({ oauthAudience: [one[1]],
       oauthGrantType: [EXCHANGE], appDelegationSemantics: ['delegation'],
       // The OTHER applications: none lists itself.
       appAllowedToDelegateTo: receivers.filter(function (name) {
         return name !== one[0];
       }) }, one[2] || {}));
+  }
+  if (three) {
+    pep = await issueOn(gateway);
+    await kit.admin(base, '/xacml/authzen/set-scope', { caller: gateway,
+      applications: [gateway] });
+    await kit.admin(base, '/applications/add', { application: web,
+      attribute: 'appDelegationSemantics', value: 'delegation' });
+    for (const name of [gateway].concat(servers.map(function (one) {
+      return one.client;
+    }))) {
+      await kit.admin(base, '/applications/add', { application: web,
+        attribute: 'appAllowedToDelegateTo', value: name });
+    }
   }
   const agents = {};
   for (const one of [['worker', worker]].concat(
@@ -497,7 +564,8 @@ async function realm(root, w, options) {
     return one.audience;
   }));
   const terms = { scopes: scopes, heldScopes: scopes, audiences: audiences,
-    resources: audiences, operations: [SEEING, 'read', 'book'],
+    resources: audiences, operations: three ? [SEEING, 'read', 'pay']
+      : [SEEING, 'read', 'book'],
     approval: 'none' };
 
   // The person's delegation to the worker, and, to a gateway that is an
@@ -527,10 +595,14 @@ async function realm(root, w, options) {
     log.debug('Leaving disown().');
   }
   // `publish` and `purge` have a class too, so that what refuses them is the
-  // delegation.
-  await kit.classify(base, scopes.map((one) => one + '=read').join(',') +
-    ',' + SEEING + '=read,read=read,book=reversible,' +
-    'publish=reversible,purge=reversible');
+  // delegation. `pay` is consequential, so an exchange that names it waits
+  // for the person; the default realm's `book` stays reversible.
+  const classes = scopes.map(function (one) {
+    return one + '=read';
+  }).join(',') + ',' + SEEING + '=read,read=read,' +
+    (three ? 'pay=consequential,' : 'book=reversible,') +
+    'publish=reversible,purge=reversible';
+  await kit.classify(base, classes);
   await delegate();
 
   // Whether the realm lets the agent a token names see or call one tool.
@@ -592,10 +664,22 @@ async function realm(root, w, options) {
 
   w.tools.serve({ servers: servers, issuer: metadata.json.issuer,
     introspect: introspect, decide: options.asks ? permits : null });
+  const applications = Object.keys(secrets);
+  if (three) {
+    assert.deepStrictEqual(applications.slice().sort(),
+      [web, servers[0].client, gateway].sort(),
+      'the realm is the agent, the gateway and the service: ' +
+      applications.join(','));
+    applications.forEach(function (one) {
+      assert.ok(one.indexOf('-pep-') < 0 && one.indexOf('-api-') < 0 &&
+        one.indexOf('-worker-') < 0, one);
+    });
+  }
   log.debug('Leaving realm(). ' + id);
   w.realm = { id: id, base: base, root: root, dn: dn, username: username,
     password: password, metadata: metadata.json, audience: audience,
     servers: servers, agents: agents, secrets: secrets, scopes: scopes,
+    applications: applications,
     clients: { web: web, worker: worker, gateway: gateway }, pep: pep,
     redirect: redirect,
     signIn: signIn, workerToken: workerToken, token: token,

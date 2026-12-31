@@ -19,6 +19,7 @@ services:
       - sts-gateway-toolhive:/gateways/toolhive
       - sts-gateway-envoy:/gateways/envoy
       - sts-gateway-agentgatewaygrpc:/gateways/agentgatewaygrpc
+      - sts-gateway-litellm:/gateways/litellm
 
   agentgateway:
     container_name: ${STS_AGENTGATEWAY_CONTAINER_NAME:-sts-docker-tests-agentgateway}
@@ -113,9 +114,43 @@ services:
     volumes:
       - sts-gateway-agentgatewaygrpc:/gateway:ro
 
+  litellm-db:
+    container_name: ${STS_LITELLM_DB_CONTAINER_NAME:-sts-docker-tests-litellm-db}
+    image: postgres:18
+    profiles: ["agent-gateways"]
+    environment:
+      - POSTGRES_HOST_AUTH_METHOD=trust
+      - POSTGRES_USER=litellm
+      - POSTGRES_DB=litellm
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks:
+      default:
+        ipv4_address: ${LITELLM_DB_ADDRESS:-172.30.0.68}
+
+  litellm:
+    container_name: ${STS_LITELLM_CONTAINER_NAME:-sts-docker-tests-litellm}
+    image: ghcr.io/berriai/litellm:v1.108.36@sha256:d99a87ebbfc0499cd8b19dadb06a2d98b3489eb107953a953e71035f7a14fc73
+    profiles: ["agent-gateways"]
+    entrypoint: ["sh", "/gateway/wait.sh"]
+    command: ["/app/docker/prod_entrypoint.sh", "--config", "/gateway/config.yaml", "--port", "4000"]
+    depends_on:
+      agent-gateways-prepare:
+        condition: service_completed_successfully
+      litellm-db:
+        condition: service_healthy
+    networks:
+      default:
+        ipv4_address: ${LITELLM_ADDRESS:-172.30.0.67}
+    volumes:
+      - sts-gateway-litellm:/gateway:ro
+
   companion:
     environment:
-      - COMPANION_AGENT_ORIGINS=http://agentgateway:3000,http://agentgateway:3001,http://agentgateway:4000,http://contextforge:4444
+      - COMPANION_AGENT_ORIGINS=http://agentgateway:3000,http://agentgateway:3001,http://agentgateway:4000,http://contextforge:4444,http://litellm:4000
 
   tests:
     environment:
@@ -126,12 +161,15 @@ services:
       - AGENT_GATEWAY_TOOLHIVE_URL=http://toolhive:4483
       - AGENT_GATEWAY_ENVOY_URL=http://envoy:3000
       - AGENT_GATEWAY_AGENTGATEWAYGRPC_URL=http://agentgatewaygrpc:3000
+      - AGENT_GATEWAY_LITELLM_URL=http://litellm:4000
+      - LITELLM_DATABASE_URL=postgresql://litellm@litellm-db:5432/litellm
     volumes:
       - sts-gateway-agentgateway:/run/agent-gateways/agentgateway
       - sts-gateway-contextforge:/run/agent-gateways/contextforge
       - sts-gateway-toolhive:/run/agent-gateways/toolhive
       - sts-gateway-envoy:/run/agent-gateways/envoy
       - sts-gateway-agentgatewaygrpc:/run/agent-gateways/agentgatewaygrpc
+      - sts-gateway-litellm:/run/agent-gateways/litellm
     depends_on:
       agent-gateways-prepare:
         condition: service_completed_successfully
@@ -142,3 +180,4 @@ volumes:
   sts-gateway-toolhive:
   sts-gateway-envoy:
   sts-gateway-agentgatewaygrpc:
+  sts-gateway-litellm:

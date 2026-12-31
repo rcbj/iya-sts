@@ -4291,9 +4291,20 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   algorithms. ContextForge knows a person by an address and an agent's token
   has only `username`, so that realm's person is named by one, and consent is
   off there: a consent given under such a name is not found again.
+* **LITELLM** (`sts_agent_gateway_litellm.js`, addresses `.67` and its
+  database `.68`) is the one job whose realm is three applications: the
+  person signs in at the worker's client, the gateway's entry holds the
+  audience, the exchange and the certificate, and one server answers
+  `search`, `publish`, `pay` and `purge`. `realm({ threeApplications: true })`
+  is that job alone. The image is the 1.108.36 LTS pin and runs as root, so
+  its directory is group 0. Its database is `postgres:18` on the private
+  bridge and asks for no password. A call the realm does not permit never
+  reaches a tool, and a second payment of one approved token does not run.
 * **The images come from their own registries, not the mirror**: they are
   opt-in, and a digest is the pin. `tests/agent_gateways_compose.js` holds
-  the pins, the profile, and that no file turns verification off.
+  the pins, the profile, and that no file turns verification off. LiteLLM's
+  pin is also a row of `.github/image-mirror.txt`. The database image is the
+  mirror's `postgres:18`, which has no digest.
 
 * **TWO MORE ASK BY EXTERNAL AUTHORIZATION (#3257)**: Envoy, and a second
   agentgateway (`agentgatewaygrpc`, addresses `.65` and `.66`), each with one
