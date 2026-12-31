@@ -18750,7 +18750,8 @@ const CODES = [
     spec: 'LDAP constraintViolation (19)' },
   { code: 'STS-LDAP-0010',
     summary: 'An LDAP write would have left an entry holding more than one ' +
-      'userPassword value.',
+      'userPassword value, or named the attribute with an option, by its ' +
+      'OID or in the entry\'s own name.',
     spec: 'LDAP constraintViolation (19)' },
   { code: 'STS-LDAP-0011',
     summary: 'An LDAP write supplied a pre-hashed userPassword in product ' +
@@ -19080,8 +19081,9 @@ const CODES = [
       'write reached it.',
     spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-LDAP-0111',
-    summary: 'An LDAP add or modify named a credential attribute (a ' +
-      'security key, an authenticator app, recovery codes, an app ' +
+    summary: 'An LDAP add, modify or rename named a credential attribute (a ' +
+      'security key, an authenticator app, recovery codes, an activation, ' +
+      'password reset or address verification link, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
       'credential, a device secret or an OpenPGP key). Credentials are ' +
@@ -19789,6 +19791,17 @@ const CODES = [
       'member of every object. Nothing was stored. Use another name; one an ' +
       'entry already holds can be deleted.',
     spec: 'RFC 4511 resultCode undefinedAttributeType (17)' },
+  { code: 'STS-LDAP-0314',
+    summary: 'An entry was not written because its userPassword is not ' +
+      'hashed, where passwords are verified (product mode). Over LDAP, a ' +
+      'password was given to an entry that is not a person under ou=users, ' +
+      'or an entry holding one unhashed was moved there. At any other door ' +
+      'it is a fault in this service, which hashes every password first.',
+    spec: 'LDAP constraintViolation (19); the door\'s own refusal elsewhere' },
+  { code: 'STS-LDAP-0315',
+    summary: 'An LDAP modifyDN gave a new RDN that is not exactly one RDN ' +
+      '(RFC 4511 section 4.9). Nothing was renamed.',
+    spec: 'LDAP invalidDNSyntax (34)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +

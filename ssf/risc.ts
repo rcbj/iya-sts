@@ -125,6 +125,8 @@ import serviceAccounts = require('../common/service_accounts');
 import events = require('./ssf_events');
 import SsfProperties = require('./properties');
 import subjects = require('./ssf_subjects');
+import CredentialText = require('../ldap/credential_text');
+import DirectorySecrets = require('../ldap/directory_secrets');
 
 // One register row. See `blankRow()`.
 interface RiscRow {
@@ -2284,7 +2286,8 @@ class RiscRegister {
       audit.audit({ action: 'risc.event.auto', category: 'signals',
         protocol: 'RISC', channel: 'http', target: accountId,
         summary: 'A RISC ' + short + ' is due for account ' + accountId,
-        detail: { type: uri, dn: String(asked.dn || '') } });
+        detail: { type: uri, dn: CredentialText.scanned(
+          String(asked.dn || ''), DirectorySecrets.isSecret) } });
       due.push({ uri: uri, payload: payload, subject: subject, row: row,
         act: act.act,
         initiatingEntity: String(asked.initiatingEntity || '') });
