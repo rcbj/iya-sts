@@ -11550,6 +11550,27 @@ function clientDocumentStateOf(clientId) {
   log.debug("Leaving clientDocumentStateOf(). " + state);
   return state;
 }
+/**
+ * Whether a client was admitted from a Client ID Metadata Document that no
+ * administrator listed (#3716): the realm accepts any publisher, the
+ * client_id is accepted only by that, and the entry of exactly that name
+ * was registered from its document. A client an administrator registered,
+ * or one OpenID Federation registered, whose client_id is an https URL is
+ * not one, whatever the list says: its addresses were not taken from a
+ * document nobody looked at.
+ *
+ * @param clientId - the client_id
+ * @returns true for such a client
+ */
+function unlistedDocumentClient(clientId) {
+  log.debug("Entering unlistedDocumentClient().");
+  const id = String(clientId == null ? '' : clientId).trim();
+  const out = ClientIdUrl.unlisted(id) &&
+    clientDocumentStateOf(id) === 'document';
+  log.debug("Leaving unlistedDocumentClient(). " + out);
+  return out;
+}
+
 // The attributes client metadata carries that `applyRegistrationFields()`
 // leaves alone where a document does not name them, and the marks beside them.
 const CARRIED_BY_METADATA = ['oauthRedirectUri', 'appRedirectUriObserved',
@@ -23477,6 +23498,7 @@ module.exports = {
   seen: seen,
   register: register,
   clientDocumentStateOf: clientDocumentStateOf,
+  unlistedDocumentClient: unlistedDocumentClient,
   dialsPublicOnly: dialsPublicOnly,
   updateRegistration: updateRegistration,
   softwareStatementFactsOf: softwareStatementFactsOf,

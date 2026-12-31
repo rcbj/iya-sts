@@ -154,7 +154,6 @@
 import helpers = require('./helpers');
 import config = require('./config');
 import DomainMap = require('./domain_map');
-import ClientIdUrl = require('../oauth-oidc/client_id_url');
 import applications = require('./applications');
 // The registry of failure codes, a LEAF. A refusal carries its code
 // NON-ENUMERABLY on the result (`errorCodes.mark()`), so the JSON a console or
@@ -519,14 +518,16 @@ class Consent {
    * @returns true when the authorization endpoint must ask
    */
   required(clientId?: unknown): boolean {
-    const { log, config, fapi } = this.deps;
+    const { log, config, fapi, applications } = this.deps;
     log.debug("Entering Consent.required().");
     log.debug("Leaving Consent.required().");
     // FAPI 1.0 item 12 only; FAPI 2.0 leaves consent to the ordinary rules
-    // (rcbj, #140).
+    // (rcbj, #140). A client admitted from a document nobody listed, and no
+    // other client whose client_id is an https URL (#3716).
     return !!config.value('oauth2.consentRequired') ||
       fapi.requiresConsent() ||
-      (typeof clientId === 'string' && ClientIdUrl.unlisted(clientId.trim()));
+      (typeof clientId === 'string' &&
+       applications.unlistedDocumentClient(clientId));
   }
 
   // ---------------------------------------------------------------------------

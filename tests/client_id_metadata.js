@@ -1277,6 +1277,43 @@ function childMain() {
     note(r === null && dials(C2) === 1,
          'O14g. under it, the same document is fetched', JSON.stringify(r));
 
+    // ONLY A CLIENT ADMITTED FROM SUCH A DOCUMENT: one an administrator
+    // registered, or OpenID Federation did, under an https client_id that
+    // nobody listed is answered as it always was.
+    const PRE = 'https://pre-registered.example/app';
+    const PRE_CB = 'http://localhost:3001/cb';
+    const preMade = applications.createApplication({ identifier:
+      'pre-registered-app', kinds: ['oauth2-client'], fields: {
+        oauthClientId: [PRE], oauthRedirectUri: [PRE_CB] }, actor: 'admin' });
+    const FED = 'https://federated-rp.example';
+    const FED_CB = 'http://localhost:3002/cb';
+    const fedMade = applications.register(FED, { client_id: FED,
+      redirect_uris: [FED_CB], response_types: ['code'],
+      grant_types: ['authorization_code'] }, { federation: {
+        type: 'automatic', expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        trustAnchor: 'https://anchor.example' } });
+    const asOther = async function (id, cb) {
+      const got = await screen.call({ port: port, jar: jar, method: 'GET',
+        path: '/oauth2/authorize?' + new URLSearchParams({ client_id: id,
+          response_type: 'code id_token', nonce: 'n', redirect_uri: cb,
+          state: 'o1', code_challenge_method: 'S256', code_challenge:
+            nodeCrypto.createHash('sha256').update('v'.repeat(43))
+              .digest('base64url') }).toString() });
+      return [where(got).indexOf(cb) === 0 &&
+              /[?#&]error=/.test(where(got)),
+              !applications.unlistedDocumentClient(id) &&
+              consent.required(id) === false, got.status + ' ' + where(got)];
+    };
+    let otherAsk = await asOther(PRE, PRE_CB);
+    note(preMade.ok && otherAsk[0] && otherAsk[1],
+         'O14l. a client an administrator registered under an https ' +
+         'client_id is sent its error as before, and asked about as before',
+         JSON.stringify([preMade.errors, otherAsk[2]]));
+    otherAsk = await asOther(FED, FED_CB);
+    note(fedMade !== null && otherAsk[0] && otherAsk[1],
+         'O14m. and so is one OpenID Federation registered',
+         JSON.stringify([fedMade, otherAsk[2]]));
+
     const heldNow = require(ROOT + '/common/realms')
       .handleFor('oauth2.clientIdDocuments');
     const rowCount = heldNow ? heldNow.dump('default').length : 0;

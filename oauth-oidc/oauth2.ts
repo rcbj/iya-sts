@@ -15180,9 +15180,11 @@ class OAuth2Server {
   // A REDIRECT URI NOBODY HERE VOUCHED FOR (#3716, OAuth 2.1 section 7.12.2,
   // the Model Context Protocol's authorization specification).
   //
-  // A client accepted only because the realm accepts any publisher
-  // (`ClientIdUrl.unlisted()`) names its redirect URIs in its own document,
-  // and no administrator has looked at them. This service redirects
+  // A client admitted only because the realm accepts any publisher
+  // (`applications.unlistedDocumentClient()`: registered from its document,
+  // not a client an administrator or OpenID Federation registered under an
+  // https client_id) names its redirect URIs in its own document, and no
+  // administrator has looked at them. This service redirects
   // automatically only to a URI it trusts, so every authorization error such
   // a client's request meets is shown on this service's error page, with no
   // link and no timed refresh, until the person has answered THIS request's
@@ -15209,11 +15211,11 @@ class OAuth2Server {
    */
   private untrustedErrorPage(res: Res, error: string, description: string,
                              pageText?: Json): boolean {
-    const { log } = this.deps;
+    const { log, applications } = this.deps;
     log.debug("Entering OAuth2Server.untrustedErrorPage().");
     const trust: Json = (res.locals || {}).stsRedirectTrust;
     if (!trust || trust.answered ||
-        !ClientIdUrl.unlisted(String(trust.clientId || '').trim())) {
+        !applications.unlistedDocumentClient(String(trust.clientId || ''))) {
       log.debug("Leaving OAuth2Server.untrustedErrorPage(). Not held.");
       return false;
     }
@@ -17383,7 +17385,8 @@ class OAuth2Server {
       // this client and these scopes, spent here. Anything else is shown on
       // this service's page by `fail()`.
       const refusing = sessionOf(req);
-      if (refusing && ClientIdUrl.unlisted(String(q.client_id || '').trim()) &&
+      if (refusing &&
+          applications.unlistedDocumentClient(String(q.client_id || '')) &&
           await richAuthorization.consumeConsented(
             (refusing.user || {}).username, q.client_id,
             OauthOidcProperties.CONSENT_REFUSED_PREFIX +
