@@ -51,13 +51,33 @@ token also has a top-level `actor` claim, the decision is about that agent.
 
 An agent may do what all of these allow at once:
 
-1. what the delegator holds now;
-2. every delegation on the chain;
-3. the realm's agent policy, `agent-authorization`: one policy for every agent
+1. the delegation its token was issued on, which is the most recent hop of
+   the chain, and, where that delegation is from a person, a group or an
+   application, what that delegator holds now;
+2. the realm's agent policy, `agent-authorization`: one policy for every agent
    of the realm, not one for each agent. It also decides what the agent's
    level of risk means;
-4. the policy that decides the same question for anyone else: the realm's
+3. the policy that decides the same question for anyone else: the realm's
    ordinary policy, or the application's own where it has one.
+
+**Every earlier delegation on the chain is checked only for whether it is
+still live.** Each hop was decided in full when it was made, at the token
+exchange or issuance that created it, so a call does not decide it again. A
+call is refused when an earlier delegation is revoked, suspended or past its
+expiry, when a hold is placed for the person at the host of an agent above,
+when an agent above is suspended or marked as compromised, when the sponsor
+of a delegation is no longer an enabled entry, or when the person the chain
+begins with is disabled. What an earlier delegation lists (its scopes,
+audiences, resources and operations), its never lists, whether it lets an
+agent run with nobody present, and the operation classes of the agents and
+hosts above are not read again at a call.
+
+**Narrowing an earlier delegation takes effect at the next exchange.** The
+token already issued keeps working, and introspection reports the scopes and
+operations it was issued with, until the agent below exchanges again; that
+exchange decides the whole chain against today's records and narrows or
+refuses. Narrowing the delegation the token was issued on, or taking away a
+role its delegator needs, takes effect at the next call.
 
 ## Risk
 

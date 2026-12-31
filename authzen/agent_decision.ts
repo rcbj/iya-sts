@@ -682,7 +682,10 @@ class AgentDecision {
       if (row.status !== 'active') {
         return;
       }
-      const about = question.gather({ relationshipId: id, only: 'chain' });
+      // A call on it decides it, and asks of those above only whether they
+      // are live (#3689), as `ask()` does.
+      const about = question.gather({ relationshipId: id, only: 'chain',
+                                      leafOnly: true });
       if (about.ok !== true && AgentDecision.faulty(about)) {
         throw new Refusal(UNREADABLE, String(about.why));
       }
@@ -1084,7 +1087,10 @@ class AgentDecision {
     // The enforcement point's own host as well, where it is on one.
     const host = caller && caller.clientId ? String(
       this.deps.hosts().hostForClient(String(caller.clientId)) || '') : '';
-    const asking = { agentId: facts.agentId,
+    // A call made on the delegation decides it in full, and asks of every
+    // delegation above it only whether it is live (rcbj, 2026-12-30,
+    // #3689): each was decided when its hop was made.
+    const asking = { agentId: facts.agentId, leafOnly: true,
       relationshipId: id, sessionId: sessionId, door: 'authzen',
       sessionGuessed: !named.session,
       hostIds: host ? [host] : undefined,

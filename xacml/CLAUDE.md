@@ -4594,6 +4594,20 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
   (`/v1` covers `/v1/a` and not `/v10`). An audience matches exactly. It is a
   string comparison in the policy, over a `passed` bag `agent_verdicts.ts`
   builds, and a value with a control character in it is refused before that.
+* **A USE DECIDES THE LEAF, AND ASKS OF THE LINKS ABOVE ONLY WHETHER THEY ARE
+  LIVE** (rcbj, 2026-12-30, #3689: "Should I change the runtime check to
+  decide only the most recent delegation and check the earlier ones for
+  liveness only, counting lifecycle state, sponsor and standing as
+  liveness?" — "yes"). Under `leafOnly` (`use`, `act`, and the `stand` of
+  AuthZEN's unnamed question) `links()` makes `LINK` the leaf alone and puts
+  the links above in `LINK_ABOVE`, whose status, end and start stay in the
+  bags `expired`, `not-live` and `no-expiry` read. Nothing pairs a child
+  with its parent, so `widened`, `named`, `depth` and `direction` see the
+  leaf alone; coverage, `never`, `unattended` and the class rule see the
+  leaf, its agent and its agent's hosts, and what the delegator holds only
+  where the leaf is the first link. Sponsors, standing, lifecycles and the
+  holds and compromise marks above are read for every link, as before. It
+  is still ONE evaluation per policy: liveness rides on the leaf's.
 * **ONE EVALUATION DECIDES A WHOLE REQUEST, and its cost grows with the number
   of values, not of pairs.** Comparing each pair cost a second of processor
   time on a chain of 64 links, which any use of its token could ask for. So
