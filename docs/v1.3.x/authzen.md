@@ -139,7 +139,11 @@ Refused:
   about ([Agents](agents.md#what-an-agent-may-do)). Its `client` must be the
   agent's own client or a downstream delegation actor the agent's
   application names in `oauthDownstreamDelegationActor`; any other is refused
-  ([Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about));
+  ([Which agent a decision is about](agent-authorization.md#which-agent-a-decision-is-about)).
+  Its `jti` and `ath` name the token the enforcement point was shown, and
+  its hash, and a downstream delegation actor is answered on the approval
+  that token was spent on
+  ([Asked before every call](agent-approvals.md#asked-before-every-call));
 * in a subject category, a bare directory attribute name such as
   `employeeType`. Use an identifier of your own, such as
   `urn:example:department`.

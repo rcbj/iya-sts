@@ -56,6 +56,7 @@ const expectation = require('./expectation.js');
 const adapters = require('./agent_e2e_gateways.js');
 const worlds = require('./agent_e2e_world.js');
 const reports = require('./agent_e2e_report.js');
+const program = require('./agent_e2e_program.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_e2e_kit',
   level: process.env.LOG_LEVEL || 'info' });
@@ -879,7 +880,16 @@ async function once(scenario, gateway, uncovered, form) {
       await gateway.close(state.w);
       await state.w.close(null);
       if (!failed) {
-        await kit.admin(root, '/realms/remove', { id: state.w.id });
+        // A product service holds the removal to a transaction of the
+        // default realm's, which the world's own naming does not cover.
+        const back = state.w.mode === 'product' ? program.names(root) : null;
+        try {
+          await kit.admin(root, '/realms/remove', { id: state.w.id });
+        } finally {
+          if (back) {
+            back();
+          }
+        }
       }
     } catch (e) {
       log.debug('Caught in once(): ' + ((e && e.message) || e));

@@ -12310,7 +12310,9 @@ class OAuth2Server {
     // The token names the operation that was approved, and no other of the
     // delegation's.
     return Object.assign({}, finished, { approved: true, renewable: false,
-      operations: named.transaction.actions.slice() });
+      operations: named.transaction.actions.slice(),
+      // The token minted on it is noted on the row (#3730).
+      spentApprovalId: String(settled.approvalId || '') });
   }
 
   /**
@@ -12962,6 +12964,24 @@ class OAuth2Server {
   // It CANNOT THROW, for the reason the whole of `delegation.record()` is
   // wrapped: a token this endpoint has already issued must not be failed by a
   // console page.
+  /**
+   * When the access token of a response this endpoint is about to send
+   * expires, in milliseconds, from its `expires_in` (#3730), or 0 where it
+   * has none.
+   *
+   * @param response - the token response
+   * @returns the time, or 0
+   */
+  expiresAtMs(response: Json): number {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.expiresAtMs().");
+    const seconds = Number(response && response.expires_in);
+    const out = Number.isFinite(seconds) && seconds > 0
+      ? (this.deps.nowSec() + seconds) * 1000 : 0;
+    log.debug("Leaving OAuth2Server.expiresAtMs(). " + out);
+    return out;
+  }
+
   /**
    * Returns the jti of a token this endpoint issued, opening an encrypted
    * refresh token. Never throws.
@@ -24085,9 +24105,19 @@ class OAuth2Server {
           return self.oauthError(res, redeemed.status, redeemed.error,
                                  redeemed.sentence, redeemed.help);
         }
+        // THE ONE TOKEN AN APPROVAL WAS SPENT ON IS NOTED ON IT (#3730), as
+        // for a token exchange: the id is no option of the mint's.
+        const spentApprovalId = String(redeemed.grant.spentApprovalId || '');
+        const mintedGrant = Object.assign({}, redeemed.grant);
+        delete mintedGrant.spentApprovalId;
         const forAgent = await issue(Object.assign({
           jkt: dpopJkt, client_id: client.client_id,
-          grant: grant }, redeemed.grant));
+          grant: grant }, mintedGrant));
+        if (spentApprovalId && forAgent && forAgent.access_token) {
+          require('../common/agent_approvals').noteToken(spentApprovalId,
+            self.jtiOf(forAgent.access_token), self.expiresAtMs(forAgent),
+            dpop.athOf(forAgent.access_token));
+        }
         log.debug("Leaving OAuth2Server.tokenGrant(). A platform's agent.");
         return respond(forAgent);
       }
@@ -26984,6 +27014,19 @@ class OAuth2Server {
         // halves of a grant out of one exchange rather than a credential it has
         // to know not to present.
         exchanged.issued_token_type = ACCESS_TOKEN_TYPE;
+        // THE ONE TOKEN AN APPROVAL WAS SPENT ON IS NOTED ON IT (#3730), so an
+        // enforcement point that names this token's `jti` is answered on the
+        // approval while the token lives. In the operation that spent it: a
+        // rollback takes the note back with the spend. A note that is lost
+        // costs that token its answer, never anybody a second one: the
+        // answer also needs the spend's claim (`spendHeld()`).
+        if (projected.spentApprovalId) {
+          require('../common/agent_approvals').noteToken(
+            String(projected.spentApprovalId),
+            self.jtiOf(exchanged.access_token),
+            self.expiresAtMs(exchanged),
+            dpop.athOf(exchanged.access_token));
+        }
       }
 
       // -----------------------------------------------------------------------

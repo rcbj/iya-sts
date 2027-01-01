@@ -23,6 +23,10 @@
 // once a tool, and for `tools/call` once. It is the enforcement point for a
 // gateway that cannot ask a policy decision point itself.
 //
+// `once` on a tool is one payment. The first permitted call runs. A later
+// call that repeats the token's own id, the approved transaction, or the
+// bearer is refused and is not counted in `ran`. The other tools omit it.
+//
 // Plain HTTP, on the stack's private bridge: what is under test is the
 // credential. Not a job.
 // ---------------------------------------------------------------------------
@@ -89,6 +93,7 @@ async function start() {
   log.debug('Entering start().');
   const seen = [];
   const ran = [];
+  const done = {};
   const servers = {};
   let options = {};
   let origin = '';
@@ -156,7 +161,31 @@ async function start() {
       why = 'another-audience';
     }
     log.debug('Leaving bearer(). ' + why);
-    return why ? { why: why } : { claims: claims };
+    return why ? { why: why } : { claims: claims, token: found[1] };
+  }
+
+  // Whether this payment was already made. A new token that carries none of
+  // the first token's id, its transaction or its bearer is a second payment,
+  // and the job is what shows that.
+  function spent(server, tool, claims, token) {
+    log.debug('Entering spent(). ' + tool.name);
+    const detail = [].concat(claims.authorization_details || [])[0] || {};
+    const keys = [claims.jti, detail.transaction_id, token].filter(
+      function (part) {
+        return typeof part === 'string' && part !== '';
+      }).map(function (part) {
+      return server.name + '\n' + tool.name + '\n' + part;
+    });
+    const again = keys.some(function (key) {
+      return done[key] === true;
+    });
+    if (!again) {
+      keys.forEach(function (key) {
+        done[key] = true;
+      });
+    }
+    log.debug('Leaving spent(). ' + again);
+    return again;
   }
 
   async function allowed(kind, server, tool, claims) {
@@ -167,7 +196,7 @@ async function start() {
     return yes;
   }
 
-  async function answer(message, server, claims) {
+  async function answer(message, server, claims, token) {
     log.debug('Entering answer(). ' + message.method);
     const params = message.params || {};
     if (message.method === 'initialize') {
@@ -206,6 +235,10 @@ async function start() {
     if (!await allowed('call', server, tool, claims)) {
       log.debug('Leaving answer(). Not permitted.');
       return { error: { code: RPC.REFUSED, message: 'Not permitted.' } };
+    }
+    if (tool.once && spent(server, tool, claims, token)) {
+      log.debug('Leaving answer(). Already done.');
+      return { error: { code: RPC.REFUSED, message: 'Already done.' } };
     }
     ran.push({ server: server.name, tool: tool.name,
                arguments: params.arguments || {}, claims: claims });
@@ -273,7 +306,7 @@ async function start() {
       log.debug('Leaving handle(). A notification.');
       return send(HttpStatus.ACCEPTED);
     }
-    const out = await answer(message, server, read.claims);
+    const out = await answer(message, server, read.claims, read.token);
     log.debug('Leaving handle().');
     return send(HttpStatus.OK, Object.assign({ jsonrpc: '2.0',
                                                id: message.id }, out));

@@ -147,6 +147,13 @@ const PEOPLE = Object.freeze(['user', 'person', 'identity']);
 
 const TYPE = 'agent';
 
+// THE SPENDS A DOOR READ FROM THE CLAIM STORE BEFORE IT ASKED (#3730), by the
+// approval row's key. The claim store is asked asynchronously and a decision
+// is not, so `withHeldSpends()` holds them for the synchronous run of one
+// set of questions, on this thread, and puts them away after it. Nothing a
+// caller sends is ever put here.
+let heldSpends: Map<string, boolean> | null = null;
+
 // The refusal of a question about an agent's work whose delegation could not
 // be identified.
 const UNIDENTIFIED = 'STS-AGENT-1075';
@@ -216,6 +223,11 @@ interface DecisionDeps {
   carryOver(): Json;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
+  // Whether a token of this realm's was revoked, by its `jti` (#3730).
+  revoked(jti: string): boolean;
+  // The spends still held in the claim store, by the row's key, as the door
+  // read them before this question (#3730), or null where it read none.
+  heldSpends(): Map<string, boolean> | null;
   // The applications that name this client, or this application, in
   // `oauthDownstreamDelegationActor`.
   gatewaysOf(named: string): Json[];
@@ -289,6 +301,12 @@ class AgentDecision {
       },
       hasAgents: function (): boolean {
         return require('../common/agents').anyAgent();
+      },
+      revoked: function (jti: string): boolean {
+        return require('../common/admin_stats').isRevoked(jti) === true;
+      },
+      heldSpends: function (): Map<string, boolean> | null {
+        return heldSpends;
       },
       gatewaysOf: AgentDecision.gatewaysOf
     };
@@ -716,6 +734,69 @@ class AgentDecision {
   }
 
   /**
+   * The approval the token the enforcement point was shown was spent on
+   * (#3730), where the question names that token's `jti`
+   * (`context.sts_agent.jti`). It counts only where every one of these holds:
+   *
+   * - a call is asked about (`asker`), by a caller that may ask about the
+   *   application the token was issued to: the one its audiences are the
+   *   address of;
+   * - the row names this token, and is spent and still good for this agent,
+   *   this delegation and this session (`AgentApprovals.byToken()`);
+   * - the spend's claim still stands in the claim store, as the door read it
+   *   before the question (`heldSpends()`): a spend its operation gave back,
+   *   and one this node has not heard of, answer nothing;
+   * - the token was not revoked.
+   *
+   * It is a yes as often as it is asked while the token lives, and spends
+   * nothing (`spends` null): the approval was spent once, on the one token.
+   * Anything else, or nothing named, is null, and the question is decided
+   * as before.
+   *
+   * @param relationship - the live delegation
+   * @param sessionId - the session asked about
+   * @param named - `context.sts_agent`
+   * @param agentId - the agent asked about
+   * @param asker - who asks, or null
+   * @param asked - the operation and the resource asked about
+   * @returns `approvalOf()`'s answer, or null
+   */
+  private approvalByToken(relationship: Json, sessionId: string, named: Json,
+      agentId: string, asker: Asker | null, asked: Json):
+      { approved: { operation: string, resource: string } | null,
+        spends: Spends | null, carried: Json } | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.approvalByToken().");
+    const jti = named && typeof named.jti === 'string' ? named.jti : '';
+    const held = this.deps.heldSpends();
+    if (!jti || !asker || !held) {
+      log.debug("Leaving AgentDecision.approvalByToken(). None named.");
+      return null;
+    }
+    const found = this.deps.approvals().byToken({ jti: jti,
+      ath: named && typeof named.ath === 'string' ? named.ath : '',
+      agentId: agentId, relationshipId: String(relationship.id),
+      sessionId: sessionId });
+    const evidence = found ? found.evidence : null;
+    const gateway = evidence
+      ? this.deps.applicationAt([].concat(evidence.audiences || [])) : '';
+    const transaction = evidence ? evidence.transaction : null;
+    const ok = !!evidence && held.get(String(found.key)) === true &&
+      !this.deps.revoked(jti) && !!gateway &&
+      (asker.application === gateway || asker.own.indexOf(gateway) >= 0) &&
+      !!transaction && Array.isArray(transaction.actions) &&
+      transaction.actions.length === 1 && !!transaction.identifier &&
+      // Only for what the token was approved for: anything else asked beside
+      // its `jti` is looked up as it would be without it.
+      !!asked && String(transaction.actions[0]) === String(asked.operation) &&
+      String(transaction.identifier) === String(asked.resource);
+    log.debug("Leaving AgentDecision.approvalByToken(). " + ok);
+    return ok ? { approved: { operation: String(transaction.actions[0]),
+      resource: String(transaction.identifier) }, spends: null,
+      carried: null } : null;
+  }
+
+  /**
    * What the delegation's approval says of this question. It looks and does
    * not spend: the token exchange that follows is what spends one.
    *
@@ -724,16 +805,24 @@ class AgentDecision {
    * @param named - `context.sts_agent`
    * @param agentId - the agent
    * @param asker - who asks, or null where a call is not what is asked about
+   * @param asked - the operation and the resource asked about, which a
+   *   token's approval has to be for (#3730)
    * @returns the operation and the resource that were approved, with the
    *   spent approval where it was found by its transaction and the
    *   carry-over's answer where it was asked (#3585), or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string, asker: Asker | null):
+      agentId: string, asker: Asker | null, asked?: Json):
       { approved: { operation: string, resource: string } | null,
         spends: Spends | null, carried: Json } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
+    const byToken = this.approvalByToken(relationship, sessionId, named,
+                                         agentId, asker, asked || null);
+    if (byToken) {
+      log.debug("Leaving AgentDecision.approvalOf(). By its token.");
+      return byToken;
+    }
     const approvals = this.deps.approvals();
     // An operation's class can ask for one where the delegation does not, so
     // a transaction that is named is always looked up.
@@ -1099,7 +1188,8 @@ class AgentDecision {
       hostIds: host ? [host] : undefined,
       holdClientIds: named.client ? [String(named.client)] : undefined };
     const had = this.approvalOf(read.relationship, sessionId, named,
-                                String(facts.agentId), asker);
+      String(facts.agentId), asker,
+      { operation: facts.operation, resource: facts.resource });
     const about = question.gather(Object.assign({}, asking, {
       approval: had && had.approved ? had.approved : null }));
     const asked = { operation: facts.operation, resource: facts.resource };
@@ -1267,5 +1357,27 @@ export = {
   forEdge: (): { held: boolean, personTypes: string[] } => shared.forEdge(),
   decide: (evaluation: Json, caller: Json, asker?: Asker | null,
     binding?: boolean): AgentAnswer | null =>
-    shared.decide(evaluation, caller, asker, binding)
+    shared.decide(evaluation, caller, asker, binding),
+  /**
+   * Runs `run` with the spends a door read from the claim store (#3730),
+   * and puts them away after it, whatever it did. `run` is synchronous.
+   *
+   * @param spends - by the approval row's key, whether its spend is held
+   * @param run - the questions
+   * @returns what `run` returned
+   */
+  withHeldSpends: function <T>(spends: Map<string, boolean>,
+      run: () => T): T {
+    helpers.log.debug("Entering withHeldSpends(). " + spends.size);
+    const before = heldSpends;
+    heldSpends = spends;
+    let out: T;
+    try {
+      out = run();
+    } finally {
+      heldSpends = before;
+    }
+    helpers.log.debug("Leaving withHeldSpends().");
+    return out;
+  }
 };

@@ -65,6 +65,8 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const dns = require('dns');
+const fs = require('fs');
+const path = require('path');
 const HttpStatus = require('../../common/http_status');
 const serviceTrust = require('../tools/service_trust.js');
 const kit = require('./agent_job_kit.js');
@@ -101,7 +103,15 @@ const CAPABILITIES = {
                   // itself, under its own application (rcbj, 2026-12-28).
                   approves: true,
                   checksKey: false, hearsSignals: false, rereadsAtModel: false,
-                  asksOtherwise: false, keepsGrant: true }
+                  asksOtherwise: false, keepsGrant: true },
+  // Where a cell has the proof `untried` it was not tried with this product
+  // yet, and a scenario that needs it fails saying so.
+  litellm: { takesToken: true, exchanges: true, asksAuthzen: true,
+             model: true, modelTakesToken: false, a2a: false,
+             a2aCarries: false, a2aChecks: false, unattended: false,
+             retrieves: false, approves: false,
+             checksKey: false, hearsSignals: false, rereadsAtModel: false,
+             asksOtherwise: false, keepsGrant: true }
 };
 
 // Each capability, as a report says it.
@@ -1039,11 +1049,195 @@ const contextforge = {
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
 
+// ---------------------------------------------------------------------------
+// LiteLLM
+// ---------------------------------------------------------------------------
+const LL = 'litellm';
+// The open-source image. Nothing here needs its enterprise licence.
+// The 1.108.x LTS line (rcbj, 2026-12-30), pinned by digest where it is run:
+// ghcr.io/berriai/litellm:v1.108.36@sha256:d99a87ebbfc0499cd8b19dadb06a2d98b3489eb107953a953e71035f7a14fc73
+const LL_VERSION = 'v1.108.36';
+// Its own server name for the one MCP server of a service, and the name of
+// the guardrail that asks the realm (tests/agent-gateways/litellm_authzen.py).
+const LL_GUARDRAIL = 'iya-authzen';
+
+/**
+ * Its config.yaml, as JSON, which is YAML too. One MCP server for each
+ * service: the caller's token in `Authorization` is exchanged at the realm
+ * (RFC 8693) for one addressed to that service alone, with the gateway's
+ * client. The guardrail is on by default, on `pre_mcp_call`, so every
+ * `tools/call` is asked about before the exchange. Its model is the lab's,
+ * with the provider's key.
+ *
+ * @param {object} w - the world
+ * @returns {object} the configuration
+ */
+function litellmConfiguration(w) {
+  log.debug('Entering litellmConfiguration().');
+  const servers = {};
+  for (const service of services(w)) {
+    servers[service.name] = { url: service.url, transport: 'http',
+      auth_type: 'oauth2_token_exchange',
+      token_exchange_endpoint: w.metadata.token_endpoint,
+      client_id: w.gatewayClient,
+      client_secret: 'os.environ/IYA_GATEWAY_CLIENT_SECRET',
+      token_endpoint_auth_method: 'client_secret_post',
+      audience: service.audience, scopes: scopesOf(w, service),
+      subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+      // Every key of the gateway's may reach it: nobody is configured one
+      // by one. Whether a person's agent may call a tool is the realm's.
+      allow_all_keys: true };
+  }
+  const out = {
+    model_list: w.model ? [{ model_name: w.model.name, litellm_params: {
+      model: 'openai/' + w.model.name, api_base: w.lab + '/model/v1',
+      api_key: 'os.environ/IYA_MODEL_KEY' } }] : [],
+    general_settings: { master_key: 'os.environ/LITELLM_MASTER_KEY',
+      database_url: 'os.environ/DATABASE_URL' },
+    mcp_servers: servers,
+    guardrails: [{ guardrail_name: LL_GUARDRAIL, litellm_params: {
+      guardrail: 'litellm_authzen.IyaAuthzen', mode: 'pre_mcp_call',
+      default_on: true } }] };
+  log.debug('Leaving litellmConfiguration().');
+  return out;
+}
+
+// What AuthZEN is asked for each tool, by `<server>/<tool>` as LiteLLM names
+// them to its guardrail: the resource and the operation the realm knows.
+function litellmTools(w) {
+  log.debug('Entering litellmTools().');
+  const out = {};
+  for (const service of services(w)) {
+    for (const tool of service.tools) {
+      out[service.name + '/' + tool.name] = { resource:
+        w.resource(tool.name), action: tool.operation };
+    }
+  }
+  log.debug('Leaving litellmTools().');
+  return out;
+}
+
+// A model is let in at by the gateway's own key, and a token of the realm's
+// alone gets nothing there.
+async function modelWantsKey(s) {
+  log.debug('Entering modelWantsKey().');
+  const agent = Object.keys(s.grants)[0];
+  const at = s.gateway.modelPlace(s);
+  const token = await s.signIn(s.grants[agent].person);
+  const r = await kit.call('POST', at.url + '/chat/completions', {
+    model: s.model.name, messages: [{ role: 'user', content: 'Hello.' }] },
+  { Authorization: 'Bearer ' + token });
+  assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED,
+                     r.status + ' ' + r.text.slice(0, 400));
+  log.debug('Leaving modelWantsKey().');
+  return 'A token of the realm\'s, with no key of the gateway\'s, was ' +
+    'answered 401 at the model. Its model is reached with a key the ' +
+    'gateway issued.';
+}
+
+// Not tried with this product yet: a scenario that needs it fails here.
+async function untried(s) {
+  log.debug('Entering untried().');
+  log.debug('Leaving untried().');
+  assert.fail(s.gateway.title + ': this was not tried yet');
+}
+
+const litellm = {
+  name: LL, tag: 'll', title: 'LiteLLM',
+  // It asks the realm before each tool call, by AuthZEN over mutual TLS,
+  // from a guardrail of its own (litellm_authzen.py).
+  asksWithCertificate: true,
+  // One application for the agent, one for this gateway and one for the
+  // service provider (rcbj, 2026-12-31). The gateway's entry holds the
+  // audience, the exchange credential and the certificate.
+  threeApplications: true,
+  // Its guardrail verifies a token with PyJWT, which knows these.
+  overrides: { 'keys.signingAlgorithms': 'RS256,ES384' },
+  limits: ['It is let in at by a key of its own, in x-litellm-api-key; the ' +
+    'caller\'s token of the realm\'s is in Authorization, and is what it ' +
+    'exchanges.',
+  'Its catalog of tools is not asked about: a listing shows every tool, and ' +
+    'a call the realm refuses stops at the gateway.'],
+  here: function () {
+    log.debug('Entering here().');
+    log.debug('Leaving here().');
+    return !!gateways.gatewayUrl(LL);
+  },
+  setUp: async function (w) {
+    log.debug('Entering setUp().');
+    const master = 'sk-' + crypto.randomBytes(24).toString('hex');
+    const state = w.product = {};
+    Object.assign(state, manager(LL, function () {
+      return { Authorization: 'Bearer ' + master };
+    }));
+    gateways.place(LL, 'ca.pem', await serviceTrust.serviceRoot(w.root));
+    gateways.place(LL, 'pep.crt', w.asker.certPem);
+    gateways.place(LL, 'pep.key', w.asker.keyPem);
+    gateways.place(LL, 'config.yaml', JSON.stringify(
+      litellmConfiguration(w), null, 2));
+    gateways.place(LL, 'litellm_authzen.py', fs.readFileSync(path.join(
+      __dirname, '..', 'agent-gateways', 'litellm_authzen.py'), 'utf8'));
+    gateways.start(LL, { LITELLM_MASTER_KEY: master,
+      DATABASE_URL: process.env.LITELLM_DATABASE_URL,
+      PYTHONPATH: '/gateway',
+      IYA_GATEWAY_CLIENT_SECRET: w.secretOf(w.gatewayClient),
+      IYA_MODEL_KEY: w.model ? w.model.key : 'none',
+      SSL_CERT_FILE: '/gateway/ca.pem', SSL_VERIFY: '/gateway/ca.pem',
+      IYA_AUTHZEN_URL: w.metadata.issuer + '/access/v1/evaluation',
+      IYA_ISSUER: w.metadata.issuer, IYA_JWKS_URI: w.metadata.jwks_uri,
+      IYA_AUDIENCE: w.audience, IYA_APPLICATION: w.gatewayClient,
+      IYA_PEP_CERT: '/gateway/pep.crt', IYA_PEP_KEY: '/gateway/pep.key',
+      IYA_CA: '/gateway/ca.pem',
+      IYA_TOOLS: JSON.stringify(litellmTools(w)) });
+    // ONE KEY, THE ASSISTANT APPLICATION'S, made once: no person is a user
+    // of the gateway's. Made by the master key of this configuration, so the
+    // answer is from the gateway started for it and not from the one before.
+    state.key = await gateways.until('litellm makes the assistant\'s key',
+      240, async function () {
+        const r = await state.manage('POST', '/key/generate',
+          { key_alias: 'assistant-' + w.stamp });
+        return r.status === HttpStatus.OK ? r.json.key : '';
+      });
+    w.secrets['the gateway\'s master key'] = master;
+    w.secrets['the gateway\'s key for the assistant'] = state.key;
+    log.debug('Leaving setUp().');
+  },
+  connect: NOTHING,
+  close: NOTHING,
+  version: async function () {
+    log.debug('Entering version().');
+    log.debug('Leaving version().');
+    return LL_VERSION;
+  },
+  place: function (w, service) {
+    log.debug('Entering place().');
+    log.debug('Leaving place().');
+    return { url: gateways.gatewayUrl(LL) + '/' + service.name + '/mcp',
+      headers: { 'x-litellm-api-key': 'Bearer ' + w.product.key } };
+  },
+  toolName: function (service, tool) {
+    log.debug('Entering toolName().');
+    log.debug('Leaving toolName().');
+    return service.name + '-' + tool;
+  },
+  modelPlace: function (w) {
+    log.debug('Entering modelPlace().');
+    log.debug('Leaving modelPlace().');
+    return { url: gateways.gatewayUrl(LL) + '/v1',
+      headers: { Authorization: 'Bearer ' + w.product.key } };
+  },
+  proofs: { modelTakesToken: modelWantsKey, a2a: untried,
+    a2aCarries: untried, a2aChecks: untried, unattended: untried,
+    retrieves: readsNothing, approves: untried, checksKey: anybodyHolds,
+    hearsSignals: hearsNothing, rereadsAtModel: modelGoesOn,
+    asksOtherwise: noOther }
+};
+
 // What an adapter owes for a capability it has.
 const PLACES = { model: 'modelPlace', a2a: 'peerPlace',
                  hearsSignals: 'subscribe' };
 
-const ALL = [lab, agentgateway, contextforge];
+const ALL = [lab, agentgateway, contextforge, litellm];
 ALL.forEach(function (one) {
   one.can = CAPABILITIES[one.name];
   Object.keys(WORDS).forEach(function (name) {
