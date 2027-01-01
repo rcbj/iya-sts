@@ -4001,7 +4001,14 @@ function wholeIdentityOf(value, principal) {
     rest = rest.slice(SUBJECT_PREFIX.length);
   }
   if (/^urn:uuid:/i.test(rest)) {
-    const named = subjectNameOf(rest);
+    // A sign-out that could not read this holder keeps the subject. Its
+    // filing name is not asked for here.
+    const inHand = holdersNow && holdersNow.byKey.get(rest);
+    if (inHand && inHand.unread) {
+      return { key: rest, name: rest, realm: '', form: text };
+    }
+    const named = (holdersNow && holdersNow.subjects.get(rest.toLowerCase())) ||
+      subjectNameOf(rest);
     if (!named) {
       return { key: rest, name: rest, realm: '', form: text,
                unresolved: true };
@@ -4032,8 +4039,12 @@ function wholeIdentityOf(value, principal) {
 // kind the name or subject the person is filed under.
 function artifactIdentityOf(record) {
   // A hot path (every artifact of a users page): no Entering/Leaving pair.
-  return wholeIdentityOf(record.subject,
-                         /^Kerberos /.test(String(record.kind || '')));
+  const ticket = /^Kerberos /.test(String(record.kind || ''));
+  const identity = wholeIdentityOf(record.subject, ticket);
+  if (ticket) {
+    identity.key = heldUnder(identity.key);
+  }
+  return identity;
 }
 
 /**
@@ -4082,6 +4093,77 @@ function identityKeyOf(value) {
 // it decides; a subject naming nobody (the entry is gone) and a record with
 // none fall back to the name, which is all such a record ever had.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// THE PEOPLE A SIGN-OUT IS ABOUT, while it runs (`ldap_server.js`'s
+// `holderNamed()` makes them). A record is filed by its subject, and by the
+// name it was made under where that says nobody: a deleted person's no longer
+// does, and a person may have been known by a name that is not the one they are
+// filed under. Inside `withHolders()` both are theirs. It lasts for one
+// synchronous call, so nothing else is read by it.
+// ---------------------------------------------------------------------------
+let holdersNow = null;
+
+/**
+ * Runs `fn` with what people hold filed under them whatever name of theirs a
+ * record carries, and after their entry is gone.
+ *
+ * @param holders - `{ key, uuids, names }` for each person
+ * @param fn - the synchronous work
+ * @returns what `fn` returns
+ */
+function withHolders(holders, fn) {
+  log.debug("Entering withHolders(). " + (holders || []).length + ".");
+  const outer = holdersNow;
+  const now = { subjects: new Map(), names: new Map(), byKey: new Map() };
+  (holders || []).forEach(function (holder) {
+    if (!holder || !holder.key) {
+      return;
+    }
+    const same = now.byKey.get(holder.key);
+    now.byKey.set(holder.key, same
+      ? { key: holder.key, uuids: same.uuids.concat(holder.uuids),
+          names: same.names.concat(holder.names) } : holder);
+    (holder.uuids || []).forEach(function (uuid) {
+      now.subjects.set('urn:uuid:' + String(uuid).toLowerCase(), holder.key);
+    });
+    (holder.names || []).forEach(function (name) {
+      now.names.set(String(name).toLowerCase(), holder.key);
+    });
+  });
+  holdersNow = now;
+  try {
+    const out = fn();
+    log.debug("Leaving withHolders().");
+    return out;
+  } catch (e) {
+    // The caller's unread path. Said here, then raised again.
+    log.debug("Caught in withHolders(): " + ((e && e.message) || e));
+    log.debug("Leaving withHolders().");
+    throw e;
+  } finally {
+    holdersNow = outer;
+  }
+}
+
+/**
+ * Returns the person a sign-out in progress files under a key.
+ *
+ * @param key - the identity key
+ * @returns `{ key, uuids, names }`, or null
+ */
+function holderInHand(key) {
+  log.debug("Entering holderInHand().");
+  log.debug("Leaving holderInHand().");
+  return (holdersNow && holdersNow.byKey.get(String(key || ''))) || null;
+}
+
+// The key a PERSON's name is filed under: theirs, where a sign-out is about
+// whoever has it.
+function heldUnder(key) {
+  // A hot path (once per record of a walk): no Entering/Leaving pair.
+  return (holdersNow && holdersNow.names.get(key.toLowerCase())) || key;
+}
+
 /**
  * Returns the key of a record that carries a name and a subject: the subject's
  * when it resolves, else the name's.
@@ -4101,7 +4183,9 @@ function holderKeyOf(username, sub) {
     }
   }
   log.debug("Leaving holderKeyOf(). By name.");
-  return wholeIdentityOf(username || subject).key;
+  // With no username the subject may be an application's, and is itself.
+  return username ? heldUnder(wholeIdentityOf(username).key)
+    : wholeIdentityOf(subject).key;
 }
 
 /**
@@ -6668,7 +6752,9 @@ function tokenStateOf(record, nowMs) {
 function recordsHeldBy(name, unreadOut) {
   log.debug("Entering recordsHeldBy().");
   const wanted = String(name || '');
-  const key = wholeIdentityOf(wanted).key;
+  const given = holderInHand(wanted);
+  const key = given && given.unread ? wanted
+    : wholeIdentityOf(wanted).key;
   // READ ALREADY, ASYNCHRONOUSLY (#820): `userRowsOfAsync()` hands in the
   // records its index questions answered, and only the filter is left.
   if (preloadedHeld && preloadedHeld.has(wanted)) {
@@ -6678,22 +6764,33 @@ function recordsHeldBy(name, unreadOut) {
     log.debug("Leaving recordsHeldBy(). " + kept.length + ", read already.");
     return kept;
   }
-  const names = Array.from(new Set([wanted, key].filter(Boolean)));
+  const holder = holderInHand(key);
+  const names = Array.from(new Set([wanted, key]
+    .concat(holder ? holder.names : []).filter(Boolean)));
   let subject = '';
-  try {
-    subject = String((unreadOut ? subjectForNameOrThrow(key)
-      : subjectForName(key)) || '');
-  } catch (e) {
-    log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
-    subject = '';
-    if (unreadOut) {
-      unreadOut.push(e);
+  // Unread: the name only, unless that name is already a subject. Asking
+  // whose it is would file the sign-out under somebody else.
+  if (holder && holder.unread) {
+    subject = /^urn:uuid:/i.test(key) ? key : '';
+  } else if (!(holder && holder.uuids.length)) {
+    try {
+      subject = String((unreadOut ? subjectForNameOrThrow(key)
+        : subjectForName(key)) || '');
+    } catch (e) {
+      log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
+      subject = '';
+      if (unreadOut) {
+        unreadOut.push(e);
+      }
     }
   }
   const keys = new Set();
   names.map(function (one) {
     return 'u:' + one;
-  }).concat(subject ? ['s:' + subject] : []).forEach(function (indexKey) {
+  }).concat(subject ? ['s:' + subject] : [],
+            (holder ? holder.uuids : []).map(function (uuid) {
+              return 's:urn:uuid:' + uuid;
+            })).forEach(function (indexKey) {
     let found = [];
     try {
       found = unreadOut ? tokens.lookupOrThrow(indexKey)
@@ -10234,6 +10331,8 @@ module.exports = {
   // that are handed this register.
   personKeyOf: personKeyOf,
   holderKeyOf: holderKeyOf,
+  withHolders: withHolders,
+  holderInHand: holderInHand,
   holderOfRecord: holderOfRecord,
   personNameOf: personNameOf,
   renameIdentity: renameIdentity,
