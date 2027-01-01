@@ -7020,8 +7020,25 @@ function usernameOfEntry(stored) {
   log.debug("Entering usernameOfEntry().");
   const rdn = splitRdns(stored.dn)[0] || '';
   const pairs = rdnPairs(rdn);
+  if (pairs.length && isCredentialName(pairs[0].attribute)) {
+    // Not a name, and not one for a log line: the `uid`, or else what the
+    // rest of the name says.
+    const named = String(((stored.attributes || {}).uid || [])[0] || '');
+    log.debug("Leaving usernameOfEntry(). Not by the first attribute.");
+    return named || nameInRdn(pairs);
+  }
   log.debug("Leaving usernameOfEntry().");
   return pairs.length ? unescapeDnValue(pairs[0].value) : '';
+}
+
+// The value of an RDN's first attribute that is not a credential's, or ''.
+function nameInRdn(pairs) {
+  log.debug("Entering nameInRdn().");
+  const pair = pairs.find(function (one) {
+    return !isCredentialName(one.attribute);
+  });
+  log.debug("Leaving nameInRdn().");
+  return pair ? unescapeDnValue(pair.value) : '';
 }
 
 // THE ENTRY THAT ALREADY RECORDS THIS DECENTRALIZED IDENTIFIER, wherever it is
@@ -10242,6 +10259,155 @@ function groupRuleFor(stored) {
   return '';
 }
 
+// ---------------------------------------------------------------------------
+// WHO AN IDENTITY IS, FOR WHATEVER ENDS WHAT THEY HOLD.
+//
+// A person is found by any name their entry answers to: a `uid`, of which
+// there may be several, or the value the entry is named by, in either case.
+// What they hold is filed by whichever of them the door that made it had: a
+// connection and a session under the first `uid`, a Kerberos principal under
+// the name its ticket was asked for, a change of the entry under the value it
+// is named by. So a sign-out asks the entry, and ends what is this entry's
+// (its `entryUUID`) and, where a record carries no subject, what is under one
+// of its names.
+//
+//   key    the name everything about them is filed under, `personNameOf()`,
+//          or their subject where that name is another entry's
+//   uuids  the entry's `entryUUID`, and its aliases
+//   names  the key and every other name of theirs, as the entry spells it; one
+//          that another entry answers to is left out, the key included
+//
+// A name nobody holds is itself. A deleted person's holder is made from what
+// the entry said (`holderOfAttributes()`), and passes through as it is.
+// ---------------------------------------------------------------------------
+/**
+ * Resolves an identity to the person it names, for a sign-out.
+ *
+ * @param who - a name, a `urn:uuid:` subject, or a holder already made
+ * @returns `{ key, uuids, names }`
+ * @throws where the directory cannot be read
+ */
+function holderNamed(who) {
+  log.debug("Entering holderNamed().");
+  if (who && typeof who === 'object') {
+    log.debug("Leaving holderNamed(). Made already.");
+    return who;
+  }
+  const text = String(who == null ? '' : who);
+  const stored = text ? personNamed(withoutLegacyPrefix(text)) : null;
+  if (!stored) {
+    log.debug("Leaving holderNamed(). Nobody's entry.");
+    return { key: text, names: text ? [text] : [],
+             uuids: /^urn:uuid:/i.test(text)
+               ? [text.slice('urn:uuid:'.length).toLowerCase()] : [] };
+  }
+  const holder = holderOfAttributes(stored.dn, stored.attributes);
+  const self = normalizeDn(stored.dn);
+  // A name another entry answers to is that entry's, the key included, and
+  // what is filed under it stays with them. A throw here is the directory
+  // unread, which the sign-out records rather than treating as nobody.
+  try {
+    holder.names = holder.names.filter(function (name) {
+      const at = existingUserEntry(name);
+      return !!at && normalizeDn(at.dn) === self;
+    });
+  } catch (e) {
+    // Unread, not nobody. The sign-out records it and asks again.
+    log.debug("Caught in holderNamed(): " + ((e && e.message) || e));
+    log.debug("Leaving holderNamed().");
+    throw e;
+  }
+  if (holder.uuids.length && holder.names.indexOf(holder.key) < 0) {
+    holder.key = 'urn:uuid:' + holder.uuids[0];
+    holder.names.push(holder.key);
+  }
+  log.debug("Leaving holderNamed(). " + holder.names.length + " name(s).");
+  return holder;
+}
+
+// The holder an entry's DN and attributes describe, whether or not the entry
+// is still there.
+function holderOfAttributes(dn, attributes) {
+  log.debug("Entering holderOfAttributes().");
+  const entry = { dn: dn, attributes: attributes || {} };
+  const key = personNameOf(entry);
+  const names = [key].concat((entry.attributes.uid || []).map(String),
+                             [usernameOfEntry(entry)]);
+  log.debug("Leaving holderOfAttributes().");
+  return { key: key,
+           uuids: [entryUuidOf(entry)].concat(entryUuidAliasesOf(entry))
+             .filter(Boolean),
+           names: names.filter(function (one, i) {
+             return !!one && names.indexOf(one) === i;
+           }) };
+}
+
+// The holder of an entry that has just left the directory. A name of theirs
+// that another entry answers to is that person's, and so is what is filed
+// under it by name; where that is the key itself, theirs is their subject.
+function goneHolder(dn, attributes) {
+  log.debug("Entering goneHolder().");
+  const holder = holderOfAttributes(dn, attributes);
+  holder.names = holder.names.filter(function (name) {
+    try {
+      return !existingUserEntry(name);
+    } catch (e) {
+      // Not known to be anybody else's.
+      log.debug("Caught in goneHolder(): " + ((e && e.message) || e));
+      return true;
+    }
+  });
+  if (holder.uuids.length && holder.names.indexOf(holder.key) < 0) {
+    holder.key = 'urn:uuid:' + holder.uuids[0];
+  }
+  log.debug("Leaving goneHolder(). " + holder.names.length + " name(s).");
+  return holder;
+}
+
+// A caller that moves an entry in `entries` without modifyDN leaves both
+// indexes describing the DN it left. A rename marks the UUID index dirty
+// and moves the username index's clock by calling `touchDirectory()` with
+// no DN; this is that mark, and it writes nothing.
+function noteEntryRelocated() {
+  log.debug("Entering noteEntryRelocated().");
+  uuidIndexes().dirty = true;
+  usernameIndexes().version = -1;
+  log.debug("Leaving noteEntryRelocated().");
+}
+
+// Is a row of a connection list this holder's? By whom the bind named, where
+// both say; by name only where one of them cannot.
+/**
+ * Says whether a bound connection is a person's.
+ *
+ * @param row - a row of `boundConnections()`
+ * @param holder - `holderNamed()`'s answer
+ * @returns true when it is theirs
+ */
+function connectionIsOf(row, holder) {
+  // Asked of every row of a list: no Entering/Leaving pair.
+  if (row.uuid && holder.uuids.length) {
+    return holder.uuids.indexOf(String(row.uuid).toLowerCase()) >= 0;
+  }
+  return !!row.key && holder.names.indexOf(row.key) >= 0;
+}
+
+/**
+ * Lists the bound connections of one person, here and on other nodes.
+ *
+ * @param who - a name, a subject, or a holder
+ * @returns the rows
+ */
+function boundConnectionsOf(who) {
+  log.debug("Entering boundConnectionsOf().");
+  const holder = holderNamed(who);
+  const rows = boundConnections().filter(function (row) {
+    return connectionIsOf(row, holder);
+  });
+  log.debug("Leaving boundConnectionsOf(). " + rows.length + ".");
+  return rows;
+}
+
 // The key the ADMIN CONSOLE files a person under, worked out from the DN of the
 // entry that names them — the inverse of the `uid=<name>,ou=users`
 // locateEntry() builds, and the reason a member row can link to
@@ -11554,7 +11720,9 @@ if (typeof serviceAccounts.setDirectory === 'function') {
     serviceAccountNamesAsync: serviceAccountNamesAsync,
     resolveOwner: resolveServiceAccountOwner,
     // A remote PEP's identity is a service account (#1760).
-    remotePepMembers: remotePepMemberDns
+    remotePepMembers: remotePepMemberDns,
+    // What a log line may say of a DN.
+    withoutCredentialValues: withoutCredentialValues
   });
 } else {
   log.warn('ldap: common/service_accounts.ts offers no setDirectory(), so no ' +
@@ -18022,6 +18190,8 @@ function rosterViewFor(realm) {
     writeGroupEntry: inRealm(writeGroupEntry),
     groupDnFor: inRealm(groupDnFor),
     normalizeDn: normalizeDn,
+    // What an audit row may say of a DN. Optional, as below.
+    withoutCredentialValues: withoutCredentialValues,
     existingUserEntry: inRealm(existingUserEntry),
     usernameOfEntry: usernameOfEntry,
     nameUsableInDn: nameUsableInDn,
@@ -18936,8 +19106,8 @@ function setConnectionMirror(rows) {
 // the client — and the mechanism that keeps that promise is the response
 // itself.
 /**
- * In a request worker, installs the function that carries a sign-out's key to
- * the front process.
+ * In a request worker, installs the function that carries a sign-out to the
+ * front process: it is given the person's key and `holderNamed()`'s answer.
  *
  * @param fn - the dropper, or anything else to remove it
  */
@@ -18962,18 +19132,17 @@ function mirroredConnections() {
 // process's next push replaces the whole snapshot and is the authority; this is
 // only about the seconds in between, and it is the same bookkeeping the
 // single-process path does with `liveConnections.delete()`.
-function forgetMirrored(key) {
-  log.debug("Entering forgetMirrored(). key=" + key);
-  const wanted = String(key || '');
+function forgetMirrored(holder) {
+  log.debug("Entering forgetMirrored(). key=" + holder.key);
   connectionMirror = (connectionMirror || []).filter(function (row) {
-    let key = '';
+    let theirs = false;
     try {
-      key = rowAsBoundNow(row).key;
+      theirs = connectionIsOf(rowAsBoundNow(row), holder);
     } catch (e) {
       // Kept: the owner's next list replaces it.
       log.debug("Caught in forgetMirrored(): " + ((e && e.message) || e));
     }
-    return !(key && key === wanted);
+    return !theirs;
   });
   log.debug("Leaving forgetMirrored(). " + connectionMirror.length + " left.");
 }
@@ -19261,29 +19430,30 @@ clusterConnections.install({
     log.debug("Leaving localRows().");
     return localBoundConnections();
   },
-  closeLocal: function (key) {
+  closeLocal: function (key, holder) {
     log.debug("Entering closeLocal().");
     log.debug("Leaving closeLocal().");
-    return dropConnectionsFor(key, { localOnly: true });
+    return dropConnectionsFor(holder || key, { localOnly: true });
   },
   // Another node's row, by whom it is bound as now.
   asBoundNow: rowAsBoundNow
 });
 
-// The rows of OTHER nodes bound as `wanted`, as a sign-out reports them: asked
+// The rows of OTHER nodes that are this person's, as a sign-out reports them:
+// asked
 // for, not closed. Forgotten once reported, for `forgetMirrored()`'s reason —
 // the next call in the same sign-out must not report them again.
-function remoteDropsFor(wanted) {
+function remoteDropsFor(holder) {
   log.debug("Entering remoteDropsFor().");
   const rows = clusterConnections.remoteRows().filter(function (row) {
-    return row.key && row.key === wanted;
+    return connectionIsOf(row, holder);
   }).map(function (row) {
     return { id: row.id, dn: row.dn, secure: row.secure, port: row.port,
              node: row.node, nodeName: row.nodeName, remote: true,
              pending: true };
   });
   if (rows.length) {
-    clusterConnections.forgetRemote(wanted);
+    clusterConnections.forgetRemote(holder.key, holder);
   }
   log.debug("Leaving remoteDropsFor(). " + rows.length + ".");
   return rows;
@@ -19314,18 +19484,19 @@ function remoteDropsFor(wanted) {
  * which. In an active-active cluster it first writes the sign-out instruction
  * for every other node.
  *
- * @param key - the identity key
+ * @param who - a name, a subject, or `holderNamed()`'s answer
  * @param options - `localOnly`, to close this node's connections only
  * @returns the connections closed, followed by other nodes' as instructed
  */
-function dropConnectionsFor(key, options) {
-  log.debug("Entering dropConnectionsFor(). key=" + key);
-  const wanted = String(key || '');
+function dropConnectionsFor(who, options) {
+  log.debug("Entering dropConnectionsFor().");
+  const holder = holderNamed(who);
+  const wanted = holder.key;
   const opts = options || {};
   if (!opts.localOnly) {
-    clusterConnections.instructSignOut(wanted);
+    clusterConnections.instructSignOut(wanted, holder);
   }
-  const remote = opts.localOnly ? [] : remoteDropsFor(wanted);
+  const remote = opts.localOnly ? [] : remoteDropsFor(holder);
   // -------------------------------------------------------------------------
   // IN A REQUEST WORKER, SAY WHAT IS TO BE CLOSED AND LET THE OWNER CLOSE IT.
   //
@@ -19344,7 +19515,7 @@ function dropConnectionsFor(key, options) {
   // -------------------------------------------------------------------------
   if (connectionMirror) {
     const mine = mirroredConnections().filter(function (row) {
-      return row.key && row.key === wanted;
+      return connectionIsOf(row, holder);
     }).map(function (row) {
       return { id: row.id, dn: row.dn, secure: row.secure, port: row.port };
     });
@@ -19365,19 +19536,19 @@ function dropConnectionsFor(key, options) {
         wanted + ' cannot be closed from here');
     }
     try {
-      remoteDropper(wanted);
+      remoteDropper(wanted, holder);
     } catch (e) {
       throw new Error('the process holding these connections could not be ' +
         'asked to close them: ' + e.message);
     }
-    forgetMirrored(wanted);
+    forgetMirrored(holder);
     log.debug("Leaving dropConnectionsFor(). " + mine.length +
               " asked of the front process.");
     return remote.length ? mine.concat(remote) : mine;
   }
   const dropped = [];
   localBoundConnections().forEach(function (row) {
-    if (!row.key || row.key !== wanted) return;
+    if (!connectionIsOf(row, holder)) return;
     dropped.push({ id: row.id, dn: row.dn, secure: row.secure,
                    port: row.port });
     try {
@@ -29103,8 +29274,12 @@ function noteAccountChange(kind, dn, before, after, options) {
   if (lockBefore !== lockAfter && String(kind).indexOf('deleted') !== 0 &&
       !(options && options.consequences === false)) {
     try {
+      // By a name this entry answers to. The RDN can be another entry's,
+      // and the notice, the audit row and the account signal must not
+      // name that account. What they hold is ended by the subject.
       require('../common/account_state').directoryChanged({
-        username: canonicalUsernameOfDn(dn), realm: realmFor(dn).id,
+        username: accountNameOfEntry(dn), realm: realmFor(dn).id,
+        uuid: String(firstValueOf(after || {}, 'entryuuid') || ''),
         disabled: lockAfter, kind: String(kind) });
     } catch (e) {
       log.error(errorCodes.tag('STS-LDAP-0097') + 'ldap: the lock on ' + dn +
@@ -29127,6 +29302,8 @@ function noteAccountChange(kind, dn, before, after, options) {
     const change = {
       username: String(kind).slice('deleted:'.length),
       realm: realmFor(dn).id,
+      // Read off what the entry was: nothing can ask it any more.
+      holder: before ? goneHolder(dn, before) : null,
       door: String((options && options.door) || 'a directory delete') };
     const batch = personBatches.getStore();
     try {
@@ -29603,9 +29780,40 @@ function canonicalUsernameOfDn(dn) {
   }
   const rdn = splitRdns(String(dn || ''))[0] || '';
   const pairs = rdnPairs(rdn);
-  const value = pairs.length ? String(pairs[0].value || '') : '';
+  const value = !pairs.length ? ''
+    : isCredentialName(pairs[0].attribute) ? nameInRdn(pairs)
+      : String(pairs[0].value || '');
   log.debug('Leaving canonicalUsernameOfDn(). From the RDN.');
   return value;
+}
+
+// The name an account change is filed under: one this entry answers to.
+// The RDN (`canonicalUsernameOfDn()`) can be another entry's `uid`, and a
+// notice or an account signal under it would be about that other account.
+// Where no name of this entry resolves to it, the subject does.
+function accountNameOfEntry(dn) {
+  log.debug('Entering accountNameOfEntry().');
+  const stored = getEntry(dn);
+  if (!stored) {
+    const gone = canonicalUsernameOfDn(dn);
+    log.debug('Leaving accountNameOfEntry(). Gone.');
+    return gone;
+  }
+  const self = normalizeDn(stored.dn);
+  const holder = holderOfAttributes(stored.dn, stored.attributes);
+  let own = '';
+  for (let i = 0; i < holder.names.length; i += 1) {
+    const at = existingUserEntry(holder.names[i]);
+    if (at && normalizeDn(at.dn) === self) {
+      own = holder.names[i];
+      break;
+    }
+  }
+  if (!own && holder.uuids.length) {
+    own = 'urn:uuid:' + holder.uuids[0];
+  }
+  log.debug('Leaving accountNameOfEntry().');
+  return own || canonicalUsernameOfDn(dn);
 }
 
 // WHERE A NEW PERSON GOES IS NOT DECIDED HERE, and there used to be a
@@ -30563,7 +30771,13 @@ function removePersonEntry(stored, door, options) {
   // groups and hold the same roles (forgetGroupMemberships(),
   // `roles.forgetMember()`). Every door's person delete comes here (#351).
   forgetGroupMemberships(stored.dn, door);
-  roles.forgetMember('users', goneName);
+  // Under every name of theirs: a role, an approval or a certificate may be
+  // under any of them. Not under one that is another person's.
+  const gone = goneHolder(stored.dn, goneAttributes);
+  const goneNames = gone.names.length ? gone.names : [gone.key];
+  goneNames.forEach(function (name) {
+    roles.forgetMember('users', name);
+  });
   // AND OFF EVERY OWNER LIST (2026-11-13): an owner is issued owner:write
   // (#607), and somebody made again at this DN would own it all again
   // (forgetOwnerReferences()).
@@ -30573,15 +30787,19 @@ function removePersonEntry(stored, door, options) {
   // finds a holder by name, so somebody made again under the username was
   // listed every certificate this person had (forgetHolderCertificates()).
   if (!(options && options.moved)) {
-    forgetHolderCertificates('person', goneName,
-                             goneUuid ? 'urn:uuid:' + goneUuid : '',
-                             goneAttributes, stored.dn, door);
+    goneNames.forEach(function (name) {
+      forgetHolderCertificates('person', name,
+                               goneUuid ? 'urn:uuid:' + goneUuid : '',
+                               goneAttributes, stored.dn, door);
+    });
     // AND EVERYTHING ELSE KEPT UNDER THEIR NAME OR DN (2026-11-16, rcbj:
     // "address all those things a recreated user inherits")
     // — forgetPersonHoldings().
-    forgetPersonHoldings(goneName, stored.dn, door,
-                         { uuid: goneUuid,
-                           mail: goneAttributes.mail || [] });
+    goneNames.forEach(function (name) {
+      forgetPersonHoldings(name, stored.dn, door,
+                           { uuid: goneUuid,
+                             mail: goneAttributes.mail || [] });
+    });
   }
   log.debug('Leaving removePersonEntry().');
 }
@@ -33865,7 +34083,14 @@ module.exports = {
   // route and closes no cycle, and rule 3e's test therefore asks for no slot.
   // See the block above boundConnections().
   boundConnections: boundConnections,
+  boundConnectionsOf: boundConnectionsOf,
   dropConnectionsFor: dropConnectionsFor,
+  holderNamed: holderNamed,
+  // A test that plants an entry under a name no door will write moves it
+  // in `entries` by hand. A rename's `touchDirectory()` with no DN is what
+  // marks the UUID index dirty and moves the username index's clock; this
+  // is that mark, and nothing else.
+  noteEntryRelocated: noteEntryRelocated,
   // This node's connections alone, and the door a socket is held through — the
   // second for tests/cluster_signout_signals.js, which hands it a socket
   // without binding a port. See the block above boundConnections().
@@ -33880,10 +34105,11 @@ module.exports = {
    * @param key - the identity key
    * @returns `{ instructed, at, node }`, or null outside active-active
    */
-  signOutAcrossCluster: function (key) {
+  signOutAcrossCluster: function (who) {
     log.debug("Entering signOutAcrossCluster().");
+    const holder = holderNamed(who);
     log.debug("Leaving signOutAcrossCluster().");
-    return clusterConnections.instructSignOut(key);
+    return clusterConnections.instructSignOut(holder.key, holder);
   },
   /**
    * Reports the cluster connection mirror's state.

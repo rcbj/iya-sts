@@ -148,8 +148,17 @@ interface NodeEntry {
   rows: PublishedRow[];
 }
 
-// A row in `ldap.clusterSignOuts`.
+// Whose a sign-out is, as `ldap_server.js`'s `holderNamed()` answers it.
+interface Holder {
+  key: string;
+  uuids: string[];
+  names: string[];
+}
+
+// A row in `ldap.clusterSignOuts`. A node of an older version reads the key
+// alone, and writes no holder.
 interface Instruction {
+  holder?: Holder;
   key: string;
   at: number;
   node: string;
@@ -160,7 +169,7 @@ interface Instruction {
 interface SocketHooks {
   holdsSockets(): boolean;
   localRows(): any[];
-  closeLocal(key: string): any[];
+  closeLocal(key: string, holder?: Holder): any[];
   asBoundNow?(row: PublishedRow): PublishedRow;
 }
 
@@ -679,7 +688,7 @@ class LdapClusterConnections {
         // By whom it is bound as now: they may have been renamed since.
         const row = hooks && hooks.asBoundNow
           ? hooks.asBoundNow(published) : published;
-        const forgotten = forgottenAt.get(row.key);
+        const forgotten = LdapClusterConnections.forgottenOf(row);
         if (forgotten && (Number(entry.at) || 0) <= forgotten) {
           return;
         }
@@ -701,8 +710,9 @@ class LdapClusterConnections {
    * node publishes again, after a sign-out of it.
    *
    * @param key - the identity key
+   * @param holder - who it is, where the caller knows
    */
-  forgetRemote(key: unknown): void {
+  forgetRemote(key: unknown, holder?: Holder): void {
     const { log } = this.deps;
     log.debug("Entering LdapClusterConnections.forgetRemote().");
     const wanted = String(key || '');
@@ -710,14 +720,33 @@ class LdapClusterConnections {
     connectionsByNode.forEach(function (entry: NodeEntry) {
       newest = Math.max(newest, Number(entry && entry.at) || 0);
     });
-    forgottenAt.set(wanted, newest);
-    // Bounded: a key is only worth remembering while a published row
-    // predates it, and a process that signs out many people must not grow
-    // this for ever.
-    if (forgottenAt.size > 1000) {
-      forgottenAt.delete(forgottenAt.keys().next().value);
-    }
+    // Of somebody with an entry, the rows that name the entry; and by name
+    // those that name none.
+    const marks = holder && holder.uuids.length
+      ? holder.uuids.map(function (uuid) {
+        return 'uuid:' + uuid;
+      }).concat(holder.names.map(function (name) {
+        return 'unnamed:' + name;
+      })) : [wanted];
+    marks.forEach(function (mark) {
+      forgottenAt.set(mark, newest);
+      // Bounded: a key is only worth remembering while a published row
+      // predates it, and a process that signs out many people must not grow
+      // this for ever.
+      if (forgottenAt.size > 1000) {
+        forgottenAt.delete(forgottenAt.keys().next().value);
+      }
+    });
     log.debug("Leaving LdapClusterConnections.forgetRemote().");
+  }
+
+  // The instant a published row was reported as instructed, or 0.
+  private static forgottenOf(row: PublishedRow): number {
+    // Asked of every published row: no Entering/Leaving pair.
+    const uuid = String(row.uuid || '').toLowerCase();
+    return Math.max(forgottenAt.get(row.key) || 0,
+      (uuid ? forgottenAt.get('uuid:' + uuid)
+            : forgottenAt.get('unnamed:' + row.key)) || 0);
   }
 
   private static shortNode(node: unknown): string {
@@ -737,11 +766,12 @@ class LdapClusterConnections {
    * Writes a sign-out instruction for an identity, which every node holding a
    * connection bound as it acts on.
    *
-   * @param key - the identity key
+   * @param key - the identity key, which every version reads
+   * @param holder - who it is: the entry and every name it answers to
    * @returns `{ instructed: true, at, node }`, or null when there is no
    * cluster to instruct
    */
-  instructSignOut(key: unknown):
+  instructSignOut(key: unknown, holder?: Holder):
       { instructed: boolean; at: number; node: string } | null {
     const { log, randomBytes } = this.deps;
     log.debug("Entering LdapClusterConnections.instructSignOut().");
@@ -754,6 +784,9 @@ class LdapClusterConnections {
     const row: Instruction = { key: wanted, at: this.now(),
                                node: this.ownNode(),
                                nonce: randomBytes(16).toString('base64url') };
+    if (holder) {
+      row.holder = { key: wanted, uuids: holder.uuids, names: holder.names };
+    }
     signOuts.set(wanted, row);
     // A request's barrier commits this before the answer; a sign-out that is
     // not a request (none today) must not wait for somebody else's write.
@@ -818,7 +851,11 @@ class LdapClusterConnections {
     log.debug("Entering LdapClusterConnections.actOn(). key=" + key);
     let closed: any[] = [];
     try {
-      closed = this.hooks.closeLocal(key) || [];
+      const holder = instruction.holder;
+      closed = (holder && Array.isArray(holder.uuids) &&
+                Array.isArray(holder.names)
+        ? this.hooks.closeLocal(key, holder)
+        : this.hooks.closeLocal(key)) || [];
     } catch (e) {
       log.error(errorCodes.tag('STS-LDAP-0096') + 'ldap: another node ' +
                 'signed ' + key + ' out and this node could not close the ' +

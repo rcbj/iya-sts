@@ -29524,6 +29524,11 @@ const CODES = [
   { code: 'STS-LOGOUT-0015',
     summary: 'Ending another session was refused because the sign-in was not recent enough.',
     spec: 'HTTP 403' },
+  { code: 'STS-LOGOUT-0017',
+    summary: 'Whose a name is could not be read from the directory at a ' +
+      'sign-out, so only what is filed under that very name was reached: ' +
+      'the act says so, and it is to be asked again.',
+    spec: '' },
   { code: 'STS-LAUNCH-0001',
     summary: 'A /launch/{app} link named no application this realm has ' +
       '(#713).',

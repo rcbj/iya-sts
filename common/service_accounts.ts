@@ -164,6 +164,8 @@ interface DirectoryHooks {
   resolveOwner?(value: string): { kind: string; dn: string; name: string };
   // The DNs of the PERSONS in the ambient realm's REMOTE_PEPS group (#1760).
   remotePepMembers?(): string[];
+  // A text without the credential values its DNs name.
+  withoutCredentialValues?(text: string): string;
   [hook: string]: unknown;
 }
 
@@ -453,6 +455,16 @@ class ServiceAccounts {
     const out = conceptOf(entry).serviceAccount === true;
     log.debug("Leaving ServiceAccounts.isServiceAccount(). " + out);
     return out;
+  }
+
+  // A DN as a log line may hold it.
+  private shown(dn: string): string {
+    const { log } = this.deps;
+    log.debug("Entering ServiceAccounts.shown().");
+    const hooks = this.directory;
+    log.debug("Leaving ServiceAccounts.shown().");
+    return hooks && typeof hooks.withoutCredentialValues === 'function'
+      ? hooks.withoutCredentialValues(dn) : dn;
   }
 
   /**
@@ -825,8 +837,9 @@ class ServiceAccounts {
                username: found.username };
     }
     log.info('service_accounts: ' + found.username + ' holds REMOTE_PEPS, ' +
-             'so it is now a service account, owned by ' + owner.dn + ' (' + (why || 'a remote PEP\'s identity') +
-             ').');
+             'so it is now a service account, owned by ' +
+             this.shown(owner.dn) + ' (' +
+             (why || 'a remote PEP\'s identity') + ').');
     if (typeof this.deps.designated === 'function') {
       this.deps.designated(found.username, owner.dn, String(why || ''));
     }
@@ -1189,8 +1202,8 @@ class ServiceAccounts {
     }
     log.info('service_accounts: ' + found.username + ' is ' +
              (was ? 'still' : 'now') + ' a service account, owned by ' +
-             (owners.length ? owners.map(function (one) {
-               return one.dn;
+             (owners.length ? owners.map((one) => {
+               return this.shown(one.dn);
              }).join('; ') : 'nobody') + (destination ? ', pushing to ' +
              destination : '') + '.');
     log.debug("Leaving ServiceAccounts.set(). Written.");

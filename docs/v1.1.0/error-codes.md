@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5902** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5903** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -95,7 +95,7 @@ is an ordinary outcome.
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 24
-* [Sign-out (`STS-LOGOUT`)](#sts-logout) — 15
+* [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
 * [Registries (`STS-REG`)](#sts-reg) — 201
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
@@ -6331,6 +6331,7 @@ Raised from: logout/.
 | `STS-LOGOUT-0013` | The sign-out's account step (#561) was asked for in a trust realm with authn.multipleAccounts off, where a browser holds one session and there is no account to choose. | HTTP 400 from /authn-api/logout/accounts |
 | `STS-LOGOUT-0014` | POST /logout in its JSON form came from a page of another site (#1442). | HTTP 403 |
 | `STS-LOGOUT-0015` | Ending another session was refused because the sign-in was not recent enough. | HTTP 403 |
+| `STS-LOGOUT-0017` | Whose a name is could not be read from the directory at a sign-out, so only what is filed under that very name was reached: the act says so, and it is to be asked again. | — |
 
 ## STS-LAUNCH
 
