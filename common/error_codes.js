@@ -29349,6 +29349,12 @@ const CODES = [
       'subject is a gateway in front of an agent, or it names an agent\'s ' +
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-1076',
+    summary: 'An identity assertion, or a JWT authorization grant, for ' +
+      'another authorization server was not issued because the person it ' +
+      'would name was never verified here: the subject token carries ' +
+      'sts_unverified_subject. Nothing was signed.',
+    spec: 'RFC 8693 section 2.2.2 invalid_request' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -32,6 +32,9 @@
 //   E3. no scope and no audience — a SELF exchange, for the subject token's
 //       own audience: the subject's `openid profile` carried forward, on
 //       the token and in the response, and the `id_token` with it.
+//   E4. a grant about Alice for another authorization server is issued.
+//   N.  a token this service did not verify brings none of these
+//       (`notVerified()`).
 //
 // OWNED HERE (local: true): the response is this repository's own.
 // ---------------------------------------------------------------------------
@@ -82,6 +85,8 @@ const API = "tx-api";
 // A client that acts as itself.
 const SERVICE = "tx-service";
 const API_URL = "https://" + API + ".example";
+// Another authorization server, which CLIENT may take a grant to.
+const OTHER_AS = "https://as." + REALM + ".example";
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS = "urn:ietf:params:oauth:token-type:access_token";
 
@@ -175,6 +180,15 @@ function exchange(subjectToken, extra) {
     subject_token_type: ACCESS }, extra || {}));
 }
 
+// A grant for OTHER_AS: an identity assertion, or RFC 10092's.
+function grantFor(subjectToken, type, form) {
+  log.debug("Entering grantFor().");
+  log.debug("Leaving grantFor().");
+  return exchange(subjectToken, { audience: OTHER_AS,
+    subject_token_type: "urn:ietf:params:oauth:token-type:" + type,
+    requested_token_type: "urn:ietf:params:oauth:token-type:" + form });
+}
+
 // The members every answer here must have right, whatever the scope.
 function assertIssued(r, what) {
   log.debug("Entering assertIssued().");
@@ -230,6 +244,16 @@ async function exchanges() {
     assert.deepStrictEqual(String(claims.scope || "").split(" ").sort(),
                            ["openid", "profile"], JSON.stringify(claims));
     assert.ok(r.json.id_token, "an id_token: " + r.text.slice(0, 400));
+  });
+  // The bound forms are `sts_agent_idjag.js`'s; product asks for a key.
+  r = await grantFor(subjectToken, "access_token", "jwt");
+  check("E4. Alice signed in here, so a grant about her is issued for " +
+        "another authorization server", function () {
+    if (r.status === HttpStatus.OK) {
+      assert.strictEqual(claimsOf(r.json.access_token).aud, OTHER_AS);
+    } else {
+      assert.ok(/key/.test(r.json.error_description), r.text);
+    }
   });
   log.debug("Leaving exchanges().");
   return claimsOf(subjectToken).sub;
@@ -307,6 +331,7 @@ async function wsTrustJwt(token) {
 // An exchange comes with an ID Token only where this service verified the
 // subject token, whether that names nobody known (#3711) or Alice, and a
 // refresh keeps its subject. Product refuses the token, which it cannot verify.
+// Nor is a grant about them issued for another authorization server.
 async function notVerified(aliceSub) {
   log.debug("Entering notVerified().");
   log.info("=== N. a token not verified brings no ID Token ===");
@@ -367,12 +392,27 @@ async function notVerified(aliceSub) {
     for (const jwt of about.filter(Boolean)) {
       traded.push(await exchange(jwt, { scope: "openid" }));
     }
-    check("N3. " + whom + ", nor from a WS-Trust token about them",
+    check("N4. " + whom + ", nor from a WS-Trust token about them",
           function () {
       assert.strictEqual(traded.length, issued ? 2 : 0);
       traded.forEach(function (r) {
         assertIssued(r, "N");
         assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+      });
+    });
+    const grants = issued ? [
+      await grantFor(kept.json.access_token, "access_token", "jwt"),
+      await grantFor(onward.json.access_token, "access_token", "jwt"),
+      await grantFor(renewed.json.refresh_token || kept.json.refresh_token,
+                     "refresh_token", "jwt"),
+      await grantFor(renewed.json.refresh_token || kept.json.refresh_token,
+                     "refresh_token", "id-jag")] : [];
+    check("N3. " + whom + ", nor is a grant about them issued for another " +
+          "authorization server, from any of these", function () {
+      grants.forEach(function (r) {
+        assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
+        assert.strictEqual(r.json.error, "invalid_request", r.text);
+        assert.ok(!r.json.access_token, r.text.slice(0, 400));
       });
     });
   }
@@ -418,6 +458,7 @@ async function test() {
               oauthGrantType: ["authorization_code", "refresh_token",
                                EXCHANGE],
               oauthAudience: ["https://" + CLIENT + ".example"],
+              oauthIdentityAssertionAudience: [OTHER_AS],
               appAllowedToDelegateTo: [API] } }, "the client " + CLIENT);
   await ok(realmApi + "/applications/create", { identifier: SERVICE,
     protocols: ["oauth2", "oidc"],
@@ -433,7 +474,7 @@ async function test() {
   const aliceSub = await exchanges();
   await clientsOwn();
   await notVerified(aliceSub);
-  assert.ok(checks >= 16, "only " + checks + " of 16 checks ran; a section " +
+  assert.ok(checks >= 20, "only " + checks + " of 20 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

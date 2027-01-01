@@ -7371,6 +7371,14 @@ a refresh token it issued to that same client. An access token is not
 one. The answer has `token_type` `N_A` and carries no refresh token. A
 refresh token that fails its own check is recorded under that check.
 
+**Nor is one issued about a person who was never verified here**, in any mode,
+nor RFC 10092's JWT authorization grant: a subject token that says
+`sts_unverified_subject` (`aboutPerson()`) is `invalid_request`
+(`STS-AGENT-1076`). The server it is for sees this service's signature and
+nothing of what stood behind it. `subject()` refuses, so `namedBy()` names
+nobody and `identity_continuation.ts` asks no home cell and reads no actor's
+credential first. `tests/unverified_subject_no_grant.js`.
+
 **A workload grant is issued to an agent about itself** (#3517,
 `workload_grant_issue.ts`), from the agent's own token and nothing about a
 person. It has a list of servers of its own, `oauthWorkloadGrantAudience`,
