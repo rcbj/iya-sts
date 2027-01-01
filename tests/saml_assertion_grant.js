@@ -212,14 +212,15 @@ async function run(t) {
   t.equal(grant.PROTOCOL_ATTRIBUTES.join(','),
           'scope,sts_agent,relationshipId,relationshipAncestors,' +
             'situation,sts_origin,sessionId,operations,sts_oc,' +
-            'sts_origin_clients',
+            'sts_origin_clients,sts_unverified_subject',
           'ONE protocol name, where RFC 7523\'s list is twelve — a SAML ' +
           'assertion keeps its protocol furniture in ELEMENTS, so there is ' +
           'nothing in the AttributeStatement to strip but the one attribute ' +
           'this service reads as a constraint — the seven claims by ' +
           'which this service states an agent\'s delegation and who a chain ' +
-          'began with (#3028), and the two forms of the clients a token ' +
-          'descends from (#3426)');
+          'began with (#3028), the two forms of the clients a token ' +
+          'descends from (#3426), and what a token exchange says of a ' +
+          'subject it did not verify');
   const claims = grant.extraClaimsFrom({ department: ['engineering'],
                                          groups: ['a', 'b'],
                                          scope: ['openid'] });

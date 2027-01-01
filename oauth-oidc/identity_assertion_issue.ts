@@ -1154,6 +1154,17 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.subject(). Ended.");
       return ended;
     }
+    // A STATEMENT ABOUT A PERSON FOR ANOTHER SERVER RESTS ON A VERIFIED ONE,
+    // in every mode: that server cannot see that nobody verified it here. The
+    // claim is a token exchange's (`oauth2.ts`'s `aboutPerson()`), and is on
+    // everything refreshed or exchanged from such a token.
+    if (opened.ok === true && opened.claims.sts_unverified_subject === true) {
+      log.debug("Leaving IdentityAssertionIssue.subject(). Not verified.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-1076',
+        'invalid_request',
+        'The subject_token names somebody this authorization server never ' +
+        'verified, so it issues no grant about them for another one.');
+    }
     log.debug("Leaving IdentityAssertionIssue.subject(). " + opened.ok);
     return opened;
   }

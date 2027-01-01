@@ -2907,6 +2907,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1136` | A client that this realm accepts only because oauth2.clientIdMetadataAnyPublisher is on called an endpoint outside the authorization code flow: device authorization, backchannel authentication, introspection or the identity assertion issuer (#3716). To let it, list its client_id in oauth2.clientIdMetadataAllowed. | 401 invalid_client |
 | `STS-OAUTH-1137` | A Client ID Metadata Document of a client no administrator listed was not fetched because this realm had fetched oauth2.clientIdMetadataUnlistedPerMinute such documents in the last minute, whatever their hosts and whoever asked (#3716). The client is told to try again. | 503 temporarily_unavailable |
 | `STS-OAUTH-1138` | An RP-Initiated Logout request named a post_logout_redirect_uri for a client accepted only because oauth2.clientIdMetadataAnyPublisher is on, and the browser was not sent there: such a client's addresses come from its own document. The sign-out ends on this service's page (#3716). To have its addresses followed, list its client_id in oauth2.clientIdMetadataAllowed. | RP-Initiated Logout 1.0 section 3 |
+| `STS-OAUTH-1139` | A token exchange asked for a Kerberos token from a subject_token that was not verified, or that was itself issued from one. A ticket cannot say so, and this service accepts one for its own service principal as a sign-in, so none is issued. | invalid_request (RFC 8693 section 2.2.2) |
+| `STS-OAUTH-1140` | In product mode, an access token that says its issuer did not verify its subject (sts_unverified_subject) was presented at an endpoint that acts for the person it names: SCIM, Shared Signals, grant management or OpenID4VCI issuance. The person signs in, and the token that sign-in is answered with is accepted. | HTTP 401 invalid_token (RFC 6750 section 3.1) |
 
 ## STS-SAML
 
@@ -3143,6 +3145,7 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0092` | A WS-Trust ValidateTarget holds something that is neither a SAML assertion, a JWT nor a Kerberos token (text, or a BinarySecurityToken of another value type), or holds more than one token, so nothing was verified, in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
 | `STS-WSTRUST-0093` | A SAML assertion in a WS-Trust ValidateTarget does not verify with any generation of this realm's XML signing key, is unsigned, is outside its Conditions (oauth2.clockSkewS), or names nobody, in every mode. | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
 | `STS-WSTRUST-0094` | A SAML assertion in a WS-Trust ValidateTarget verifies, but its Issuer is not this realm's one name at the request's base (#523). | wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7 |
+| `STS-WSTRUST-0095` | A WS-Trust request asked for a Kerberos token about somebody no verified token or credential names. A ticket cannot say so, and this service accepts one for its own service principal as a sign-in, so none is issued. Development mode only: product issues no token about such a subject. | wst:InvalidRequest, WS-Trust 1.4 section 11 |
 
 ## STS-WSFED
 
@@ -3445,6 +3448,7 @@ Raised from: federation/.
 | `STS-FED-0275` | An address a relationship would send a person's browser to (fedSsoUrl, fedSloUrl, or one a partner's document names) is not an absolute http or https URL. It is not written, and not followed. | refused; HTTP 502 at a sign-in |
 | `STS-FED-0276` | A partner's answer at an assertion consumer service, or its SAML sign-out message, was refused because the request did not arrive under one of this service's own names: its Host (or a trusted proxy's X-Forwarded-Host) is not a bare host[:port], or, in product with no public base URL pinned, its host is not one of tls.hostnames or tls.ips. A SAML or WS-Federation response to a relationship with a fedLocalEntityId is checked against that instead; a sign-out message and an OAuth 2.0, OpenID Connect, OpenID 2.0, Discourse or AT Protocol answer are not. | HTTP 401 page at an assertion consumer service; HTTP 403 at the single logout service |
 | `STS-FED-0300` | No client metadata document is published at this address (#3516). One is served only for a usable OpenID Connect relationship that authenticates with a key and whose fedClientId is this address. | HTTP 404 |
+| `STS-FED-0301` | A federation partner's SAML assertion says that the partner did not verify its subject (the sts_unverified_subject attribute, which a realm of this service in development mode puts in a token its WS-Trust endpoint issues about such a subject), so it signs nobody in. | HTTP 401 |
 
 ## STS-OIDFED
 
@@ -6060,6 +6064,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-1061` | The agent whose own OAuth client authenticated may not act now: it, or that credential, is not active (#3695). | refused at the door that asked |
 | `STS-AGENT-1062` | An agent host was not pointed at another application because whether the agents that act as its application may be given the new one could not be read (#3695). | — |
 | `STS-AGENT-1075` | An AuthZEN question about an agent's work was refused because the delegation it is on could not be identified: its subject is a downstream delegation actor acting for an agent, or it names an agent's work, and it names no delegation of that agent (#3028). | — |
+| `STS-AGENT-1076` | An identity assertion, or a JWT authorization grant, for another authorization server was not issued because the person it would name was never verified here: the subject token carries sts_unverified_subject. Nothing was signed. | RFC 8693 section 2.2.2 invalid_request |
 | `STS-AGENT-1080` | An agent's actor_token was refused: not a JWT, longer than 32768 characters, no public key in its header, a typed JWT of another kind, a key named by reference, an algorithm the key does not allow, a signature that does not verify, an audience that is not the realm's configured token endpoint or issuer, expired or not yet valid, no iat or one ahead of the clock skew, a lifetime over oauth2.jwtBearerMaxLifetimeS, or no jti (#3597, common/agent_proof.ts). | refused at the door that asked |
 | `STS-AGENT-1081` | An agent's actor_token verified with an agent's key and does not name that agent as both its iss and its sub, or carries an act (#3597). | refused at the door that asked |
 | `STS-AGENT-1082` | An agent's actor_token was presented again: its jti is already in the used-assertion history (#3597). | refused at the door that asked |
@@ -6685,6 +6690,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device, the application's protocols or the registration status. | the token is not issued |
 | `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
 | `STS-XACML-0365` | Whether dynamic roles are on for an application could not be read. Product still asks for a required role and development does not; neither carries a stored choice into a token. | — |
+| `STS-XACML-0366` | In product mode, a remote PEP asked about an access token or a SAML assertion that says its issuer did not verify its subject (sts_unverified_subject). It is answered as one that is not good, and nothing about them is issued or forwarded. | HTTP 200 { active: false } or { valid: false }, and HTTP 403 { error: "access_denied" } from /xacml/pep/identity |
 
 ## STS-XPEP
 
@@ -7025,6 +7031,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
 | `STS-AUTHZEN-0201` | A question about a call that a person had approved was answered no, because the approval was already answered with a yes once. The service received a token that a downstream delegation actor exchanged for the approved one. | HTTP 200, decision false |
 | `STS-AUTHZEN-0202` | A question about a call that a person had approved was answered no, because it could not be read or recorded whether the approval was already answered with a yes. | HTTP 200, decision false |
+| `STS-AUTHZEN-0208` | In product mode, the access token of a request a gateway asked about says that its issuer did not verify its subject (sts_unverified_subject). | the gateway answers its client 401 invalid_token |
 
 ## STS-FGA
 
@@ -7153,6 +7160,7 @@ Raised from: uma/.
 | `STS-UMA-0505` | A UMA console action named an RPT that is not live (#1195). | HTTP 400 on the management API |
 | `STS-UMA-0506` | A UMA owner action named an application that does not own resources (umaOwnsResources) (#1195). | HTTP 400 on the management API |
 | `STS-UMA-0507` | A UMA owner action on an application's document was refused without a code of its own (#1195). | HTTP 400 on the management API |
+| `STS-UMA-0508` | In product mode, a protection API token (PAT) was refused because it says its issuer did not verify its subject, who would be the resource owner (sts_unverified_subject). | HTTP 401 invalid_token |
 
 ## STS-ADMIN
 
@@ -7638,6 +7646,8 @@ Raised from: mgmt-api/.
 | `STS-API-0153` | A management API WS-Federation action was refused (including an unknown action) and the action layer attached no more specific code (#2993). | HTTP 400 { ok: false, errors } |
 | `STS-API-0154` | A management API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read, or because the realm that issued the token is gone. Nothing was changed. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-API-0122), and a session that cannot be read as an ended one (STS-API-0126). | HTTP 503 { error: "temporarily_unavailable" } |
 | `STS-API-0155` | A management API request about one realm was refused because its access token was issued by another realm and names an agent there (its subject, its client or somebody in its actor chain). An agent works in its own realm only, whatever roles it holds (#3028). To have it work in this realm, register it here. | HTTP 401 { error: "invalid_token" } |
+| `STS-API-0156` | A management API request was refused because its access token says its issuer did not verify its subject (sts_unverified_subject), and the realm that issued it or the one the request is about is in product mode. | HTTP 401 { error: "invalid_token" } |
+| `STS-API-0157` | An approval at the management API (a held act, a sign-in request, an access request, a registration or a consent for everybody) was refused, in any mode, because the access token says its issuer did not verify its subject (sts_unverified_subject). | HTTP 403 { error: "forbidden" } |
 
 ## STS-PORTAL
 
@@ -7815,6 +7825,8 @@ Raised from: account-api/.
 | `STS-ACCOUNT-0101` | A person's own localized-claims write was refused by the directory (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ACCOUNT-0102` | An /account-api request was refused because the token register, which says which sign-on session the access token was issued on, could not be read (#3219). The failed read is logged as STS-STORE-0084 or STS-STORE-0085. | HTTP 503 { error: "temporarily_unavailable" } |
 | `STS-ACCOUNT-0103` | An act on an agent at `/account-api` needs a sign-in more recent than the one the token stands on (`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and the portal sends the person to sign in again. | — |
+| `STS-ACCOUNT-0104` | In product mode, an /account-api request was refused because its access token says its issuer did not verify its subject (sts_unverified_subject). Every operation there acts as that person. | HTTP 401 { error: "invalid_token" } |
+| `STS-ACCOUNT-0105` | An approval at /account-api (a sign-in request, a device, a share, an access request, a delegate, a consent or an agent's request) was refused, in any mode, because the access token says its issuer did not verify its subject (sts_unverified_subject). A denial or a removal is not refused for it. | HTTP 403 { error: "forbidden" } |
 
 ## STS-LOGOUT
 
@@ -8187,6 +8199,7 @@ Raised from: report/.
 | `STS-REPORT-0063` | A report job was refused, or failed, on its owner's quota (ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with their jobs queued and running, already reach report.artifactsPerPerson, or the bytes those results hold reach report.artifactBytesPerPerson — or, before a result is stored, that result would pass it. A result is released when it expires (report.artifactRetentionS). | quota_exceeded (HTTP 429) at the submission; the job fails with quota_exceeded otherwise |
 | `STS-REPORT-0064` | A report API request was refused because the token register, which says which sign-on session the access token was issued on, could not be read. The failed read is logged as STS-STORE-0084 or STS-STORE-0085. An account that cannot be read refuses the token as a disabled one does (STS-REPORT-0012), and a session that cannot be read as an ended one (STS-REPORT-0013). | HTTP 503 { error: "temporarily_unavailable" } |
 | `STS-REPORT-0065` | A report API request about one realm was refused because its access token was issued by another realm and names an agent there. An agent works in its own realm only (#3028). As STS-API-0155. | HTTP 401 { error: "invalid_token" } |
+| `STS-REPORT-0066` | A report API request was refused because its access token says its issuer did not verify its subject (sts_unverified_subject), and the realm that issued it or the one the request is about is in product mode. As STS-API-0156. | HTTP 401 { error: "invalid_token" } |
 
 ## STS-AUDIT
 

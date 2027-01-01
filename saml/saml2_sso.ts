@@ -2732,6 +2732,9 @@ class Saml2Sso {
       authnInstant: new Date((authn.sessionView(session).authTime || 0) *
                              1000).toISOString(),
       attributes: this.attributesFor(user),
+      // Only the PEP proxy's record says so (`pepProxyResponse()`): no
+      // sign-on session starts about somebody nobody verified.
+      unverifiedSubject: session.unverifiedSubject === true,
       sign: this.signsAssertionFor(spEntityId)
     } };
   }
@@ -5001,6 +5004,9 @@ class Saml2Sso {
         spNameQualifier: nameIdEl
           ? nameIdEl.getAttribute('SPNameQualifier') || '' : '',
         attributes: released, attributeQuery: true,
+        // Where nobody has to authenticate, the answer says that nobody did
+        // (`assertion_subject.ts`): no realm signs anybody in on it.
+        unverifiedSubject: caller.via === 'none',
         sign: this.signsAssertionFor(spEntityId)
       });
     const wantsEncryption = !!this.settingFor(spEntityId,

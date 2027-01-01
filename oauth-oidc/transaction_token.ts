@@ -61,6 +61,7 @@ import SelfSignedSubject = require('./self_signed_subject');
 import properties = require('./properties');
 import ActorProfile = require('./actor_profile');
 import TokenOrigins = require('./token_origins');
+import TokenStanding = require('../common/token_standing');
 
 type Json = any;
 
@@ -400,6 +401,9 @@ class TransactionToken {
       replacements: 0,
       // Undefined, and so absent, for work that began here.
       sts_origin: subject.sts_origin,
+      // As the token it is issued from: nobody verified its subject. Every
+      // replacement keeps it.
+      sts_unverified_subject: TokenStanding.unverified(subject) || undefined,
       act: acting.act,
       rctx: TransactionToken.known({
         client: rests.client, requested: context.rctx }),

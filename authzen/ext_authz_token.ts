@@ -103,6 +103,7 @@ class ExtAuthzToken {
   static readonly CODE_STANDING = 'STS-AUTHZEN-0189';
   static readonly CODE_BINDING = 'STS-AUTHZEN-0190';
   static readonly CODE_UNREADABLE = 'STS-AUTHZEN-0191';
+  static readonly CODE_UNVERIFIED = 'STS-AUTHZEN-0208';
 
   /**
    * Builds the reader over its dependencies.
@@ -265,6 +266,12 @@ class ExtAuthzToken {
       log.debug("Leaving ExtAuthzToken.read(). Another audience.");
       return refuse('token', ExtAuthzToken.CODE_AUDIENCE,
                     'not addressed to the application');
+    }
+    // About somebody its issuer did not verify: in product, nobody asks.
+    if (TokenStanding.unverifiedRefused(claims, this.deps.currentRealm())) {
+      log.debug("Leaving ExtAuthzToken.read(). An unverified subject.");
+      return refuse('token', ExtAuthzToken.CODE_UNVERIFIED,
+                    'about somebody its issuer did not verify');
     }
     const standing = this.deps.standing(claims, this.deps.currentRealm());
     if (standing) {

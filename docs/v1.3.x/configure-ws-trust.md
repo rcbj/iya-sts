@@ -58,8 +58,8 @@ registered or does not verify.
 |---|---|---|
 | The `AppliesTo` | Any address, or none. It is recorded in the application register. | Must resolve to a **registered** application (`wstrustAppliesTo`, then `samlEntityId`), or one of this identity provider's own names. Otherwise the fault is `wst:InvalidScope`. A request with no `AppliesTo` gets `wst:InvalidRequest`. |
 | A password | Any password except `invalid`. | Checked against the person's password, or the application's client secret. |
-| A token presented as a credential | Believed. | Must be one this realm signed, unexpired, and addressed to its holder or to this identity provider. |
-| `OnBehalfOf` / `ActAs` | Needs no requester credential. The delegation policy is asked, and the token is issued even when it would refuse. | Needs the requester's own credential, and the delegation policy must allow the act. |
+| A token presented as a credential | Believed. A token issued on one that does not verify [says so](delegation.md#ws-trust), and no session starts. | Must be one this realm signed, unexpired, and addressed to its holder or to this identity provider. |
+| `OnBehalfOf` / `ActAs` | Needs no requester credential. The delegation policy is asked, and the token is issued even when it would refuse. The token inside may be unverified, and what is issued [says so](delegation.md#ws-trust). | Needs the requester's own credential, and the delegation policy must allow the act. |
 | An assertion credential with no NameID | A subject such as `saml-subject` is invented. | Refused. |
 
 "Registered" means created by an administrator (the console or

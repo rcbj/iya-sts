@@ -14306,6 +14306,19 @@ const CODES = [
       'addresses followed, list its client_id in ' +
       'oauth2.clientIdMetadataAllowed.',
     spec: 'RP-Initiated Logout 1.0 section 3' },
+  { code: 'STS-OAUTH-1139',
+    summary: 'A token exchange asked for a Kerberos token from a ' +
+      'subject_token that was not verified, or that was itself issued from ' +
+      'one. A ticket cannot say so, and this service accepts one for its own ' +
+      'service principal as a sign-in, so none is issued.',
+    spec: 'invalid_request (RFC 8693 section 2.2.2)' },
+  { code: 'STS-OAUTH-1140',
+    summary: 'In product mode, an access token that says its issuer did not ' +
+      'verify its subject (sts_unverified_subject) was presented at an ' +
+      'endpoint that acts for the person it names: SCIM, Shared Signals, ' +
+      'grant management or OpenID4VCI issuance. The person signs in, and ' +
+      'the token that sign-in is answered with is accepted.',
+    spec: 'HTTP 401 invalid_token (RFC 6750 section 3.1)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -15585,6 +15598,13 @@ const CODES = [
       'its Issuer is not this realm\'s one name at the request\'s base ' +
       '(#523).',
     spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0095',
+    summary: 'A WS-Trust request asked for a Kerberos token about somebody ' +
+      'no verified token or credential names. A ticket cannot say so, and ' +
+      'this service accepts one for its own service principal as a sign-in, ' +
+      'so none is issued. Development mode only: product issues no token ' +
+      'about such a subject.',
+    spec: 'wst:InvalidRequest, WS-Trust 1.4 section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -17035,6 +17055,12 @@ const CODES = [
       'relationship that authenticates with a key and whose fedClientId ' +
       'is this address.',
     spec: 'HTTP 404' },
+  { code: 'STS-FED-0301',
+    summary: 'A federation partner\'s SAML assertion says that the partner ' +
+      'did not verify its subject (the sts_unverified_subject attribute, ' +
+      'which a realm of this service in development mode puts in a token its ' +
+      'WS-Trust endpoint issues about such a subject), so it signs nobody in.',
+    spec: 'HTTP 401' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -29345,6 +29371,12 @@ const CODES = [
       'it names an agent\'s ' +
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-1076',
+    summary: 'An identity assertion, or a JWT authorization grant, for ' +
+      'another authorization server was not issued because the person it ' +
+      'would name was never verified here: the subject token carries ' +
+      'sts_unverified_subject. Nothing was signed.',
+    spec: 'RFC 8693 section 2.2.2 invalid_request' },
   { code: 'STS-AGENT-1080',
     summary: 'An agent\'s actor_token was refused: not a JWT, longer than ' +
       '32768 characters, no public ' +
@@ -32194,6 +32226,13 @@ const CODES = [
       'not; neither carries a stored choice into a token.',
     spec: '' },
   // ===== XPEP ==============================================================
+  { code: 'STS-XACML-0366',
+    summary: 'In product mode, a remote PEP asked about an access token or ' +
+      'a SAML assertion that says its issuer did not verify its subject ' +
+      '(sts_unverified_subject). It is answered as one that is not good, ' +
+      'and nothing about them is issued or forwarded.',
+    spec: 'HTTP 200 { active: false } or { valid: false }, and HTTP 403 ' +
+      '{ error: "access_denied" } from /xacml/pep/identity' },
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
       'or ../common/error_codes; the container starts anyway and ' +
@@ -34067,6 +34106,11 @@ const CODES = [
       'answered no, because it could not be read or recorded whether the ' +
       'approval was already answered with a yes.',
     spec: 'HTTP 200, decision false' },
+  { code: 'STS-AUTHZEN-0208',
+    summary: 'In product mode, the access token of a request a gateway ' +
+      'asked about says that its issuer did not verify its subject ' +
+      '(sts_unverified_subject).',
+    spec: 'the gateway answers its client 401 invalid_token' },
 
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
@@ -34640,6 +34684,11 @@ const CODES = [
     summary: 'A UMA owner action on an application\'s document was refused ' +
       'without a code of its own (#1195).',
     spec: 'HTTP 400 on the management API' },
+  { code: 'STS-UMA-0508',
+    summary: 'In product mode, a protection API token (PAT) was refused ' +
+      'because it says its issuer did not verify its subject, who would be ' +
+      'the resource owner (sts_unverified_subject).',
+    spec: 'HTTP 401 invalid_token' },
   { code: 'STS-ADMIN-0001',
     summary: 'The admin console could not start a sign-in: its OIDC client ' +
       'entry (sts-admin-console) is missing, or declares a client secret ' +
@@ -36965,6 +37014,18 @@ const CODES = [
       'agent works in its own realm only, whatever roles it holds ' +
       '(#3028). To have it work in this realm, register it here.',
     spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-API-0156',
+    summary: 'A management API request was refused because its access token ' +
+      'says its issuer did not verify its subject (sts_unverified_subject), ' +
+      'and the realm that issued it or the one the request is about is in ' +
+      'product mode.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-API-0157',
+    summary: 'An approval at the management API (a held act, a sign-in ' +
+      'request, an access request, a registration or a consent for ' +
+      'everybody) was refused, in any mode, because the access token says ' +
+      'its issuer did not verify its subject (sts_unverified_subject).',
+    spec: 'HTTP 403 { error: "forbidden" }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -37713,6 +37774,18 @@ const CODES = [
       '(`account.recentAuthMinutes`). It is refused 403 with `stepUp`, and ' +
       'the portal sends the person to sign in again.',
     spec: '' },
+  { code: 'STS-ACCOUNT-0104',
+    summary: 'In product mode, an /account-api request was refused because ' +
+      'its access token says its issuer did not verify its subject ' +
+      '(sts_unverified_subject). Every operation there acts as that person.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-ACCOUNT-0105',
+    summary: 'An approval at /account-api (a sign-in request, a device, a ' +
+      'share, an access request, a delegate, a consent or an agent\'s ' +
+      'request) was refused, in any mode, because the access token says its ' +
+      'issuer did not verify its subject (sts_unverified_subject). A denial ' +
+      'or a removal is not refused for it.',
+    spec: 'HTTP 403 { error: "forbidden" }' },
   { code: 'STS-LOGOUT-0001',
     summary: 'A sign-out named somebody other than the caller while naming ' +
       'another person is closed (logout.anyUser off, or product ' +
@@ -39366,6 +39439,12 @@ const CODES = [
     summary: 'A report API request about one realm was refused because its ' +
       'access token was issued by another realm and names an agent there. ' +
       'An agent works in its own realm only (#3028). As STS-API-0155.',
+    spec: 'HTTP 401 { error: "invalid_token" }' },
+  { code: 'STS-REPORT-0066',
+    summary: 'A report API request was refused because its access token says ' +
+      'its issuer did not verify its subject (sts_unverified_subject), and ' +
+      'the realm that issued it or the one the request is about is in ' +
+      'product mode. As STS-API-0156.',
     spec: 'HTTP 401 { error: "invalid_token" }' },
   { code: 'STS-AUDIT-0001',
     summary: 'An audit export destination was refused because its ' +

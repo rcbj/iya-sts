@@ -62,6 +62,7 @@ import accessGate = require('../common/access_gate');
 import i18n = require('../common/i18n');
 import PageLocale = require('../common/page_locale');
 import TokenStanding = require('../common/token_standing');
+import ApprovingActs = require('../common/approving_acts');
 import version = require('../common/version');
 import mode = require('../common/mode');
 import AccountApiSpec = require('./account_api_spec');
@@ -1104,6 +1105,16 @@ class AccountApi {
         'That access token has been revoked, or the account it was issued ' +
         'to is disabled.');
     }
+    // ABOUT SOMEBODY THIS SERVICE DID NOT VERIFY: every operation here acts
+    // as the person the token names, so in product none takes one.
+    if (TokenStanding.unverifiedRefused(claims,
+                                        String(realms.currentId()))) {
+      log.debug("Leaving AccountApi.authenticate(). An unverified subject.");
+      return this.unauthorized(res, 'STS-ACCOUNT-0104', 'invalid_token',
+        'That access token was issued about somebody its issuer did not ' +
+        'verify (sts_unverified_subject). Sign in, and use the token that ' +
+        'sign-in is answered with.');
+    }
     // The session it stood on just now, in the same turn: the register holds
     // the row it was answered from.
     const sid = String(lazy.stats().sessionIdOfJti(
@@ -1260,6 +1271,7 @@ class AccountApi {
       sub: String(claims.sub || ''),
       realm: realms.currentId(),
       clientId: issuedTo,
+      unverified: TokenStanding.unverified(claims),
       delegated: !!(claims.act || claims.relationshipId || claims.sts_agent),
       // Every other party its token names, for the two rules about an agent.
       parties: require('../common/agents').Agents.partiesOf(claims),
@@ -1426,6 +1438,18 @@ class AccountApi {
       } else {
         input.body = parsed;
       }
+    }
+    // NOBODY APPROVES ON A TOKEN ABOUT SOMEBODY NOT VERIFIED, in any mode:
+    // what an approval leaves behind says nothing of the token it was given
+    // on (`common/approving_acts.ts`). Before the identifier is redeemed.
+    if (caller && caller.unverified &&
+        ApprovingActs.approves('account', op.operationId, input.body)) {
+      log.debug("Leaving AccountApi.run(). An unverified subject approves " +
+                "nothing.");
+      return this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0105',
+        'That access token was issued about somebody its issuer did not ' +
+        'verify (sts_unverified_subject), and nothing is approved on one. ' +
+        'Sign in to approve it.', { error: 'forbidden' });
     }
     if (op.recentAuthFor && op.recentAuthFor(input.body) &&
         !this.signedInRecently(caller as AccountCaller)) {

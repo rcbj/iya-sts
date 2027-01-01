@@ -1358,6 +1358,9 @@ class Dpop {
   //   requireVerified refuse a token this service cannot verify, rather than
   //                   reading its claims unverified
   //   stepUp          the requirement, in `step_up.ts`'s shape
+  //   actsForSubject  refuse, in product, a token whose issuer did not
+  //                   verify its subject (`sts_unverified_subject`): what
+  //                   the door does or signs is in that person's name
   // -------------------------------------------------------------------------
   /**
    * Checks the access token on a protected endpoint, Bearer or DPoP, and sends
@@ -1367,8 +1370,8 @@ class Dpop {
    * @param res - the response, which a refusal is sent on
    * @param where - the endpoint, named in the log and refusals
    * @param options - `audience`, `requireVerified` and `stepUp`, for a
-   *   resource server answering for a registered application, and
-   *   `formBody`, which UserInfo passes
+   *   resource server answering for a registered application, `formBody`,
+   *   which UserInfo passes, and `actsForSubject`
    * @returns `{ accessToken, claims, scheme, jkt, verified, dpop }`, or null
    *   once a refusal has been sent
    */
@@ -1583,6 +1586,20 @@ class Dpop {
         'service\'s authorization servers, and this one did not verify ' +
         'against the realm\'s signing key.');
       log.debug("Leaving Dpop.presentedAccessToken().");
+      return null;
+    }
+
+    // A DOOR THAT ACTS FOR THE PERSON A TOKEN NAMES takes none, in product,
+    // whose issuer says that it did not verify them.
+    if (opts.actsForSubject && verified &&
+        require('../common/token_standing').unverifiedRefused(claims,
+          require('../common/realms').currentId())) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      log.debug("Leaving Dpop.presentedAccessToken(). An unverified subject.");
+      errorCodes.mark(res, 'STS-OAUTH-1140');
+      vciError(res, 401, 'invalid_token',
+        'This access token was issued about somebody its issuer did not ' +
+        'verify (sts_unverified_subject).');
       return null;
     }
 

@@ -170,6 +170,11 @@ most, and none is issued once the token is revoked or its session or
 delegation has ended. None is issued from an access token for one
 [approved transaction](agent-approvals.md) either.
 
+Nor is one issued about a person Iya-STS never verified: `invalid_request`
+(`STS-AGENT-1076`). Development mode exchanges a token from elsewhere without
+verifying it, and neither what that brings nor a WS-Trust token about its
+subject can become a grant or an ID-JAG.
+
 The other server decides whom it believes. Where it is an Iya-STS, register
 this server there as an assertion issuer, with `oauthAssertionIssuer` and
 `oauthJwks` or `oauthJwksUri` on an application. It has to know the person by
