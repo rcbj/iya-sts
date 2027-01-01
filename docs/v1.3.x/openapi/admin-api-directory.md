@@ -4278,7 +4278,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -4290,7 +4290,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -4458,7 +4458,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -4470,7 +4470,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -4638,7 +4638,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -4650,7 +4650,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -4818,7 +4818,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -4830,7 +4830,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -5058,7 +5058,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -5070,7 +5070,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -5238,7 +5238,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -5250,7 +5250,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -5384,7 +5384,7 @@ Scope: `admin:write`.
 
 **Record a credential reference on an agent (#3028)**
 
-Records a reference. The kind is `oauth-client`, `certificate`, `spiffe` or `workload`. A `workload` is one an outside platform names: send its `issuer` and `subject` and no `ref`. The two together are the name, so one subject under two issuers is two workloads. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.
+Records a reference. The kind is `oauth-client`, `certificate`, `spiffe`, `workload` or `public-key`. A `workload` is one an outside platform names: send its `issuer` and `subject` and no `ref`. The two together are the name, so one subject under two issuers is two workloads. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A `public-key` reference is the key's RFC 9278 thumbprint URI (`urn:ietf:params:oauth:jwk-thumbprint:sha-256:`), or the public key as a JWK or an SPKI PEM, of which only that thumbprint is kept; a private or symmetric key is refused. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -5418,7 +5418,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -5430,7 +5430,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -5630,7 +5630,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -5642,7 +5642,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -5960,7 +5960,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -5972,7 +5972,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -6140,7 +6140,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -6152,7 +6152,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -6320,7 +6320,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -6332,7 +6332,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -6500,7 +6500,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -6512,7 +6512,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -6844,7 +6844,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -6856,7 +6856,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -7024,7 +7024,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -7036,7 +7036,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -7204,7 +7204,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -7216,7 +7216,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -7825,7 +7825,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -7837,7 +7837,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -8005,7 +8005,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -8017,7 +8017,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -8185,7 +8185,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -8197,7 +8197,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -8365,7 +8365,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -8377,7 +8377,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
@@ -8545,7 +8545,7 @@ Scope: `admin:write`.
 | `host[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
-| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe, workload or public-key. Ignored except when a credential is recorded or resolved. |
 | `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
 | `operationClasses[]` | string |  |  |
 | `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
@@ -8557,7 +8557,7 @@ Scope: `admin:write`.
 | `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
-| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, a SPIFFE ID, or for a public key its RFC 9278 thumbprint URI or the public key itself as a JWK or an SPKI PEM, of which only the thumbprint is kept. Longer than 1024 characters is rejected. |
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |

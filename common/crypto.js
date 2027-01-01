@@ -10724,6 +10724,115 @@ function jwkThumbprintUri(jwk) {
 }
 
 // ---------------------------------------------------------------------------
+// AN AGENT'S OWN PUBLIC KEY, BY ITS THUMBPRINT (#3597). An agent's
+// `public-key` credential stores the RFC 9278 thumbprint URI and never the
+// key, the way a certificate credential stores a fingerprint: the key comes
+// back with every proof (a DPoP proof's `jwk`, an actor token's `jwk`), and
+// its thumbprint is what is matched. These two say what a key given for
+// that credential is, and whether a key is one an agent may hold.
+//
+// ONLY A PUBLIC KEY. A JWK carrying a private member, and a symmetric one,
+// are refused rather than stripped: whoever sent one has a private key in the
+// wrong place, and keeping quiet about it would be the worse answer. An SPKI
+// PEM is read by node, so it is RSA, EC or OKP; a post-quantum (AKP) key is
+// given as a JWK, or by its thumbprint URI.
+// ---------------------------------------------------------------------------
+
+// The JWK members that hold private or secret material, for any kty.
+const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k',
+  'priv'];
+
+// The AKP algorithms a public key of an agent may name.
+const AKP_KEY_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+
+/**
+ * Why a JWK is not a public signing key an agent may hold, or ''.
+ *
+ * @param jwk - the JWK
+ * @returns the reason, or '' for a public RSA, EC, OKP or AKP key
+ */
+function publicJwkProblem(jwk) {
+  log.debug("Entering publicJwkProblem().");
+  let out = '';
+  if (!jwk || typeof jwk !== 'object' || Array.isArray(jwk)) {
+    out = 'it is not a JWK';
+  } else if (PRIVATE_JWK_MEMBERS.some(function (m) {
+    return Object.prototype.hasOwnProperty.call(jwk, m);
+  })) {
+    out = 'it carries private key material';
+  } else if (['RSA', 'EC', 'OKP', 'AKP'].indexOf(String(jwk.kty)) < 0) {
+    out = 'it is not an RSA, EC, OKP or AKP public key';
+  } else if (jwk.kty === 'AKP') {
+    out = AKP_KEY_ALGS.indexOf(String(jwk.alg)) < 0 ||
+      typeof jwk.pub !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jwk.pub)
+      ? 'it is not an ML-DSA public key' : '';
+  } else {
+    try {
+      publicKeyFromJwk(jwk);
+    } catch (e) {
+      log.debug("Caught in publicJwkProblem(): " + ((e && e.message) || e));
+      out = 'it is not a key that can be read';
+    }
+  }
+  if (!out) {
+    try {
+      canonicalJwk(jwk);
+    } catch (e) {
+      log.debug("Caught in publicJwkProblem(): " + ((e && e.message) || e));
+      out = 'it lacks a member its thumbprint needs';
+    }
+  }
+  log.debug("Leaving publicJwkProblem(). " + (out || 'public'));
+  return out;
+}
+
+/**
+ * The RFC 9278 thumbprint URI of a public key given as a JWK (an object or
+ * its JSON) or an SPKI PEM. The key is not kept.
+ *
+ * @param input - the JWK, its JSON, or a `PUBLIC KEY` PEM
+ * @returns `{ ok: true, uri }`, or `{ ok: false, why }`
+ */
+function publicKeyThumbprintUri(input) {
+  log.debug("Entering publicKeyThumbprintUri().");
+  let jwk = null;
+  let why = '';
+  if (input && typeof input === 'object') {
+    jwk = input;
+  } else {
+    const text = String(input == null ? '' : input).trim();
+    if (/^-----BEGIN PUBLIC KEY-----[\s\S]+-----END PUBLIC KEY-----$/
+      .test(text)) {
+      try {
+        // Through the two readers the inventory already lists.
+        jwk = doorPki.exportJwk(publicKeyOf(text));
+      } catch (e) {
+        log.debug("Caught in publicKeyThumbprintUri(): " +
+          ((e && e.message) || e));
+        why = 'the PEM is not an RSA, EC or OKP public key';
+      }
+    } else if (text.charAt(0) === '{') {
+      try {
+        jwk = JSON.parse(text);
+      } catch (e) {
+        log.debug("Caught in publicKeyThumbprintUri(): " +
+          ((e && e.message) || e));
+        why = 'it is not JSON';
+      }
+    } else {
+      why = 'it is neither a JWK nor an SPKI PEM';
+    }
+  }
+  if (!why) {
+    why = publicJwkProblem(jwk);
+  }
+  const out = why ? { ok: false, why: why }
+    : { ok: true, uri: jwkThumbprintUri(jwk) };
+  log.debug("Leaving publicKeyThumbprintUri(). " + (why || 'ok'));
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // A SIGNING KEY PAIR AS JWKs (2026-10-01), for an application's DID document:
 // the public half goes into the document and the private half is handed to
 // the caller once. Three algorithms, the ones a DID document's JsonWebKey2020
@@ -28864,6 +28973,8 @@ module.exports = {
   jwkThumbprint: jwkThumbprint,
   JWK_THUMBPRINT_URI_PREFIX: JWK_THUMBPRINT_URI_PREFIX,
   jwkThumbprintUri: jwkThumbprintUri,
+  publicJwkProblem: publicJwkProblem,
+  publicKeyThumbprintUri: publicKeyThumbprintUri,
   SIGNING_JWK_PAIR_ALGS: SIGNING_JWK_PAIR_ALGS,
   PQ_SIGNING_JWK_PAIR_ALGS: PQ_SIGNING_JWK_PAIR_ALGS,
   generateSigningJwkPair: generateSigningJwkPair,
