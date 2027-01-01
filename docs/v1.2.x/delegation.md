@@ -445,17 +445,45 @@ the access token. `scope` names what the access token carries and is left out
 when it carries nothing; an `id_token` comes back only when `openid`
 survives, which it does not on a token for another resource server
 (RFC 9068 section 2.2.3), and only when the token is about a person: a token
-a client got for itself is exchanged with no ID Token. Nor does an ID Token
-come with an exchange, or a refresh of one, whose subject is nobody the service
-knows: known is a person in the realm's directory, or one a declared issuer
-vouches for. `token_type` is `DPoP` when the exchange was made with a DPoP
-proof and `Bearer` otherwise.
+a client got for itself is exchanged with no ID Token. An ID Token
+comes only from a subject token the service verified: one it issued itself, a
+declared issuer's assertion, or a Kerberos ticket. In development mode a token
+from elsewhere is exchanged without being verified, and brings an access token
+and no ID Token, whoever it names; that access token says
+`"sts_unverified_subject": true`, and nothing refreshed or exchanged from it
+brings an ID Token either. [What such a token
+opens](#a-subject-nobody-verified) is below. A Kerberos ticket has nowhere to
+say it, so none is issued from such a token (`STS-OAUTH-1139`). Nor does a
+token about nobody the service knows bring an ID Token. A refresh keeps the
+`sub` of the first answer. `token_type` is `DPoP` when the exchange was made
+with a DPoP proof and `Bearer` otherwise.
+
+#### A subject nobody verified
+
+`"sts_unverified_subject": true` is on the access token itself, and in the
+answers of introspection and UserInfo about it.
+
+* **It approves nothing**, in either mode: not a sign-in request, a device
+  code, a share or an access request, and no other approval at `/account-api`
+  or `/admin-api` (`403`, `STS-ACCOUNT-0105` and `STS-API-0157`).
+* **In product mode it opens no API of Iya-STS**: `/account-api`,
+  `/admin-api`, `/report-api`, SCIM, Shared Signals, grant management, UMA's
+  protection API and the OpenID4VCI endpoints answer it `401`. Such a token
+  was issued in development mode, or on one that was. A remote PEP is told that
+  it is not active.
+* **In development mode** it opens the rest of those APIs as before.
 
 ### WS-Trust
 
 The token inside `OnBehalfOf` or `ActAs` is one this STS issued: a SAML 2.0
 or SAML 1.1 assertion, or a JWT in the `wsse:BinarySecurityToken` an RSTR
-carries one in.
+carries one in. Development mode also takes one it did not verify, and a token
+issued about its subject says so: a JWT in the claim
+`"sts_unverified_subject": true`, a SAML assertion in an attribute of that
+name. No Kerberos token is issued about them (`STS-WSTRUST-0095`). A relying
+party that does not know the claim or the attribute ignores it. Iya-STS reads
+it at every door: such a token brings no ID Token and starts no session, in
+this realm or in one that trusts it.
 What is issued is chosen by `wst:TokenType`:
 
 | `wst:TokenType` | Issued |

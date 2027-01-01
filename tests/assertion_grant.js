@@ -466,7 +466,7 @@ async function run(t) {
 
   t.log.info('=== the claims that may never reach an issued token ===');
   ['iss', 'sub', 'aud', 'exp', 'nbf', 'iat', 'jti', 'scope', 'cnf', 'typ',
-   'azp', 'client_id'].forEach(function (name) {
+   'azp', 'client_id', 'sts_unverified_subject'].forEach(function (name) {
     t.check(assertionGrant.PROTOCOL_CLAIMS.indexOf(name) >= 0,
             '`' + name + '` is stripped before an assertion\'s claims are ' +
             'copied onto a token');

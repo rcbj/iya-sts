@@ -469,31 +469,6 @@ function subjectForNameOrThrow(name) {
   return sub;
 }
 
-/**
- * Tells whether a name is a person's this service knows: one with an entry
- * that something besides an unverified token stands behind (#3711). Never
- * throws; where the directory cannot say, nobody is known.
- *
- * @param name - a username, or a subject
- * @returns false for nobody, and for an entry made only because an unverified
- *   token named it
- */
-function personIsEstablished(name) {
-  log.debug("Entering personIsEstablished().");
-  let known = false;
-  try {
-    known = !!(subjectResolver && name && (
-      typeof subjectResolver.establishedFor === 'function'
-        ? subjectResolver.establishedFor(String(name))
-        : subjectResolver.subjectFor(String(name))));
-  } catch (e) {
-    log.debug("Caught in personIsEstablished(): " + ((e && e.message) || e));
-    known = false;
-  }
-  log.debug("Leaving personIsEstablished(). " + known);
-  return known;
-}
-
 // ---------------------------------------------------------------------------
 // WHICH PERSON A NAME IS (#3215). THREE QUESTIONS, THREE FUNCTIONS, and a
 // caller picks the one it is asking:
@@ -12700,7 +12675,6 @@ module.exports = {
   setSubjectResolver: setSubjectResolver,
   hasSubjectResolver: hasSubjectResolver,
   subjectForName: subjectForName,
-  personIsEstablished: personIsEstablished,
   subjectForNameOrThrow: subjectForNameOrThrow,
   personKeyOf: personKeyOf,
   principalNameOf: principalNameOf,

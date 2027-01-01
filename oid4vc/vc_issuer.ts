@@ -2963,7 +2963,8 @@ class VcIssuer {
     log.debug("Entering VcIssuer.presentedIssuerToken(). where=" + where);
     const strict = !mode.acceptsUnverifiedIssuerTokens();
     const presented = dpop.presentedAccessToken(req, res, where,
-                                                { requireVerified: strict });
+                                                { requireVerified: strict,
+                                                  actsForSubject: true });
     if (!presented) {
       log.debug("Leaving VcIssuer.presentedIssuerToken(). Refused.");
       return null;

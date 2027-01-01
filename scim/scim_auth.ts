@@ -1455,7 +1455,7 @@ class ScimAuth {
 
     const shim = capturingResponse();
     const presented = dpop.presentedAccessToken(req, shim.res, 'the SCIM ' +
-        'endpoints');
+        'endpoints', { actsForSubject: true });
     if (!presented) {
       log.debug("Leaving ScimAuth.attemptBearer(). The shared access token " +
                 "check " +

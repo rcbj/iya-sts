@@ -301,6 +301,10 @@ class UmaClaims {
       }
       claims = verified.claims || {};
       issuer = String(verified.issuer || claims.iss || '');
+      if (claims.sts_unverified_subject === true) {
+        log.debug("Leaving UmaClaims.verifyClaimToken(). Not verified there.");
+        return refuse('its issuer says that it did not verify its subject');
+      }
     }
     const sub = String(claims.sub || '');
     const subject = /^urn:uuid:/i.test(sub) ? sub

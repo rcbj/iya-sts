@@ -189,6 +189,7 @@ function assertIssued(r, what) {
   log.debug("Leaving assertIssued().");
 }
 
+// Answers Alice's subject.
 async function exchanges() {
   log.debug("Entering exchanges().");
   log.info("=== E. RFC 8693 token exchange responses ===");
@@ -231,6 +232,7 @@ async function exchanges() {
     assert.ok(r.json.id_token, "an id_token: " + r.text.slice(0, 400));
   });
   log.debug("Leaving exchanges().");
+  return claimsOf(subjectToken).sub;
 }
 
 // A token about a client and no person comes with no ID Token (#3705).
@@ -273,54 +275,108 @@ async function clientsOwn() {
   log.debug("Leaving clientsOwn().");
 }
 
-// An exchange about nobody this service knows comes with no ID Token (#3711).
-// Product refuses the token, which it cannot verify.
-async function aboutNobody() {
-  log.debug("Entering aboutNobody().");
-  log.info("=== N. an exchange about nobody known is given no ID Token ===");
+// The JWT that `/sts` issues CLIENT about whoever `token` names, or "" where
+// it refuses.
+async function wsTrustJwt(token) {
+  log.debug("Entering wsTrustJwt().");
+  const trust = "http://docs.oasis-open.org/ws-sx/ws-trust/200512";
+  const type = "urn:ietf:params:oauth:token-type:jwt";
+  const response = await fetch(realmBase + "/sts", { method: "POST",
+    headers: { "Content-Type": "application/soap+xml" },
+    body: '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" ' +
+      'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-' +
+      'wssecurity-secext-1.0.xsd"><s:Header><wsse:Security>' +
+      "<wsse:UsernameToken><wsse:Username>" + CLIENT + "</wsse:Username>" +
+      "<wsse:Password>" + SECRET + "</wsse:Password></wsse:UsernameToken>" +
+      "</wsse:Security></s:Header><s:Body><wst:RequestSecurityToken " +
+      'xmlns:wst="' + trust + '"><wst:RequestType>' + trust + "/Issue" +
+      "</wst:RequestType><wst:TokenType>" + type + "</wst:TokenType>" +
+      '<wsp:AppliesTo xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/' +
+      'policy"><wsa:EndpointReference xmlns:wsa="http://www.w3.org/2005/08/' +
+      'addressing"><wsa:Address>https://' + CLIENT + ".example</wsa:Address>" +
+      "</wsa:EndpointReference></wsp:AppliesTo><wst:OnBehalfOf>" +
+      '<wsse:BinarySecurityToken ValueType="' + type + '">' + token +
+      "</wsse:BinarySecurityToken></wst:OnBehalfOf>" +
+      "</wst:RequestSecurityToken></s:Body></s:Envelope>" });
+  const text = await response.text();
+  log.debug("Leaving wsTrustJwt(). " + response.status);
+  return response.status === HttpStatus.OK
+    ? (/BinarySecurityToken[^>]*>([^<]+)</.exec(text) || [])[1] || "" : "";
+}
+
+// An exchange comes with an ID Token only where this service verified the
+// subject token, whether that names nobody known (#3711) or Alice, and a
+// refresh keeps its subject. Product refuses the token, which it cannot verify.
+async function notVerified(aliceSub) {
+  log.debug("Entering notVerified().");
+  log.info("=== N. a token not verified brings no ID Token ===");
   const part = function (o) {
     return Buffer.from(JSON.stringify(o), "utf8").toString("base64url");
   };
-  const elsewhere = part({ alg: "none", typ: "JWT" }) + "." + part({
-    iss: "https://elsewhere.example", sub: "nobody-" + REALM,
-    username: "stranger-" + REALM, scope: "openid",
-    exp: Math.floor(Date.now() / 1000) + 600 }) + ".";
-  const none = function (r) {
-    if (r.status === HttpStatus.BAD_REQUEST) {
-      assert.strictEqual(r.json.error, "invalid_request", r.text);
-      assert.ok(/cannot verify|can verify/.test(r.json.error_description),
-                r.text.slice(0, 400));
-      return;
+  const stranger = "nobody-" + REALM;
+  for (const [whom, sub, username] of [
+    ["nobody known", stranger, "stranger-" + REALM],
+    ["Alice, by subject", aliceSub, undefined],
+    ["Alice, by name", stranger + "-2", ALICE]]) {
+    const elsewhere = part({ alg: "none", typ: "JWT" }) + "." + part({
+      iss: "https://elsewhere.example", sub: sub, username: username,
+      scope: "openid", exp: Math.floor(Date.now() / 1000) + 600 }) + ".";
+    const none = function (r) {
+      if (r.status === HttpStatus.BAD_REQUEST) {
+        assert.strictEqual(r.json.error, "invalid_request", r.text);
+        assert.ok(/can verify/.test(r.json.error_description),
+                  r.text.slice(0, 400));
+        return;
+      }
+      assertIssued(r, "N");
+      assert.strictEqual(claimsOf(r.json.access_token).sub, sub);
+      assert.ok(/\bopenid\b/.test(r.json.scope), r.text.slice(0, 400));
+      assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+    };
+    const answers = [];
+    for (const extra of [{}, { scope: "openid" }, { requested_token_type:
+      "urn:ietf:params:oauth:token-type:id_token" }]) {
+      answers.push(await exchange(elsewhere, extra));
     }
-    assertIssued(r, "N");
-    assert.strictEqual(claimsOf(r.json.access_token).sub, "nobody-" + REALM);
-    assert.ok(/\bopenid\b/.test(r.json.scope), r.text.slice(0, 400));
-    assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
-  };
-  const answers = [];
-  for (const extra of [{}, { scope: "openid" }, { requested_token_type:
-    "urn:ietf:params:oauth:token-type:id_token" }]) {
-    answers.push(await exchange(elsewhere, extra));
+    check("N1. " + whom + ", by its own scope, by openid and by " +
+          "requested_token_type: no id_token", function () {
+      answers.forEach(none);
+    });
+    const kept = await exchange(elsewhere, { requested_token_type:
+      "urn:ietf:params:oauth:token-type:refresh_token" });
+    const issued = kept.status === HttpStatus.OK;
+    const renewed = issued ? await token({ grant_type: "refresh_token",
+      client_id: CLIENT, client_secret: SECRET,
+      refresh_token: String(kept.json.refresh_token) }) : null;
+    const onward = issued ? await exchange(renewed.json.access_token) : null;
+    check("N2. " + whom + ", nor with a refresh token, nor from its refresh, " +
+          "which keeps the subject, nor from an exchange of that",
+          function () {
+      none(kept);
+      if (issued) {
+        assert.strictEqual(renewed.status, HttpStatus.OK, renewed.text);
+        assert.strictEqual(claimsOf(renewed.json.access_token).sub, sub);
+        assert.ok(!renewed.json.id_token, "no id_token: " +
+                  renewed.text.slice(0, 400));
+        none(onward);
+      }
+    });
+    const about = [await wsTrustJwt(elsewhere),
+                   issued ? await wsTrustJwt(kept.json.access_token) : ""];
+    const traded = [];
+    for (const jwt of about.filter(Boolean)) {
+      traded.push(await exchange(jwt, { scope: "openid" }));
+    }
+    check("N3. " + whom + ", nor from a WS-Trust token about them",
+          function () {
+      assert.strictEqual(traded.length, issued ? 2 : 0);
+      traded.forEach(function (r) {
+        assertIssued(r, "N");
+        assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
+      });
+    });
   }
-  check("N1. by its own scope, by openid and by requested_token_type: no " +
-        "id_token", function () {
-    answers.forEach(none);
-  });
-  const kept = await exchange(elsewhere, { requested_token_type:
-    "urn:ietf:params:oauth:token-type:refresh_token" });
-  const renewed = kept.status === HttpStatus.OK && kept.json.refresh_token
-    ? await token({ grant_type: "refresh_token", client_id: CLIENT,
-      client_secret: SECRET, refresh_token: kept.json.refresh_token }) : null;
-  check("N2. nor with a refresh token, nor from its refresh", function () {
-    none(kept);
-    if (kept.status === HttpStatus.OK) {
-      assert.ok(renewed, "a refresh token: " + kept.text.slice(0, 400));
-      assert.strictEqual(renewed.status, HttpStatus.OK, renewed.text);
-      assert.ok(renewed.json.access_token && !renewed.json.id_token,
-                "no id_token: " + renewed.text.slice(0, 400));
-    }
-  });
-  log.debug("Leaving aboutNobody().");
+  log.debug("Leaving notVerified().");
 }
 
 async function test() {
@@ -374,10 +430,10 @@ async function test() {
     await ok(realmApi + "/consent/grant-global-consent",
              { client: CLIENT, scope: one }, "consented " + one);
   }
-  await exchanges();
+  const aliceSub = await exchanges();
   await clientsOwn();
-  await aboutNobody();
-  assert.ok(checks >= 9, "only " + checks + " of 9 checks ran; a section " +
+  await notVerified(aliceSub);
+  assert.ok(checks >= 16, "only " + checks + " of 16 checks ran; a section " +
             "has stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

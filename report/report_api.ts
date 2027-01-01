@@ -809,6 +809,14 @@ function reportAuthenticateToken(req: any, res: any, presentation: any,
     log.debug("Leaving reportAuthenticateToken(). Session ended.");
     return null;
   }
+  if (TokenStanding.unverifiedRefused(claims,
+      String(require('../common/realms').currentId()), asked)) {
+    reportUnauthenticated(res, 'STS-REPORT-0066', 'invalid_token',
+      'That access token was issued about somebody its issuer did not ' +
+      'verify (sts_unverified_subject).');
+    log.debug("Leaving reportAuthenticateToken(). An unverified subject.");
+    return null;
+  }
   if (standing === 'registration') {
     // Its own code and row, as `/admin-api` has it (#1395); the caller is
     // told what a revoked token's is.

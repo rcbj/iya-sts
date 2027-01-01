@@ -4667,18 +4667,31 @@ has say what was granted. The issuance policy is still asked about the ID
 Token for that scope (`issuanceKindsOf()`), so who is refused an access token
 did not change. `tests/client_no_id_token.js`.
 
-**Nor has an exchange about nobody this service knows (#3711).** Development
-exchanges a token it cannot verify, and it may name anybody. The exchange asks
-`exchangeAboutNobody()` before it records the subject, and `about_nobody` goes
-to `aboutPerson()` and into the refresh token (inside the JWE), so no refresh
-brings an ID Token either. **Known** is a person with an entry in the realm, a
-client's own subject resolved to one (`personBehind()`), and whoever a declared
-issuer's assertion or a Kerberos ticket names. Recording the subject makes an
-entry in development, as every accepted name does; it says it was made for
-such a token (`TOLD_ONLY_NOTE` in `ldap/ldap_server.js`), and until something
-else is written beside that it is nobody known, so the same token presented
-twice is answered alike. The access token is the same.
-`tests/unknown_subject_no_id_token.js`.
+**Nor has an exchange about nobody this service knows (#3711), or of a subject
+token it did not verify, whoever that names.** An ID Token says that somebody
+signed in, and only a verified token shows it. Development exchanges a token it
+cannot verify: the access token is issued with the subject the token gave, and
+says `sts_unverified_subject`, as the refresh token does inside its JWE. That
+claim is what carries it on: `aboutPerson()` is told by whatever is refreshed
+or exchanged from either. A claim rather than the token register, which may no
+longer hold the row; a claim set and an assertion cannot state it
+(`withoutAgentClaims()`, `PROTOCOL_CLAIMS`). **It is read off whatever is
+presented here**: a JWT or an assertion of this service's own `/sts` says it
+too, and so may a declared issuer's, which the RFC 7523 and RFC 7522 grants
+and an exchange (`exchange_assertions.ts`, `unverified`) carry on. **A
+Kerberos ticket cannot say it, so `kerberosExchangeToken()` issues none**
+(`STS-OAUTH-1139`). `ws-trust/CLAUDE.md` argues the other doors, and
+`common/CLAUDE.md` (`token_standing.ts`, `approving_acts.ts`) what such a
+token opens. **A new door that acts for the person a token names passes
+`actsForSubject` to `dpop.presentedAccessToken()`**, which refuses one in
+product (`STS-OAUTH-1140`); whatever is signed about its subject carries the
+claim on. Of a verified token
+`exchangeAboutNobody()` asks whether anybody is known: a person with an entry
+in the realm, a client's own subject resolved to one (`personBehind()`), or
+whoever a declared issuer's assertion or a Kerberos ticket names. **A refresh
+keeps the subject of the first answer** (`refreshedPerson()`): the name beside
+a subject that is no entry's may be a person's, with a subject of their own.
+`tests/verified_subject_id_token.js`, `tests/unknown_subject_no_id_token.js`.
 
 ## THERE ARE EXACTLY TWO PLACES THIS MODULE HANDS BACK SEVERAL CREDENTIALS AT ONCE, AND BOTH NOW SAY SO (2026-09-05)
 

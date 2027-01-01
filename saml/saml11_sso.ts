@@ -234,6 +234,7 @@ import cacheRegistry = require('../common/cache_registry');
 import gate = require('../common/issuance_gate');
 // The one assertion writer for this version. See decision 7.
 import saml11 = require('./saml11');
+import AssertionSubject = require('./assertion_subject');
 // The SLUG, and ONLY the slug. This is a require from the 1.1 profile to the
 // 2.0 one and it is deliberate rather than convenient: the slug is a HANDLE FOR
 // AN APPLICATION, and `/saml2/metadata/app-1a2b3c` and
@@ -3357,6 +3358,11 @@ class Saml11Sso {
       }
       released = policy.session;
     }
+    // WHAT AN ANSWER TO SOMEBODY WHO DID NOT AUTHENTICATE SAYS OF ITSELF: its
+    // subject was not verified (`assertion_subject.ts`), so no reader here
+    // signs anybody in on it, whichever realm asked for it or trusts it.
+    const unproved = released ? [] : [{ name: AssertionSubject.UNVERIFIED,
+      value: 'true', namespace: AssertionSubject.UNVERIFIED_NAMESPACE }];
     // Whoever the session is of, and in development whoever is named.
     const asked = this.subjectOf(query);
     const whom = released || asked ? await samlCells.subjectNow(released
@@ -3469,7 +3475,8 @@ class Saml11Sso {
         confirmationMethod: CONFIRMATION_BEARER,
         // An AuthenticationQuery asks for the AuthenticationStatement alone;
         // passing no attributes is what leaves the attribute statement out.
-        attributes: [],
+        // Beside it, only that whoever asked did not authenticate.
+        attributes: unproved,
         sign: this.settingFor(rpId, 'saml11.signAssertion')
       });
       this.rememberAssertion(assertion);
@@ -3501,7 +3508,7 @@ class Saml11Sso {
       attributes: this.attributesFor(user, '', now).filter((a) => {
         return a.name !== 'authenticationmethod' &&
                a.name !== 'authenticationinstant';
-      }),
+      }).concat(unproved),
       sign: this.settingFor(rpId, 'saml11.signAssertion')
     });
     this.rememberAssertion(assertion);

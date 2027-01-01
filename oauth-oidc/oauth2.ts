@@ -147,6 +147,7 @@ import clientAuth = require('./client_auth');
 // and never the reverse.
 import assertionGrant = require('./assertion_grant');
 import TokenOrigins = require('./token_origins');
+import TokenStanding = require('../common/token_standing');
 // RFC 7591 SECTION 2.3 (2026-09-13). A LIBRARY (rule 3) that registers no
 // route: it decides whether a software statement is trusted and what it fixes,
 // and the registration endpoint below answers.
@@ -4668,6 +4669,11 @@ class OAuth2Server {
     }
     // The other clients it descends from (#3426, `originClientsOf()`).
     TokenOrigins.stamp(payload, opts.origin_clients);
+    // Its subject came from a token this service did not verify, which is
+    // so for whatever is exchanged from this one (`aboutPerson()`).
+    if (opts.unverified_subject) {
+      payload.sts_unverified_subject = true;
+    }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
     // whatever was granted; it now arrives as any other section 5.4 claim
@@ -5185,9 +5191,11 @@ class OAuth2Server {
       // THE GRANT LIMITS ARE COUNTED AGAINST (#432 phase 5), inside the JWE,
       // carried unchanged through every refresh — see accessToken().
       limits_grant: opts.limits_grant ? String(opts.limits_grant) : undefined,
-      // Exchanged from a token about nobody this service knows (#3711),
-      // inside the JWE: no refresh of it comes with an ID Token either.
+      // Exchanged from a token about nobody this service knows (#3711), or
+      // from one it did not verify, inside the JWE: no refresh of it comes
+      // with an ID Token either.
       about_nobody: opts.about_nobody ? true : undefined,
+      sts_unverified_subject: opts.unverified_subject ? true : undefined,
       // THE CLIENT INSTANCE (#229, draft-ietf-oauth-attestation-based-
       // client-auth section 10.3): where the Token Request carried a verified
       // client attestation, the refresh token is bound to the attested key,
@@ -5551,10 +5559,10 @@ class OAuth2Server {
   // workload. A subject told to one client only is the person behind it
   // (`personBehind()`).
   //
-  // NOR IS SOMEBODY THIS SERVICE DOES NOT KNOW (#3711). In development a token
-  // nobody can verify may be exchanged, and it may name anybody. The exchange
-  // says so (`about_nobody`, from `exchangeAboutNobody()`), and the refresh
-  // token of one carries it on.
+  // NOR IS SOMEBODY THIS SERVICE DOES NOT KNOW (#3711), OR KNOWS ONLY FROM A
+  // TOKEN IT DID NOT VERIFY, whoever that token names: development exchanges
+  // one, and nothing shows that the person signed in. The exchange says so
+  // (`about_nobody`, `unverified_subject`), and what it issues carries it on.
   //
   // The `openid` scope stays on the access token and in the answer's `scope`:
   // it is what was granted (RFC 6749 section 5.1), and it opens UserInfo,
@@ -5565,12 +5573,13 @@ class OAuth2Server {
    *
    * @param opts - the grant's facts, as `idToken()` is given them
    * @returns false for a client or a workload acting as itself, and for a
-   *   subject that is nobody this service knows
+   *   subject that is nobody this service knows, or that no verified token
+   *   names
    */
   private aboutPerson(opts: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.aboutPerson().");
-    if (opts.about_nobody) {
+    if (opts.about_nobody || opts.unverified_subject) {
       log.debug("Leaving OAuth2Server.aboutPerson(). Nobody known.");
       return false;
     }
@@ -7842,30 +7851,23 @@ class OAuth2Server {
     return Object.assign(userFor(claims.username), sub ? { sub: sub } : {});
   }
 
-  // WHETHER AN EXCHANGE IS ABOUT NOBODY THIS SERVICE KNOWS (#3711). Known is:
-  //   * a person with an entry in this realm, by the token's subject or by the
-  //     name beside it. An entry made only because an unverified token named
-  //     somebody is no such person (`helpers.personIsEstablished()`), so the
-  //     same token presented twice is answered alike;
-  //   * the person behind a subject only one client is told, and whoever a
-  //     declared issuer's assertion or a Kerberos ticket names. The caller has
-  //     found those and does not ask.
+  // WHETHER A VERIFIED TOKEN IS ABOUT NOBODY THIS SERVICE KNOWS (#3711). Known
+  // is a person with an entry in this realm, by the token's subject or by the
+  // name beside it. The person behind a subject only one client is told, and
+  // whoever a declared issuer's assertion or a Kerberos ticket names, the
+  // caller has found and does not ask about; nor does it ask about a token
+  // that was not verified, which shows nobody's sign-in, whoever it names.
   // A client, an agent or a workload is `aboutPerson()`'s, and not this one's.
   // In a process with no directory a token of its own is taken at its word.
-  private exchangeAboutNobody(claims: Json, verified: boolean): boolean {
+  private exchangeAboutNobody(claims: Json): boolean {
     const { log, hasSubjectResolver } = this.deps;
     log.debug("Entering OAuth2Server.exchangeAboutNobody().");
     const sub = String((claims && claims.sub) || '');
     const username = String((claims && claims.username) || '');
-    if (!this.aboutPerson({ sub: sub, username: username })) {
-      log.debug("Leaving OAuth2Server.exchangeAboutNobody(). No person.");
-      return false;
-    }
-    const known = hasSubjectResolver()
-      ? [username, sub].some(function (one: string): boolean {
-        return helpers.personIsEstablished(one);
-      })
-      : verified && !!username;
+    const known = !this.aboutPerson({ sub: sub, username: username }) ||
+      (hasSubjectResolver()
+        ? !!(helpers.subjectForName(username) || helpers.subjectForName(sub))
+        : !!username);
     log.debug("Leaving OAuth2Server.exchangeAboutNobody(). " + !known);
     return !known;
   }
@@ -8064,8 +8066,10 @@ class OAuth2Server {
   // token's SUBJECT and not from the username beside it: a person renamed since
   // the grant is found under their new name, and one deleted since it — or
   // deleted and re-created under the same name, which is a different subject —
-  // is nobody, and the refresh is refused. A refresh token whose subject is not
-  // a person's (a client's, an exchange's) is minted as it always was.
+  // is nobody, and the refresh is refused. ANY OTHER SUBJECT (a client's, an
+  // exchange's) IS KEPT AS THE TOKEN SAYS IT, whatever name stands beside it:
+  // that name's own subject is another one, and the first answer did not name
+  // it.
   /**
    * Returns the person a refresh token's next generation is minted for, found
    * by the token's subject rather than its username.
@@ -8086,7 +8090,8 @@ class OAuth2Server {
       // A client has no name of a person's, whatever name stands beside its
       // subject.
       return claims.username && !this.clientNamedBy(sub)
-        ? userFor(claims.username) : { sub: sub || 'urn:sts:exchanged' };
+        ? Object.assign(userFor(claims.username), sub ? { sub: sub } : {})
+        : { sub: sub || 'urn:sts:exchanged' };
     }
     const name = nameForSubject(sub);
     const user = name ? userFor(name) : null;
@@ -8099,7 +8104,8 @@ class OAuth2Server {
     // entry's: an alias left by a create race (`ldap_server.js`'s
     // `mergeCreateRace()`) still names this person, and a relying party that
     // links on `sub` must see the same value on every refresh — OIDC Core 12.2.
-    return /^urn:uuid:/i.test(sub) ?
+    // A subject no verified token named is kept in the old form too.
+    return /^urn:uuid:/i.test(sub) || claims.sts_unverified_subject === true ?
       Object.assign({}, user, { sub: sub }) : user;
   }
 
@@ -10059,7 +10065,7 @@ class OAuth2Server {
    * Issues the Kerberos token a token exchange asked for.
    *
    * @param c - `{ req, body, client, subject, subjectKerberos, act,
-   *   audiences, decision, base }`
+   *   unverifiedSubject, audiences, decision, base }`
    * @returns `{ token, response }`, or `{ error, code, description }`
    */
   async kerberosExchangeToken(c: Json): Promise<Json> {
@@ -10075,6 +10081,15 @@ class OAuth2Server {
                description: 'A Kerberos token is answered with its session ' +
                             'key, which is sent only over TLS; this request ' +
                             'arrived without it.' };
+    }
+    // A ticket has nowhere to say that its subject was not verified, and
+    // this service accepts one for its own SPN as that person's sign-in.
+    if (c.unverifiedSubject) {
+      log.debug("Leaving OAuth2Server.kerberosExchangeToken(). Not a " +
+                "verified subject.");
+      return { error: 'invalid_request', code: 'STS-OAUTH-1139',
+               description: 'A Kerberos token is issued only from a ' +
+                            'subject_token that was verified.' };
     }
     const audiences = (c.audiences || []).map(String);
     if (audiences.length !== 1) {
@@ -15643,6 +15658,10 @@ class OAuth2Server {
     if (values && values.length) {
       payload[claimName] = values;
     }
+    // Said again of a subject nobody verified: this is a statement about one.
+    if (TokenStanding.unverified(claims)) {
+      payload.sts_unverified_subject = true;
+    }
     const registered: Json = clientId
       ? (applications.clientConfigOf(clientId) || {}) : {};
     const alg = String(registered.id_token_signed_response_alg ||
@@ -15914,6 +15933,11 @@ class OAuth2Server {
     body.sub = self.subjectFor(claims.client_id, claims.sub || user.sub,
                                claims.sid ||
                                  stats.sessionIdOfJti(claims.jti));
+    // What the token says of its subject, this answer says too: nobody
+    // verified it.
+    if (TokenStanding.unverified(claims)) {
+      body.sts_unverified_subject = true;
+    }
     logArtifact('UserInfo response', 'as returned', body);
 
     // Section 5.3.2: the response is JSON unless the client registered a
@@ -19490,7 +19514,9 @@ class OAuth2Server {
         // The grant its details' limits are counted against (#432 phase 5),
         // so a renewed token is the same budget.
         limits_grant: claims.limits_grant || undefined,
-        about_nobody: claims.about_nobody === true || undefined
+        about_nobody: claims.about_nobody === true || undefined,
+        unverified_subject: claims.sts_unverified_subject === true ||
+                            undefined
       });
       // And the grant lives as long as what was just minted under it.
       if (claims.grant_id) {
@@ -19956,6 +19982,9 @@ class OAuth2Server {
         audience: self.audienceClaim(requestedResources),
         resources: requestedResources,
         assertionClaims: carried,
+        // Its issuer says that it did not verify the subject.
+        unverified_subject: (checked.claims || {}).sts_unverified_subject ===
+          true || undefined,
         authorization_details: grantIdentifiers(requestedDetails, subject),
         grant: assertionGrant.GRANT_TYPE
       });
@@ -20170,6 +20199,8 @@ class OAuth2Server {
         audience: self.audienceClaim(requestedResources),
         resources: requestedResources,
         assertionClaims: carried,
+        unverified_subject:
+          !!(checked.attributes || {}).sts_unverified_subject || undefined,
         authorization_details: grantIdentifiers(requestedDetails, subject),
         grant: samlAssertionGrant.GRANT_TYPE
       });
@@ -21265,11 +21296,15 @@ class OAuth2Server {
       // `assertionSubject()`), with what vouched for it.
       // A Kerberos subject was recorded where it was accepted (#658).
       // Asked before it is recorded, which makes an entry in development.
-      const aboutNobody = !subjectAssertion && !subjectKerberos &&
-        !behind.person && self.exchangeAboutNobody(subject, subjectVerified);
+      const aboutNobody = subjectVerified && !subjectAssertion &&
+        !subjectKerberos && !behind.person && self.exchangeAboutNobody(subject);
+      // Whether the subject is from a token nobody verified: this one, or the
+      // one that a token of this realm's own was issued from.
+      const unverifiedSubject = !subjectVerified || (subjectAssertion
+        ? !!subjectAssertion.unverified
+        : !subjectKerberos && subject.sts_unverified_subject === true);
       if (!subjectAssertion && !subjectKerberos) {
         stats.recordAuthentication({
-          toldOnly: aboutNobody,
           presented: subject.username || subject.sub || 'urn:sts:exchanged',
           protocol: 'OAuth 2.0', method: 'token exchange (RFC 8693)',
           sub: subject.sub || '', client_id: client.client_id,
@@ -21723,6 +21758,7 @@ class OAuth2Server {
         const minted = await self.kerberosExchangeToken({
           req: req, body: body, client: client, subject: subject,
           subjectKerberos: subjectKerberos, act: act,
+          unverifiedSubject: unverifiedSubject,
           audiences: issuedAudiences, decision: decision, base: base });
         if (minted.error) {
           errorCodes.mark(res, minted.code);
@@ -21839,6 +21875,7 @@ class OAuth2Server {
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
           about_nobody: aboutNobody || undefined,
+          unverified_subject: unverifiedSubject || undefined,
           about_person: behind.person || undefined,
           about_username: behind.username || undefined,
           user: self.exchangedUser(subject),
@@ -22999,6 +23036,9 @@ class OAuth2Server {
       // token has no authentication behind it, for RFC 9068 section 2.2.1's
       // reason.
       acr: claims.acr, auth_time: claims.auth_time,
+      // That nobody verified its subject, for a resource server that cannot
+      // read an opaque token. Absent on every other.
+      sts_unverified_subject: claims.sts_unverified_subject,
       // #164 phase 6: the registered device the token was issued from, as
       // the token itself states it — so a resource server that introspects
       // learns what one reading the JWT does.
