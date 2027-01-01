@@ -50,7 +50,7 @@
 // with no post-quantum exemption (`conformance_suite.js`, THE CLASSICAL
 // TWINS). A `direct_post.jwt` twin also offers only ECDH-ES
 // (`oid4vp.responseEncryptionKeyAlgs`): the default still publishes
-// HPKE-10-KE, an AKP key, and the suite warns WarnOnUnusableJwksKeys,
+// HPKE-12-KE, an AKP key, and the suite warns WarnOnUnusableJwksKeys,
 // which the twin's ledger no longer excuses.
 //
 // OWNED HERE (local: true): this repository's Verifier.
@@ -229,7 +229,7 @@ async function prepare(plan) {
     settings.push(["oid4vp.mdocNamespace", "org.iso.18013.5.1"]);
   }
   // See the header: signing post-quantum off does not drop the encrypted
-  // response's HPKE-10-KE key. ECDH-ES is the key HAIP requires.
+  // response's HPKE-12-KE key. ECDH-ES is the key HAIP requires.
   if (plan.classical && plan.responseMode === "direct_post.jwt") {
     settings.push(["oid4vp.responseEncryptionKeyAlgs", "ECDH-ES"]);
   }

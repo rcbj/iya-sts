@@ -120,7 +120,7 @@
     "text": "El nombre DNS que el certificado del verificador lleva en su subjectAltName y que nombra el Client Identifier x509_san_dns (OpenID4VP 1.0 sección 5.9.3). DEBE ser el host de la Response URI, lo que comprueba una cartera que por lo demás no confía en el verificador, así que se rechaza una solicitud cuya Response URI esté en otro host. VACÍO, el predeterminado: el host de global.publicBaseUrl cuando está fijado; si no — solo en desarrollo — el host al que llegó la solicitud. El modo producto nunca certifica una cabecera Host: quien la enviara elegiría adónde envía las presentaciones una solicitud firmada y de confianza."
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "El algoritmo JWS con el que se firma un Request Object con el Client Identifier x509_san_dns o x509_hash, y por tanto la clave del dominio sobre la que se emite el certificado del verificador. ES256 por defecto, que OpenID4VC HAIP exige que una cartera acepte. También se ofrecen los algoritmos poscuánticos y compuestos, para una cartera que los acepte; oid4vc.walletCompatibility los rechaza, y también keys.postQuantumSigning desactivado."
   },
   "oid4vp.verifierAttestation|description": {
@@ -220,7 +220,7 @@
     "text": "Cómo responde una cartera a un inicio de sesión mediante la Digital Credentials API (OpenID4VP Appendix A): dc_api.jwt — cifrado (ECDH-ES) para una clave que solo tiene este inicio de sesión, de modo que el script de la página transporta un JWE — o dc_api, en claro, para una cartera que no puede cifrar."
   },
   "oid4vp.responseEncryptionKeyAlgs|description": {
-    "en": "6b36da5bfb73147f",
+    "en": "0ff51a8ead73a3bc",
     "text": "Las claves efímeras que una solicitud direct_post.jwt o dc_api.jwt ofrece en `client_metadata.jwks`, en orden — una clave por algoritmo, creada para esa única transacción y guardada sellada en ella. La cartera cifra para una que admita. El valor predeterminado ofrece primero el híbrido X-Wing (HPKE-10-KE, ML-KEM-768 + X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11), para que una cartera que pueda proteger la respuesta frente a un futuro adversario cuántico lo haga, y en segundo lugar la clave ECDH-ES P-256 que exige OpenID4VC HAIP, para que toda cartera HAIP aún pueda. Omitir ECDH-ES rechaza a toda cartera que solo tenga ese; una lista vacía se interpreta como ECDH-ES solo."
   },
   "oid4vp.requireStatusReference|description": {

@@ -1397,7 +1397,8 @@ class Est {
 
   // The key algorithm a /serverkeygen template asks for: the template key's own
   // when this service generates that algorithm, and otherwise the profile's
-  // sensible default — RSA for key encipherment, P-256 for everything else.
+  // sensible default — RSA for key encipherment, P-384 for everything else
+  // (#3753). P-256 stays a key the template can name.
   // An RSA size under the realm's floor for the profile is RAISED to the
   // smallest it admits (#2602): RFC 7030 section 4.4.1.1 makes the template a
   // hint, and a key this service generates it chooses, so it never makes one
@@ -1406,7 +1407,7 @@ class Est {
   /**
    * Returns the key algorithm a `serverkeygen` template asks for: the template
    * key's own when this service generates it, else RSA for key encipherment and
-   * P-256 for everything else.
+   * P-384 for everything else.
    *
    * @param csr - the parsed template request
    * @param profile - the profile
@@ -1418,7 +1419,7 @@ class Est {
     const ids = stsCrypto.certificateKeyAlgorithmIds();
     const alg = ids.indexOf(String(csr.keyAlg)) >= 0
       ? String(csr.keyAlg)
-      : (profile === 'key-encipherment' ? 'rsa-2048' : 'ec-p256');
+      : (profile === 'key-encipherment' ? 'rsa-2048' : 'ec-p384');
     const admitted = core.admittedKeyAlg(profile, alg);
     log.debug("Leaving Est.serverKeyAlgorithm(). " + admitted);
     return admitted;

@@ -33,9 +33,9 @@ minutes.
 
 **Post-quantum with no configuration:**
 
-* **TLS key exchange** on every listener, LDAPS included: the hybrid groups
-  `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are offered
-  first.
+* **TLS key exchange** on every listener, LDAPS included:
+  `SecP384r1MLKEM1024` is offered first. `X25519MLKEM768` and
+  `SecP256r1MLKEM768` stay selectable.
 * **Passkeys:** registration requests ML-DSA-87, ML-DSA-65 and ML-DSA-44
   before any classical algorithm, so an authenticator that can make an
   ML-DSA passkey makes one.
@@ -78,7 +78,7 @@ post-quantum signature side by side.
 
 | Use case | Post-quantum | Hybrid | Default | Standards | Settings | More |
 |---|---|---|---|---|---|---|
-| TLS key exchange (every listener, LDAPS included) | ML-KEM groups | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | **On, hybrid first** | RFC 10024; OpenSSL 3.5 | `tls.groups`, `tls.pqcOnly` | [TLS](tls.md) |
+| TLS key exchange (every listener, LDAPS included) | ML-KEM groups | `SecP384r1MLKEM1024` (default); `X25519MLKEM768` and `SecP256r1MLKEM768` stay selectable | **On, P-384 hybrid first** | RFC 10024; OpenSSL 3.5 | `tls.groups`, `tls.pqcOnly` | [TLS](tls.md) |
 | TLS certificates | ML-DSA-44/65/87 | RSA and ML-DSA certificates side by side | RSA | FIPS 204, RFC 9881 | `tls.certificateAlgorithms`, `tls.signatureAlgorithms` | [TLS](tls.md) |
 
 ### Tokens and protocol messages
@@ -134,20 +134,20 @@ post-quantum signature side by side.
 | OpenID4VCI: `dc+sd-jwt` and `jwt_vc_json` | every asymmetric JWS algorithm: ML-DSA, SLH-DSA | the seven JOSE composites | ES384 | RFC 9964 | `oid4vci.credentialSigningAlgorithm` | [OpenID4VCI](oid4vci.md#post-quantum-support) |
 | VC API `vc+jwt` and `vc+sd-jwt` | ML-DSA-44/65/87 issuers; ML-DSA and SLH-DSA verified | an issuer for each of the seven JOSE composites | ECDSA; a post-quantum issuer is named by the caller | RFC 9964, draft-ietf-jose-pq-composite-sigs | `keys.postQuantumSigning` | [VC API](vc-api.md#post-quantum-support) |
 | Federation partners' ID Tokens and this service's federation keys | ML-DSA, SLH-DSA (AKP partner keys) | the seven JOSE composites | Accepted while post-quantum signing is on | RFC 9964 | `federation.jwtAlgorithms`, `keys.postQuantumSigning` | [Federation](federation.md#post-quantum-support) |
-| Data Integrity credentials (VC API, status lists, zcap) | `mldsa44-jcs-2024`, `slhdsa128-jcs-2024` | — (no hybrid cryptosuite exists) | ECDSA | W3C Quantum-Resistant Cryptosuites (draft) | `vc.cryptosuites` | [Verifiable credentials](verifiable-credentials.md) |
+| Data Integrity credentials (VC API, status lists, zcap) | `mldsa44-jcs-2024`, `slhdsa128-jcs-2024` | — (no hybrid cryptosuite exists) | ECDSA; a zcap is `mldsa44-jcs-2024`; `bbs-2023` only when named | W3C Quantum-Resistant Cryptosuites (draft) | `vc.cryptosuites` | [Verifiable credentials](verifiable-credentials.md) |
 | `vc+cose` credentials | ML-DSA-44/65/87: verified while post-quantum signing is on; the VC API issues only where `cose.algorithms` names one | the five COSE composites, the same way | classical | RFC 9964; draft-ietf-jose-pq-composite-sigs-07 | `cose.algorithms`, `keys.postQuantumSigning` | [Verifiable credentials](verifiable-credentials.md) |
 | OpenID4VP verifier | the twelve post-quantum and composite JWS algorithms, on credentials, status lists, Key Binding JWTs, VP JWTs and the Request Object | the seven JOSE composites | Accepted (except in wallet compatibility mode) | RFC 9964 | `oid4vp.requestObjectSigningAlgorithm`, `oid4vp.x509SigningAlgorithm` | [OpenID4VP](oid4vp.md#post-quantum-algorithms) |
-| OpenID4VP responses | ML-KEM via HPKE | X-Wing (HPKE-10-KE) | **On, X-Wing then ECDH-ES** | HPKE drafts; HAIP | `oid4vp.responseEncryptionKeyAlgs` | [OpenID4VP](oid4vp.md) |
+| OpenID4VP responses | ML-KEM via HPKE | ML-KEM-1024 + P-384 (HPKE-12-KE); X-Wing stays selectable | **On, HPKE-12-KE then ECDH-ES** | HPKE drafts; HAIP | `oid4vp.responseEncryptionKeyAlgs` | [OpenID4VP](oid4vp.md) |
 | Status lists in CWT form | ML-DSA-44/65/87 | the five COSE composites, signed when the credentials are; SLH-DSA and the two -03 composites have no COSE number, so the list is JWT only there | as the credentials' algorithm | RFC 9964; draft-ietf-jose-pq-composite-sigs-07 | `oid4vci.credentialSigningAlgorithm`, `cose.algorithms` | [Verifiable credentials](verifiable-credentials.md) |
 | DID documents | application keys ML-DSA-44/65/87, pasted or generated (#2714), signing the Domain Linkage Credential; person keys ML-DSA-44/65/87 when chosen | the seven JOSE composites (pasted, generated for an application, or chosen for person keys) | person keys ES384; generated application keys ES256 | RFC 9964, draft-ietf-jose-pq-composite-sigs | `did.personKeyAlgorithm`, the `algorithm` of `generate-did-key`, `keys.postQuantumSigning` | [Applications](applications.md#a-did-describing-an-application), [Person DIDs](person-dids.md) |
-| mdoc (ISO/IEC 18013-5) | ML-DSA-44/65/87: verified on `issuerAuth` and `DeviceAuth` while post-quantum signing is on; issued where `oid4vci.mdocSigningAlgorithm` names one | the five COSE composites, the same way | ES256 | RFC 9964; draft-ietf-jose-pq-composite-sigs-07. ISO/IEC 18013-5 lists neither, so a stock wallet will not verify such an mdoc | `oid4vci.mdocSigningAlgorithm`, `keys.postQuantumSigning` | [OpenID4VCI](oid4vci.md#post-quantum-support) |
+| mdoc (ISO/IEC 18013-5) | ML-DSA-44/65/87: verified on `issuerAuth` and `DeviceAuth` while post-quantum signing is on | the five COSE composites, the same way | **ML-DSA-87** (set ES256 for a stock ISO wallet) | RFC 9964; draft-ietf-jose-pq-composite-sigs-07. ISO/IEC 18013-5 lists neither, so a stock wallet will not verify such an mdoc | `oid4vci.mdocSigningAlgorithm`, `keys.postQuantumSigning` | [OpenID4VCI](oid4vci.md#post-quantum-support) |
 
 ### Mail
 
 | Use case | Post-quantum | Hybrid | Default | Standards | Settings | More |
 |---|---|---|---|---|---|---|
 | S/MIME | ML-KEM recipients and issuance | — | **ML-KEM when the certificate holds it** | RFC 9935, RFC 9629, RFC 9810 | `mail.smimeContentEncryption` | [Mail](mail.md) |
-| OpenPGP (read, verify, encrypt to) | SLH-DSA | ML-KEM-768 + X25519, ML-DSA-65 + Ed25519, ML-DSA-87 + Ed448 | **All allowed, post-quantum first** | RFC 9980 | `openpgp.algorithms`, `openpgp.pqcOnly` | [OpenPGP](openpgp.md) |
+| OpenPGP (read, verify, encrypt to) | SLH-DSA | ML-DSA-87 + Ed448 and ML-KEM-1024 + X448 by default; ML-DSA-65 + Ed25519 and ML-KEM-768 + X25519 stay selectable | **On for the Ed448 and X448 hybrids** | RFC 9980 | `openpgp.algorithms`, `openpgp.pqcOnly` | [OpenPGP](openpgp.md) |
 | DKIM | none | — | RSA (Ed25519 available) | no post-quantum algorithm is registered | `mail.dkimAlgorithm` | [Mail](mail.md) |
 
 ### At rest

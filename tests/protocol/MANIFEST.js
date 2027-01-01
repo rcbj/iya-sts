@@ -1737,8 +1737,9 @@ const JOBS = [
   // key of the same algorithm, its MSO and its x5chain to the ML-DSA-87
   // IACA checked independently, presented by OpenID4VP with a DeviceAuth in
   // that algorithm and accepted; refused under the wallet compatibility mode
-  // and with keys.postQuantumSigning off; the ES256 default before and
-  // after. The wallet is mdoc_wallet_kit.js (LOCAL_HELPERS). `local: true`:
+  // and with keys.postQuantumSigning off; ES256 named first, and ML-DSA-87
+  // once the setting is unset (#3753). The wallet is mdoc_wallet_kit.js
+  // (LOCAL_HELPERS). `local: true`:
   // this repository's issuer and Verifier.
   { file: 'sts_oid4vp_mdoc_pq.js',       browser: false, local: true },
   // OPENID CONNECT NATIVE SSO AND THE DEVICE REGISTER (#130, 2026-09-23):

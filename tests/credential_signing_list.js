@@ -15,8 +15,9 @@
 //      a portal offer chooses from name no unlisted algorithm; the Status
 //      List Token is not served and the DID Configuration answers 404, each
 //      recorded under the same code; the DID document still publishes the
-//      key the credential of 1 is verified with; and an ldp_vc credential,
-//      which is bbs-2023, is still issued;
+//      key the credential of 1 is verified with; an ldp_vc credential,
+//      which is bbs-2023, is issued where vc.cryptosuites names it and
+//      refused (STS-KEYS-0188) once that override is cleared;
 //   3. an offer's own choice is asked too, and so is the configured
 //      algorithm behind a listed choice, which signs the status list;
 //   4. with a listed algorithm configured, everything is signed with it.
@@ -137,8 +138,30 @@ function childMain() {
          'credential issued before the list', brief(did));
     const ldp = await w.issue(WHO, holder, { format: 'ldp_vc' });
     note(!!ldp.credential,
-         '2f. an ldp_vc credential, which is bbs-2023, is still issued',
+         '2f. an ldp_vc credential, which is bbs-2023, is still issued ' +
+         'where vc.cryptosuites names it',
          ldp.error);
+    await w.inRealm(function () {
+      m.config.clearOverride('vc.cryptosuites');
+      m.config.clearOverride('vc.acceptedCryptosuites');
+    });
+    let bare = '';
+    let why = '';
+    await w.inRealm(async function () {
+      try {
+        await issuer.buildCredentialFor('IdentityCredentialLdpVc',
+          { given_name: 'A' }, holder.jwk, w.base, '', WHO, '');
+        bare = 'issued';
+      } catch (e) {
+        // mark() stores the code on a symbol, not on `.code`. The child
+        // has no logger.
+        bare = String(m.errorCodes.codeOf(e) || (e && e.code) || '');
+        why = String((e && e.message) || '');
+      }
+    });
+    note(bare === 'STS-KEYS-0188',
+         '2g. an ldp_vc is not issued until vc.cryptosuites names bbs-2023',
+         bare + (why ? ' ' + why : ''));
 
     // --- 3. an offer's own choice --------------------------------------------
     const built = async function (chosen) {

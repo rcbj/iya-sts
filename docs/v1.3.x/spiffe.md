@@ -107,8 +107,9 @@ JWT authority once it is older than half `spiffe.caTtl`. **Rotate** on
 `/admin/cert-issuance#cert-spiffe-overview` rotates either or both by hand. On a cluster, a realm's
 authorities are made once and adopted by every node.
 
-X509-SVIDs use EC P-256 by default (`spiffe.x509KeyType`), which is what SPIRE
-issues. JWT-SVIDs are signed ES256 by default (`spiffe.jwtKeyType`). Ed25519 is
+X509-SVIDs use EC P-384 by default (`spiffe.x509KeyType`). JWT-SVIDs are
+signed ES384 by default (`spiffe.jwtKeyType`). SPIRE and the X509-SVID
+specification recommend P-256, which stays selectable. Ed25519 is
 offered for X.509 only.
 
 ### The bundle endpoint
@@ -748,8 +749,8 @@ are reconciled, which happens whenever one of the realm's settings changes.
 
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
-| `spiffe.x509KeyType` | `STS_SPIFFE_X509_KEY_TYPE` | `ec-p256` | restart | The key type of every X509-SVID, and of the self-signed fallback authority. |
-| `spiffe.jwtKeyType` | `STS_SPIFFE_JWT_KEY_TYPE` | `ec-p256` | restart | The JWT authority's key, which sets every JWT-SVID's `alg` (ES256, ES384, ES512 or RS256). |
+| `spiffe.x509KeyType` | `STS_SPIFFE_X509_KEY_TYPE` | `ec-p384` | restart | The key type of every X509-SVID, and of the self-signed fallback authority. |
+| `spiffe.jwtKeyType` | `STS_SPIFFE_JWT_KEY_TYPE` | `ec-p384` | restart | The JWT authority's key, which sets every JWT-SVID's `alg` (ES256, ES384, ES512 or RS256). |
 | `spiffe.caTtl` | `STS_SPIFFE_CA_TTL` | `86400` | restart | How long the X.509 authority's certificate is valid; no SVID outlives it. |
 | `spiffe.svidTtl` | `STS_SPIFFE_SVID_TTL` | `3600` | yes | The default X509-SVID lifetime; an entry's own `x509SvidTtl` wins. |
 | `spiffe.jwtSvidTtl` | `STS_SPIFFE_JWT_SVID_TTL` | `300` | yes | The default JWT-SVID lifetime. |
@@ -973,8 +974,8 @@ See [Configuration](configuration.md) for how a value is resolved.
   no identity" path.
 * **A join token is stored only as a digest**, and its selector is
   `token-sha256:`, so neither the store nor the directory holds a usable token.
-* **X.509 is EC P-256 by default**, which is what SPIRE issues and what the
-  X509-SVID specification recommends. The certificate code that makes it is
+* **X.509 is EC P-384 by default.** SPIRE and the X509-SVID specification
+  recommend P-256, which stays selectable. The certificate code that makes it is
   shared, byte-identical, with the OAuth2/OIDC Debugger (`node-forge`, used
   elsewhere here, cannot sign with an EC key at all), and it comes with that
   project's test, which builds about 240 certificates — every key algorithm

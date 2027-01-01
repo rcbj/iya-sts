@@ -143,11 +143,11 @@ section 4.2 recommends. The server's order wins, so a client that speaks TLS
 FAPI realm: a cipher suite belongs to the socket, not to a realm.
 `tls.minVersion=TLSv1.3` requires TLS 1.3 alone.
 
-**The key exchange is post-quantum first** (`tls.groups`, #212). The three
-hybrid groups OpenSSL 3.5 implements — X25519MLKEM768, SecP256r1MLKEM768 and
-SecP384r1MLKEM1024 — form the first tuple, X25519 and P-256 the second, X448,
-P-384 and P-521 the third. A client that supports a hybrid but sent only an
-X25519 key share is asked, with a HelloRetryRequest, for the hybrid one. The
+**The key exchange is post-quantum first** (`tls.groups`, #3753). The
+default is one tuple, SecP384r1MLKEM1024, then X448, P-384 and P-521.
+X25519MLKEM768, SecP256r1MLKEM768, X25519 and P-256 stay selectable. A client
+that supports a group in an earlier tuple than the key share it sent is
+asked, with a HelloRetryRequest, for one there. The
 finite-field groups are not offered. TLS 1.2 never negotiates a hybrid (they
 are TLS 1.3 groups), and uses the curves in the same order.
 
@@ -942,8 +942,8 @@ refusal of an application's certificate — is the same in both modes. See
 | `tls.minVersion` | `STS_TLS_MIN_VERSION` | `TLSv1.2` | no | The lowest TLS version the main port and LDAPS negotiate. |
 | `tls.ciphers` | `STS_TLS_CIPHERS` | BCP 195: `ECDHE-{ECDSA,RSA}-AES{128,256}-GCM-SHA{256,384}` | no | The TLS 1.2 cipher list for those sockets, in the server's order; empty means node's own TLS 1.2 list (see the warning above). A TLS 1.3 name is refused (`tls.tls13CipherSuites`). One matching nothing stops startup. |
 | `tls.disableTls12`, `tls.tls13CipherSuites`, `tls.pqcOnly` and the client-certificate pairs | see *The listeners* above | | **yes** | Server configuration → Listeners. |
-| `tls.groups` | `STS_TLS_GROUPS` | `X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521` | no | The key-exchange groups, post-quantum hybrids first (see below); empty means node's `auto`. |
-| `tls.signatureAlgorithms` | `STS_TLS_SIGALGS` | OpenSSL's list without DSA and SHA-224, brainpool omitted by policy | no | The signature schemes signed with, accepted, and asked for in a CertificateRequest; empty means OpenSSL's. |
+| `tls.groups` | `STS_TLS_GROUPS` | `SecP384r1MLKEM1024 / X448:P-384:P-521` | no | The key-exchange groups, post-quantum hybrids first (see below); empty means node's `auto`. |
+| `tls.signatureAlgorithms` | `STS_TLS_SIGALGS` | ML-DSA, ECDSA on P-384 and P-521, Ed448, then RSA. P-256 and Ed25519 stay selectable. DSA, SHA-224 and brainpool stay out | no | The signature schemes signed with, accepted, and asked for in a CertificateRequest; empty means OpenSSL's. |
 | `tls.trustAnchorsFile` | `STS_TLS_TRUST_ANCHORS_FILE` | *(empty)* | no | A PEM file of CA certificates client certificates are verified against, loaded at startup; unreadable or empty is fatal. |
 | `tls.trustIssuedClientCertificates` | `STS_TLS_TRUST_ISSUED_CLIENT_CERTIFICATES` | `true` | no | Add this service's Root to the client truststore, so a certificate a person issued on the portal signs them in. |
 | `certSignIn.profiles` | `STS_CERT_SIGN_IN_PROFILES` | *(empty)* | yes | The realm's certificate sign-in profiles, a JSON array: which outside CAs they cover, what a covered certificate must carry, and which bindings name its account ([Smart-card and certificate sign-in](configure-tls.md#smart-card-and-certificate-sign-in)). Empty covers nothing. |
@@ -1167,9 +1167,9 @@ the domain; the list stays until the removal is processed.
 
 ## Post-quantum support
 
-**Yes.** Every listener offers the hybrid ML-KEM groups `X25519MLKEM768`,
-`SecP256r1MLKEM768` and `SecP384r1MLKEM1024` first, by default (`tls.groups`;
-`tls.pqcOnly` refuses a classical handshake). A listener can present an
+**Yes.** Every listener offers `SecP384r1MLKEM1024` first, by default
+(`tls.groups`). `X25519MLKEM768` and `SecP256r1MLKEM768` stay selectable.
+`tls.pqcOnly` refuses a classical handshake. A listener can present an
 ML-DSA certificate beside its RSA one (`tls.certificateAlgorithms`) and sign
 the handshake with ML-DSA. Composite TLS certificates are not possible until
 OpenSSL can use a composite key on a chain.

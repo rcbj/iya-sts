@@ -1424,7 +1424,7 @@ derived from the same table, so what is advertised is what is accepted.
 * **The post-quantum keys are generated lazily.** All twelve take about two
   seconds, almost all of it one SLH-DSA key, so the first thing that needs one
   (in practice the first JWKS fetch on a realm) pays once.
-* **`oauth2.eddsaCurve`** chooses Ed25519 or Ed448 for `EdDSA`, since RFC 8037
+* **`oauth2.eddsaCurve`** chooses Ed448 by default, or Ed25519, for `EdDSA`, since RFC 8037
   registers one `alg` for both curves. Both keys are published under different
   `kid`s whatever it says, so a verifier follows the `kid` and a cached JWKS
   never changes shape.
@@ -2866,7 +2866,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.accessTokenFormat` | `STS_OAUTH2_ACCESS_TOKEN_FORMAT` | `jwt` | yes | `jwt` (the default) or `opaque`. Opaque returns a 256-bit handle and keeps the claims in this realm. Refresh tokens and ID tokens stay JWTs. |
 | `oauth2.maxOpaqueAccessTokens` | `STS_OAUTH2_MAX_OPAQUE_ACCESS_TOKENS` | `100000` | yes | How many opaque access tokens this realm remembers. A full store refuses the next mint rather than evicting a live token. |
 | `oauth2.jarmResponseLifetimeS` | `STS_OAUTH2_JARM_RESPONSE_LIFETIME_S` | `600` | yes | The `exp` of a JARM response, in seconds after it is signed (at most 600). |
-| `oauth2.eddsaCurve` | `STS_OAUTH2_EDDSA_CURVE` | `Ed25519` | yes | Which Edwards curve an `EdDSA` signature uses; both keys are published in the JWKS under different kids. |
+| `oauth2.eddsaCurve` | `STS_OAUTH2_EDDSA_CURVE` | `Ed448` | yes | Which Edwards curve an `EdDSA` signature uses; both keys are published in the JWKS under different kids. |
 | `oauth2.basicAuthRealm` | `STS_OAUTH2_BASIC_AUTH_REALM` | `sts` | yes | The `realm` in the `WWW-Authenticate: Basic` challenge the token endpoint sends on a failed `client_secret_basic`. |
 
 ### Lifetimes, codes and the token register
@@ -2965,7 +2965,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks, in each process. |
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched `request_uri` answer is reused; 0 fetches every time. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the RSA key each realm publishes (`use: enc`) for encrypted request objects. |
-| `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the EC key each realm publishes for ECDH-ES request object encryption. |
+| `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-384` | yes | The curve of the EC key each realm publishes for ECDH-ES request object encryption. |
 
 ### Client ID Metadata Documents
 

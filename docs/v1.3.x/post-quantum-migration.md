@@ -54,12 +54,12 @@ so the result is secure while either half holds:
 
 | Where | Hybrid offered | Default |
 |---|---|---|
-| TLS key exchange | X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 | **On**: first in `tls.groups` |
+| TLS key exchange | SecP384r1MLKEM1024 by default; X25519MLKEM768 and SecP256r1MLKEM768 stay selectable | **On**: `SecP384r1MLKEM1024` in `tls.groups` |
 | JWE key establishment | X-Wing (`HPKE-10`, ML-KEM-768 + X25519) and the other HPKE hybrids | Off (`keys.offerKemEncryption`, `keys.encryptionKemAlgs`); on for OpenID4VP responses |
 | JWS signatures | Seven composite ML-DSA + ECDSA or EdDSA algorithms (draft-ietf-jose-pq-composite-sigs-07, and two from -03) | Published and accepted while `keys.postQuantumSigning` is on; no client gets one unless it asks |
 | X.509 certificate authorities | A second, ML-DSA key and signature in each certificate (ITU-T X.509 clause 9.8) | Off (`pki.alternativeKeyAlgorithm` `none`) |
 | A realm's signing keys | Each classical key certified together with an ML-DSA key (`keys.signerModel` `hybrid-groups`) | Off (`per-algorithm`) |
-| OpenPGP | RFC 9980 composites: ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519, ML-KEM-1024+X448 | All allowed (`openpgp.algorithms`) |
+| OpenPGP | RFC 9980 composites: ML-DSA-87+Ed448 and ML-KEM-1024+X448 by default; ML-DSA-65+Ed25519 and ML-KEM-768+X25519 stay selectable | The Ed448 and X448 hybrids (`openpgp.algorithms`) |
 | XML signatures and XML Encryption (WS-Trust, SAML 2.0, SAML 1.1, WS-Federation) | ML-DSA-65-ES384 and ML-DSA-87-ES384 (RFC 10073); MLKEM768-X25519, MLKEM768-ECDH-P256 and MLKEM1024-ECDH-P384 (draft-ietf-lamps-pq-composite-kem-24), under **provisional** XML identifiers (#2696) | Off, enabled per surface (`<surface>.xmlComposites`, `<surface>.signatureAlgorithm`) |
 
 Pure post-quantum algorithms (ML-DSA, SLH-DSA, ML-KEM) are offered beside the
@@ -355,9 +355,9 @@ These settings are process-wide, not per realm. A custom listener has its own
 copies in `listeners.realm` and `listeners.applications`
 ([Listeners](listeners.md)).
 
-**Today.** Key exchange is already hybrid by default: `tls.groups` puts
-X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 in its first tuple,
-then X25519 and P-256, then X448, P-384 and P-521. The service image's
+**Today.** Key exchange is hybrid by default: `tls.groups` puts
+SecP384r1MLKEM1024 first, then X448, P-384 and P-521. X25519MLKEM768,
+SecP256r1MLKEM768, X25519 and P-256 stay selectable. The service image's
 OpenSSL 3.5 negotiates them with any client that offers one. The server
 certificate is RSA (`tls.certificateAlgorithms` `rsa`).
 `tls.signatureAlgorithms` lists ML-DSA first, so a client certificate signed
@@ -367,7 +367,7 @@ with ML-DSA is accepted.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `tls.groups` | the three ML-KEM hybrids first | The key-exchange groups |
+| `tls.groups` | `SecP384r1MLKEM1024`, then X448, P-384 and P-521 | The key-exchange groups |
 | `tls.pqcOnly` | `false` | TLS 1.3 only, 256-bit suites only, and ML-KEM groups only. A client offering none is refused at the handshake. Signatures are not restricted |
 | `tls.certificateAlgorithms` | `rsa` | Add `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. With `rsa,ml-dsa-65` (or `ec-p384,ml-dsa-87`) OpenSSL serves the certificate that matches what the client offered, so old and new clients share a port. ECDSA, EdDSA and fixed RSA sizes are values too; at most one RSA size and one ECDSA curve |
 | `tls.signatureAlgorithms` | ML-DSA, then ECDSA, EdDSA, RSA-PSS, RSA PKCS #1 v1.5 | What the listeners sign with and accept from a client certificate |
@@ -497,7 +497,8 @@ its three SLH-DSA algorithms first, and the classical algorithms after them
 ### WebAuthn and passkeys
 
 **Today.** `webauthn.algorithms` requests, in order, `ML-DSA-87`, `ML-DSA-65`,
-`ML-DSA-44` (RFC 9964), then `ES384`, `EdDSA`, `ES256` and `RS256`. The hybrid
+`ML-DSA-44` (RFC 9964), then `ES384` and `RS256`. `EdDSA` and `ES256` stay
+selectable and are not requested until the list names them. The hybrid
 `ML-DSA-87-ES384` and `ML-DSA-65-ES384` (#2630, provisional COSE -57 and -56
 from draft-ietf-jose-pq-composite-sigs-07) are offered and never requested by
 default; an administrator ticks them
@@ -537,9 +538,10 @@ are signed with `oid4vci.credentialSigningAlgorithm`, `ES384` by default,
 which may be any JWS algorithm including the post-quantum ones. Data Integrity
 (the VC API, Bitstring status lists, zcap) has the `mldsa44-jcs-2024` and
 `slhdsa128-jcs-2024` cryptosuites beside the ECDSA, EdDSA and `bbs-2023`
-ones (`vc.cryptosuites`). OpenID4VP responses are encrypted to an X-Wing key
-first and P-256 second (`oid4vp.responseEncryptionKeyAlgs`
-`HPKE-10-KE,ECDH-ES`).
+ones (`vc.cryptosuites`). OpenID4VP responses are encrypted to an
+HPKE-12-KE key (ML-KEM-1024 + P-384) first and P-256 second
+(`oid4vp.responseEncryptionKeyAlgs` `HPKE-12-KE,ECDH-ES`). X-Wing stays
+selectable.
 
 **Post-quantum options now.** `oid4vci.credentialSigningAlgorithm`,
 `vc.cryptosuites`, `vc.acceptedCryptosuites`, `cose.algorithms` and
@@ -685,7 +687,7 @@ What the plan cannot do yet, and what would close each one.
 | Post-quantum XML Encryption uses the identifiers of an individual Internet-Draft | [Post-quantum key establishment](post-quantum-encryption.md#xml-encryption-with-ml-kem) | An IETF RFC succeeding RFC 9231 that publishes draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM key transport, and xmlsec1 or Apache Santuario implementing it |
 | The hybrid passkeys use provisional COSE identifiers | [Passkeys](passkeys.md#hybrid-composite-passkeys), `common/crypto_impl/algorithm_registry.js` (`PROVISIONAL_COSE`) | IANA assigning COSE identifiers to ML-DSA-87-ES384 and ML-DSA-65-ES384 from draft-ietf-jose-pq-composite-sigs, and authenticators that make them |
 | No post-quantum DKIM | [Mail](mail.md), `common/config.js` (`mail.dkimAlgorithm`) | An RFC registering a post-quantum algorithm in RFC 6376's IANA DKIM Key Type registry, as RFC 8463 did for Ed25519, and receivers that verify it |
-| An mdoc's post-quantum Mobile Security Object (`oid4vci.mdocSigningAlgorithm`, off by default) is listed by no ISO/IEC 18013-5 table, so a stock wallet does not verify it | [OpenID4VCI](oid4vci.md#post-quantum-support) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
+| An mdoc's Mobile Security Object is ML-DSA-87 by default (`oid4vci.mdocSigningAlgorithm`) is listed by no ISO/IEC 18013-5 table, so a stock wallet does not verify it | [OpenID4VCI](oid4vci.md#post-quantum-support) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
 | `ssh-mldsa-65` is this service's own wire name; stock OpenSSH cannot verify it | [PKI](pki.md) | An RFC from the IETF sshm working group defining ML-DSA public keys and signatures for SSH (RFC 4253) and its certificates, and an OpenSSH release that implements it; OpenSSH 10 has post-quantum key exchange (`mlkem768x25519-sha256`), and OpenSSH 10.6 enabled a hybrid signature of its own, `ssh-mldsa44-ed25519`, which is not ML-DSA-65 and is not yet an RFC |
 | A Policy Enforcement Point signs with ES256 or RS256 only: its credential, the remote PEP container and the `iya-pep` libraries take no post-quantum key, and the container verifies a nudge in a classical algorithm only | [Remote PEP](remote-pep.md) | ML-DSA and composite keys in the credential, the container and each library |
 | Credential-signing keys have no scheduled rotation, so a move to a new algorithm does not retire the old key on a schedule | `docs/v1.3.x/verifiable-credentials.md:958` | A rotation job for credential-signing keys |

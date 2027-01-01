@@ -132,25 +132,29 @@ const REALM = "spm-" + STAMP;
 const PQREALM = "spmq-" + STAMP;
 const CREATED = [];
 
+// The same pins as tests/signature_policy_metadata.js. #3753 moves the
+// mdoc list to ML-DSA-87 and the request-object encryption key to P-384.
 const PINS = {
   "discovery": {
     "path": "/.well-known/openid-configuration",
     "lists": 16,
-    "pin": "b10c8804b9157b28e888c7c97be8163d"
+    "pin": "50d745f0ae0d8ff8df894b0459baf59a"
   },
   "authorizationServer": {
     "path": "/.well-known/oauth-authorization-server",
     "lists": 12,
-    "pin": "b48c5bfdc4f95de7a137a15c3eab659d"
+    "pin": "f7b5e73110bd9a2b72ed622d9a2e133c"
   },
   "credentialIssuer": {
     "path": "/.well-known/openid-credential-issuer",
-    "lists": 16,
-    "pin": "254bca2e4730829edb5445152b747a22"
+    "lists": 19,
+    "pin": "8154aea80af67eff3335cc6987a635de"
   }
 };
 
-const JWKS_SHAPE = [
+// #1392 publishes a next key beside each current signer. #3753 publishes
+// the request-object EC encryption key on P-384.
+const JWKS_SIGNING = [
   ["RSA", "", "sig", ""],
   ["EC", "ES256", "sig", "P-256"],
   ["EC", "ES384", "sig", "P-384"],
@@ -167,10 +171,12 @@ const JWKS_SHAPE = [
   ["AKP", "ML-DSA-87-ES384", "sig", ""],
   ["AKP", "ML-DSA-44-Ed25519", "sig", ""],
   ["AKP", "ML-DSA-65-Ed25519", "sig", ""],
-  ["AKP", "ML-DSA-87-Ed448", "sig", ""],
-  ["RSA", "", "enc", ""],
-  ["EC", "", "enc", "P-256"]
+  ["AKP", "ML-DSA-87-Ed448", "sig", ""]
 ];
+const JWKS_SHAPE = JWKS_SIGNING.concat(JWKS_SIGNING, [
+  ["RSA", "", "enc", ""],
+  ["EC", "", "enc", "P-384"]
+]);
 
 function lists(node, out, at) {
   log.debug("Entering lists().");

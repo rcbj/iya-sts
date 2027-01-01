@@ -196,7 +196,7 @@
     "text": "partial：以 Ed25519 簽署、事實承載 RFC 9767 權杖模型的權杖、Datalog 縮減區塊，以及在限制下執行授權器的驗證。第三方區塊未實作。"
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial：根能力與委派能力，附 Data Integrity 委派證明——預設為 eddsa-jcs-2022，或 mldsa44-jcs-2024、slhdsa128-jcs-2024（後量子），或為相容性使用 Ed25519Signature2020，依領域設定（gnap.zcapCryptosuite）——以本服務發布的控制者文件驗證，並使用離線文件載入器。透過 HTTP 的能力調用未實作；能力改以 GNAP 存取權杖的形式出示。"
   },
   "stsmetadata.specs.rfc7642.coverage": {

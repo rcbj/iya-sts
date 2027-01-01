@@ -12,15 +12,16 @@
 // #2687 lets a realm's issuer sign an mdoc's Mobile Security Object under
 // `oid4vci.mdocSigningAlgorithm` — ML-DSA-44/65/87 (RFC 9964, COSE -48 to
 // -50) or one of the five composites of draft-ietf-jose-pq-composite-sigs-07
-// (provisional COSE -54 to -58), ES256 by default — and the Verifier accept
-// them on issuerAuth and DeviceAuth while `keys.postQuantumSigning` is on and
+// (provisional COSE -54 to -58). ML-DSA-87 is the default (#3753). The
+// Verifier accepts them on issuerAuth and DeviceAuth while
+// `keys.postQuantumSigning` is on and
 // `oid4vc.walletCompatibility` is off. `tests/vc_mdoc_pq.js` holds that in
 // process; nothing had driven it end to end, because the only mdoc wallet the
 // protocol suite had was the OpenID Foundation suite's (see THE HAIP PLAN,
 // below). This job is that wallet (`mdoc_wallet_kit.js`), in a development
 // realm of its own:
 //
-//   1. THE DEFAULT, ES256, UNCHANGED: the configuration offers -7 first and
+//   1. ES256, NAMED: the configuration offers -7 first and
 //      no post-quantum proof algorithm; a portal offer redeemed, a c_nonce,
 //      an ES256 proof of possession, an mso_mdoc; its MSO signed -7 by a
 //      document signer whose certificate chains to the P-256 IACA
@@ -47,8 +48,8 @@
 //      failing the issuer signature.
 //   4. `keys.postQuantumSigning` OFF: the same three, the issue's refusal
 //      naming the setting (STS-VC-0195).
-//   5. THE DEFAULT AGAIN, once the setting is taken off: ES256 issued and
-//      presented as in 1, the P-256 IACA still first in the bundle.
+//   5. THE DEFAULT, once the setting is taken off: ML-DSA-87 (#3753),
+//      offered first, issued and presented, its chain the ML-DSA-87 IACA.
 //
 // EVERY SIGNATURE THE JOB MAKES OR CHECKS is node's crypto or
 // @noble/post-quantum and @noble/curves through `pqc.js`; the CBOR, the DER
@@ -310,7 +311,27 @@ async function presentedAndAccepted(id, name, credential, key) {
   log.debug("Leaving presentedAndAccepted().");
 }
 
-// The default, ES256: offered, issued, checked, presented.
+// The shipped default since #3753: ML-DSA-87, then -7 and -9.
+async function shippedDefault(id, user, label) {
+  log.debug("Entering shippedDefault(). " + label);
+  log.info("=== " + label + " ===");
+  const name = "ML-DSA-87";
+  const md = await metadata(id);
+  K.check(label + ": the mdoc configuration offers COSE " +
+          W.COSE_ALG[name] + " first, then -7 and -9", function () {
+    assert.deepStrictEqual(md.coseAlgs, [W.COSE_ALG[name], -7, -9]);
+    assert.ok(md.proofAlgs.indexOf(name) >= 0 &&
+              md.proofAlgs.indexOf("ES256") >= 0,
+              JSON.stringify(md.proofAlgs));
+  });
+  const key = W.deviceKey(name);
+  const credential = await issueMdoc(id, user, key);
+  await checkIssued(id, name, key, credential);
+  await presentedAndAccepted(id, name, credential, key);
+  log.debug("Leaving shippedDefault().");
+}
+
+// ES256, which the list names: offered, issued, checked, presented.
 async function classical(id, user, label) {
   log.debug("Entering classical(). " + label);
   log.info("=== " + label + " ===");
@@ -409,7 +430,8 @@ async function test() {
   const id = await K.realm("mdpq", "development");
   const user = "mdpq-holder-" + K.STAMP;
   await K.person(id, user, PASSWORD);
-  await classical(id, user, "1. the default, ES256");
+  await K.set(id, SETTING, "ES256");
+  await classical(id, user, "1. ES256, named");
   const held = [];
   for (const name of CHOICES) {
     held.push(await postQuantum(id, user, name));
@@ -419,7 +441,7 @@ async function test() {
   await refusedWhile(id, user, "keys.postQuantumSigning", false, held,
                      /keys\.postQuantumSigning is off/);
   await K.unset(id, SETTING);
-  await classical(id, user, "5. the default again, " + SETTING + " unset");
+  await shippedDefault(id, user, "5. the default, " + SETTING + " unset");
   log.debug("Leaving test().");
 }
 

@@ -772,7 +772,7 @@
     "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "DIE FÜNF FORMATE DES ZUGRIFFSTOKENS, von denen drei keine JWTs sind. jwt-signed geht durch denselben Signierer wie jedes andere JWT hier, sein Header `typ` ist gnap-at+jwt (#157); ein Biscuit wird mit dem Schlüssel Ed25519 des Vertrauensbereichs signiert (die eigene Blocksignatur von Biscuit); eine Capability nach ZCAP-LD trägt einen Nachweis nach Data Integrity in der Suite, die gnap.zcapCryptosuite nennt — standardmäßig eddsa-jcs-2022, mldsa44-jcs-2024 oder slhdsa128-jcs-2024 mit dem Post-Quanten-Schlüssel des Vertrauensbereichs, oder Ed25519Signature2020 aus Kompatibilität; ein Macaroon ist eine Kette HMAC-SHA256 unter einem je Ressourcenserver abgeleiteten Schlüssel. Außerdem signiert er eine HTTP-Antwort mit RFC 9421, wenn eine Client-Instanz danach fragt."
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "Der Digest, unter dem ein Ticket oder ein PCT gespeichert wird"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "Jedes Access-Token und jedes Refresh-Token mit `oauth2.accessTokenSigningAlg` und das ID Token mit `oauth2.idTokenSigningAlg` (beide standardmäßig ES384; RS256 stellt den eigenen ID-Token-Standard von OpenID Connect wieder her). Ein Client, der `id_token_signed_response_alg` registriert, erhält stattdessen diesen Algorithmus, für sein ID Token und sein Back-Channel-Logout-Token gleichermaßen (Abschnitt 2.4: dieselben Schlüssel wie für ID Tokens), aus der gemeinsamen JWS-Tabelle — jede Kurve, beide Edwards-Kurven sowie die Post-Quanten- und die zusammengesetzten Algorithmen. Eine signierte UserInfo-Antwort auf dieselbe Weise, zuzüglich der HMAC-Familie (signiert mit dem eigenen `client_secret` dieses Clients, weshalb kein veröffentlichter Schlüssel nötig ist) und `none`. **UND EINE JWT-INTROSPECTION-ANTWORT NACH RFC 9701** (2026-09-13), mit dem Typ `token-introspection+jwt`, in RS256 oder mit dem `introspection_signed_response_alg`, den der Resource Server registriert hat — dieselbe Tabelle und die HMAC-Familie, niemals `none`. **UND EINE RESSOURCENANTWORT** (#178): eine HTTP-Message-Signature nach RFC 9421 mit dem Tag `fapi-2-response`, mit dem Schlüssel des Vertrauensbereichs, den `oauth2.httpSignatureResponseAlg` nennt (standardmäßig ES256; ML-DSA wird angeboten), über die Antwort und, durch `;req`, über die Anfrage, die sie beantwortet."
   },
   "crypto.families.oauth2-oidc.verifies": {

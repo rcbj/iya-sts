@@ -140,12 +140,13 @@ are JOSE keys with no certificate. XML Encryption's ML-KEM is below.
 
 A `direct_post.jwt` or `dc_api.jwt` request offers one ephemeral key per
 algorithm in `oid4vp.responseEncryptionKeyAlgs`. The default is
-**`HPKE-10-KE,ECDH-ES`**:
+**`HPKE-12-KE,ECDH-ES`**:
 
-* the X-Wing key comes first, so a wallet that supports it protects the
-  response against a future quantum adversary;
+* HPKE-12-KE (ML-KEM-1024 + P-384) comes first, so a wallet that supports
+  it protects the response against a future quantum adversary;
 * the P-256 ECDH-ES key that OpenID4VC HAIP requires comes second, so every
-  HAIP wallet still works.
+  HAIP wallet still works;
+* X-Wing (HPKE-10-KE, ML-KEM-768 + X25519) stays selectable.
 
 ## Refresh tokens
 
@@ -156,8 +157,8 @@ changes.
 
 ## TLS and XML Encryption
 
-* **TLS**: `tls.groups` puts the hybrid groups (X25519MLKEM768,
-  SecP256r1MLKEM768, SecP384r1MLKEM1024) first. The OpenSSL 3.5 in the service
+* **TLS**: `tls.groups` puts SecP384r1MLKEM1024 first. X25519MLKEM768 and
+  SecP256r1MLKEM768 stay selectable. The OpenSSL 3.5 in the service
   image negotiates them with any client that offers one. See [TLS](tls.md).
 * **XML Encryption** (SAML, WS-Trust) encapsulates to **ML-KEM** when the
   recipient's certificate holds an ML-KEM key (#2601), and is RSA-OAEP or

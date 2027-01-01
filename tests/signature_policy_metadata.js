@@ -49,17 +49,19 @@ const PINS = {
   // #2529 moves oid4vci.credentialSigningAlgorithm's default from RS256 to
   // ES384 (CNSA 1.0), which credential_signing_alg_values_supported names:
   // re-pinned on purpose. The two documents above do not move.
+  // #3753 moves the mdoc list to ML-DSA-87, then -7 and -9.
   'credentialIssuer': {
     'path': '/.well-known/openid-credential-issuer',
     'lists': 19,
-    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
-    // '5fc6614d45f038ddd50307949225380a' after #2529.
-    'pin': '28ba04af88281058879d3c3563034fc2'
+    // #3753 (2026-12-31). It was '28ba04af88281058879d3c3563034fc2'
+    // after #2545.
+    'pin': '8154aea80af67eff3335cc6987a635de'
   }
 };
 
 // #1392 publishes a next key beside each current signer. The next signing
 // keys follow the current signing block and precede the encryption keys.
+// #3753 publishes the request-object EC encryption key on P-384.
 const JWKS_SIGNING = [
   ['RSA', '', 'sig', ''],
   ['EC', 'ES256', 'sig', 'P-256'],
@@ -81,7 +83,7 @@ const JWKS_SIGNING = [
 ];
 const JWKS_SHAPE = JWKS_SIGNING.concat(JWKS_SIGNING, [
   ['RSA', '', 'enc', ''],
-  ['EC', '', 'enc', 'P-256']
+  ['EC', '', 'enc', 'P-384']
 ]);
 
 function childMain() {
@@ -154,9 +156,10 @@ function childMain() {
         return [k.kty, k.alg || '', k.use || '', k.crv || ''];
       });
     };
-    note(JSON.stringify(shapeOf(await json('/oauth2/jwks'))) ===
-         JSON.stringify(shape),
-         'the JWK Set holds the keys it held before phase 5');
+    const foundShape = shapeOf(await json('/oauth2/jwks'));
+    note(JSON.stringify(foundShape) === JSON.stringify(shape),
+         'the JWK Set holds the keys it held before phase 5',
+         JSON.stringify(foundShape));
 
     // ---- SAML: the one deliberate exception. ------------------------------
     const saml = await get('/saml2/metadata');

@@ -471,10 +471,11 @@ var config = {
     enabled: true,
     // The trust domain this service issues for.
     trustDomain: 'example.org',
-    // The X.509 authority's key. What SPIRE issues by default.
-    x509KeyType: 'ec-p256',
+    // The X.509 authority's key. EC P-384 since #3753. SPIRE recommends
+    // P-256, which stays selectable.
+    x509KeyType: 'ec-p384',
     // The JWT authority's key, which decides the alg of every JWT-SVID.
-    jwtKeyType: 'ec-p256',
+    jwtKeyType: 'ec-p384',
     // How long the X.509 authority's own certificate is valid, in seconds.
     caTtl: 86400,
     // The default X509-SVID lifetime, in seconds.

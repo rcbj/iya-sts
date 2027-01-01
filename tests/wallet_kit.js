@@ -360,10 +360,42 @@ async function boot() {
   // function of the holder answering one) names the key by `kid` instead of
   // `jwk` (#693); `opts.keepJwk` sends both.
   // ---------------------------------------------------------------------
+  // An ldp_vc is bbs-2023. Since #3753 an empty cryptosuite list does not
+  // sign or accept that suite, so a test that issues or presents one names
+  // it. An empty list is widened to every other suite as well: naming only
+  // bbs-2023 would refuse those.
+  function allowBbs(realm) {
+    return m.realms.run(realm || DEFAULT, function () {
+      ['vc.cryptosuites', 'vc.acceptedCryptosuites'].forEach(function (key) {
+        const cur = String(m.config.value(key) || '');
+        const parts = cur.split(',').map(function (one) {
+          return one.trim();
+        }).filter(Boolean);
+        if (parts.indexOf('bbs-2023') >= 0) {
+          return;
+        }
+        if (!parts.length) {
+          m.di.ALL_CRYPTOSUITES.forEach(function (id) {
+            parts.push(id);
+          });
+        }
+        parts.push('bbs-2023');
+        m.config.setOverride(key, parts.join(','));
+      });
+    });
+  }
+
   async function issue(username, holder, opts) {
     const o = opts || {};
     const prefix = o.prefix || '';
     const configId = o.configId || CONFIG_FOR[o.format || 'dc+sd-jwt'];
+    // A caller may name the configuration instead of the format. Both
+    // ldp_vc configurations are bbs-2023.
+    if (o.format === 'ldp_vc' ||
+        configId === 'IdentityCredentialLdpVc' ||
+        configId === 'IdentityCredentialLdpVcDid') {
+      allowBbs(o.realm);
+    }
     let accessToken = o.token;
     if (!accessToken) {
       const got = await accessTokenFor(username,
@@ -570,6 +602,7 @@ async function boot() {
       return presentJwtVc(credential, holder, nonce, aud, opts);
     }
     if (format === 'ldp_vc') {
+      allowBbs((opts || {}).realm);
       return presentLdp(credential, holder, nonce, aud, opts);
     }
     return presentSdJwt(credential, holder, nonce, aud, opts);

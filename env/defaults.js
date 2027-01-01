@@ -147,7 +147,7 @@ var config = {
     thirdPartyInitiatedLogin: false,                                             // Identity-provider-initiated sign-in (third-party login)
     spInitiatedSso: true,                                                        // Client-initiated sign-in
     launchWindowS: 300,                                                          // Launch window (seconds)
-    eddsaCurve: "Ed25519",                                                       // EdDSA curve
+    eddsaCurve: "Ed448",                                                         // EdDSA curve
     jwtBearerGrant: true,                                                        // JWT bearer authorization grant (RFC 7523 section 2.1)
     identityAssertionBinding: "auto",                                            // Bind identity assertions (ID-JAG) to a key
     actorProfile: "off",                                                         // Actors in identity assertions
@@ -186,7 +186,7 @@ var config = {
     refreshTokenRequireMtls: false,                                              // Require mutual TLS on refresh tokens
     httpSignatures: "off",                                                       // FAPI 2.0 HTTP Signatures at the resource servers
     httpSignatureMaxAgeS: 60,                                                    // Signed request age limit (s)
-    httpSignatureResponseAlg: "ES256",                                           // Signed response algorithm
+    httpSignatureResponseAlg: "ES384",                                           // Signed response algorithm
     accessTokenRequireDpop: false,                                               // Require DPoP for every access token
     accessTokenRequireMtls: false,                                               // Require mutual TLS for every access token
     openRegistration: false,                                                     // Open dynamic client registration (product mode)
@@ -305,7 +305,7 @@ var config = {
     clientIdMetadataServiceDays: 30,                                             // How long a published development document lasts (days)
     requestUriFragmentCheck: true,                                               // Check a request_uri's SHA-256 fragment against its content
     requestUriCacheS: 0,                                                         // request_uri content cache (s)
-    requestObjectEncryptionCurve: "P-256",                                       // Request object encryption: EC curve
+    requestObjectEncryptionCurve: "P-384",                                       // Request object encryption: EC curve
     pushedAuthorizationRequests: true,                                           // Pushed authorization requests (RFC 9126)
     parRequestUriLifetimeS: 60,                                                  // Pushed request_uri lifetime (seconds)
     parMaxRequests: 10000,                                                       // Pushed requests held at once
@@ -340,36 +340,36 @@ var config = {
 
   // --- Federation ------------------------------------------------------
   federation: {
-    allowUntypedLogoutToken: false,                                                                                                                                                                                                                                // Accept a partner's Logout Token with no explicit type
-    maxPartnerAuthAgeS: 0,                                                                                                                                                                                                                                         // Oldest partner authentication accepted (s)
-    allowAssertionWithoutAudience: false,                                                                                                                                                                                                                          // Accept an assertion that names no audience
-    enabled: true,                                                                                                                                                                                                                                                 // Federation endpoints answer
-    max: 50,                                                                                                                                                                                                                                                       // Relationships remembered
-    usernamePrefix: "",                                                                                                                                                                                                                                            // Prefix for federated usernames
-    loginButtons: true,                                                                                                                                                                                                                                            // Offer partners at the sign-in screen
-    consumerProviders: false,                                                                                                                                                                                                                                      // Consumer and social identity providers
-    connectRecentAuthMinutes: 10,                                                                                                                                                                                                                                  // Connecting a provider: how recent the sign-in must be (min)
-    consumerProvisionCap: 10000,                                                                                                                                                                                                                                   // Consumer providers: accounts each may create
-    outbound: true,                                                                                                                                                                                                                                                // Make back-channel requests to partners
-    outboundTimeoutMs: 15000,                                                                                                                                                                                                                                      // Back-channel timeout (ms)
-    outboundMaxSockets: 64,                                                                                                                                                                                                                                        // Outbound connections per destination
-    outboundMaxTotalSockets: 1024,                                                                                                                                                                                                                                 // Outbound connections in all
-    outboundDeadlineMs: 120000,                                                                                                                                                                                                                                    // Outbound overall deadline (ms)
-    outboundConnectTimeoutMs: 10000,                                                                                                                                                                                                                               // Outbound connect timeout (ms)
-    outboundAllowHttp: false,                                                                                                                                                                                                                                      // Allow http:// to a partner (development only)
-    outboundSkipTlsVerification: false,                                                                                                                                                                                                                            // Skip TLS verification to a partner (development only)
-    outboundCaFile: "",                                                                                                                                                                                                                                            // CA certificates for outbound requests
-    requestTtlMin: 10,                                                                                                                                                                                                                                             // Outbound request lifetime (minutes)
-    maxContexts: 500,                                                                                                                                                                                                                                              // Sign-ins in flight per realm
-    maxApplicationLength: 256,                                                                                                                                                                                                                                     // Longest application a sign-in may name
-    maxApplicationUse: 64,                                                                                                                                                                                                                                         // Per-application counters kept per relationship
-    releaseIndexTtlMs: 5000,                                                                                                                                                                                                                                       // Release-policy index lifetime (ms)
-    maxResponseBytes: 262144,                                                                                                                                                                                                                                      // Largest back-channel response (bytes)
-    jwtAlgorithms: "RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512,ML-DSA-44,ML-DSA-65,ML-DSA-87,SLH-DSA-SHA2-128s,SLH-DSA-SHAKE-128s,ML-DSA-44-ES256,ML-DSA-65-ES256,ML-DSA-65-ES384,ML-DSA-87-ES384,ML-DSA-44-Ed25519,ML-DSA-65-Ed25519,ML-DSA-87-Ed448", // Algorithms accepted on a partner's JWT
-    spNameIdFormat: "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified",                                                                                                                                                                                       // NameIDFormat in this service's SP metadata
-    atprotoPlcDirectory: "https://plc.directory",                                                                                                                                                                                                                  // PLC directory for Bluesky sign-ins
-    encryptionKeyGraceS: 86400,                                                                                                                                                                                                                                    // Previous encryption key kept for (seconds)
-    clientCertificateRenewDays: 30                                                                                                                                                                                                                                 // Renew a FAPI client certificate this many days before it expires
+    allowUntypedLogoutToken: false,                                                                                                                                                      // Accept a partner's Logout Token with no explicit type
+    maxPartnerAuthAgeS: 0,                                                                                                                                                               // Oldest partner authentication accepted (s)
+    allowAssertionWithoutAudience: false,                                                                                                                                                // Accept an assertion that names no audience
+    enabled: true,                                                                                                                                                                       // Federation endpoints answer
+    max: 50,                                                                                                                                                                             // Relationships remembered
+    usernamePrefix: "",                                                                                                                                                                  // Prefix for federated usernames
+    loginButtons: true,                                                                                                                                                                  // Offer partners at the sign-in screen
+    consumerProviders: false,                                                                                                                                                            // Consumer and social identity providers
+    connectRecentAuthMinutes: 10,                                                                                                                                                        // Connecting a provider: how recent the sign-in must be (min)
+    consumerProvisionCap: 10000,                                                                                                                                                         // Consumer providers: accounts each may create
+    outbound: true,                                                                                                                                                                      // Make back-channel requests to partners
+    outboundTimeoutMs: 15000,                                                                                                                                                            // Back-channel timeout (ms)
+    outboundMaxSockets: 64,                                                                                                                                                              // Outbound connections per destination
+    outboundMaxTotalSockets: 1024,                                                                                                                                                       // Outbound connections in all
+    outboundDeadlineMs: 120000,                                                                                                                                                          // Outbound overall deadline (ms)
+    outboundConnectTimeoutMs: 10000,                                                                                                                                                     // Outbound connect timeout (ms)
+    outboundAllowHttp: false,                                                                                                                                                            // Allow http:// to a partner (development only)
+    outboundSkipTlsVerification: false,                                                                                                                                                  // Skip TLS verification to a partner (development only)
+    outboundCaFile: "",                                                                                                                                                                  // CA certificates for outbound requests
+    requestTtlMin: 10,                                                                                                                                                                   // Outbound request lifetime (minutes)
+    maxContexts: 500,                                                                                                                                                                    // Sign-ins in flight per realm
+    maxApplicationLength: 256,                                                                                                                                                           // Longest application a sign-in may name
+    maxApplicationUse: 64,                                                                                                                                                               // Per-application counters kept per relationship
+    releaseIndexTtlMs: 5000,                                                                                                                                                             // Release-policy index lifetime (ms)
+    maxResponseBytes: 262144,                                                                                                                                                            // Largest back-channel response (bytes)
+    jwtAlgorithms: "RS256,RS384,RS512,PS256,PS384,PS512,ES384,ES512,ML-DSA-44,ML-DSA-65,ML-DSA-87,SLH-DSA-SHA2-128s,SLH-DSA-SHAKE-128s,ML-DSA-65-ES384,ML-DSA-87-ES384,ML-DSA-87-Ed448", // Algorithms accepted on a partner's JWT
+    spNameIdFormat: "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified",                                                                                                             // NameIDFormat in this service's SP metadata
+    atprotoPlcDirectory: "https://plc.directory",                                                                                                                                        // PLC directory for Bluesky sign-ins
+    encryptionKeyGraceS: 86400,                                                                                                                                                          // Previous encryption key kept for (seconds)
+    clientCertificateRenewDays: 30                                                                                                                                                       // Renew a FAPI client certificate this many days before it expires
   },
 
   // --- Web security ----------------------------------------------------
@@ -490,7 +490,7 @@ var config = {
     accessTokenFormat: "jwt-signed",                                       // Default access token format
     accessTokenSigningAlg: "default",                                      // JWT access token signing algorithm
     tokenFormats: "jwt-signed,jwt-encrypted,macaroon,biscuit,zcap",        // Token formats offered
-    zcapCryptosuite: "eddsa-jcs-2022",                                     // ZCAP proof suite
+    zcapCryptosuite: "mldsa44-jcs-2024",                                   // ZCAP proof suite
     accessTokenLifetimeS: 3600,                                            // Access token lifetime (seconds)
     grantLifetimeS: 86400,                                                 // Grant lifetime (seconds)
     interactionLifetimeS: 600,                                             // Interaction lifetime (seconds)
@@ -645,39 +645,39 @@ var config = {
 
   // --- WebAuthn --------------------------------------------------------
   webauthn: {
-    enabled: true,                                                       // Offer security keys (WebAuthn)
-    rpName: "Iya-STS",                                                   // Relying party name
-    rpId: "",                                                            // RP ID override
-    allowedOrigins: "",                                                  // Allowed origins
-    u2fAppIds: "",                                                       // Legacy U2F AppIDs
-    algorithms: "ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256", // Algorithms offered
-    insecureAlgorithms: false,                                           // Use insecure algorithms (development only)
-    pqcOnly: false,                                                      // Request post-quantum algorithms only
-    pqcAlongsideClassical: false,                                        // Post-quantum passkey alongside a classical one
-    postQuantumAllowCredentials: "narrow",                               // Passkeys a sign-in names where a post-quantum one is required
-    clientLearning: false,                                               // Learn which clients cannot make an ML-DSA passkey
-    clientLearningFailures: 3,                                           // Failures before a client is no longer offered ML-DSA
-    clientLearningWindowHours: 168,                                      // Window the failures are counted in
-    userVerification: "required",                                        // User verification
-    attestation: "direct",                                               // Attestation conveyance
-    attestationEnterpriseRpIds: "",                                      // Enterprise attestation RP IDs
-    attestationPolicy: "by-mode",                                        // Attestation policy
-    attestationTrustAnchors: "",                                         // Attestation trust anchors (PEM)
-    attestationEvidenceTsaUrl: "",                                       // Passkey evidence timestamp authority URL
-    attestationEvidenceTsaTrustAnchors: "",                              // Passkey evidence TSA trust anchors (PEM)
-    attestationEvidenceHashAlgorithm: "sha256",                          // Passkey evidence hash-tree algorithm
-    passkeyHistoryDays: 400,                                             // Passkey history kept (days)
-    attestationAllowedAaguids: "",                                       // Allowed authenticator models (AAGUIDs)
-    attestationMinCertificationLevel: "none",                            // Least FIDO certification level
-    attestationRequireFips: false,                                       // Require a FIPS 140 certified model
-    attestationAllowSafetynet: false,                                    // Trust android-safetynet attestation
-    attestationAndroidSoftwareKeys: false,                               // Accept Android keys not enforced in the TEE
-    timeoutMs: 60000,                                                    // Ceremony timeout (ms)
-    authenticatorAttachment: "any",                                      // Authenticator attachment (CTAP)
-    credProps: true,                                                     // Ask for the credProps extension
-    primaryAllowed: true,                                                // Allow a passkey as a FIRST factor (passwordless)
-    mfaAllowed: true,                                                    // Allow a passkey as a SECOND factor
-    maxKeysPerPerson: 10                                                 // Keys per person
+    enabled: true,                                           // Offer security keys (WebAuthn)
+    rpName: "Iya-STS",                                       // Relying party name
+    rpId: "",                                                // RP ID override
+    allowedOrigins: "",                                      // Allowed origins
+    u2fAppIds: "",                                           // Legacy U2F AppIDs
+    algorithms: "ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,RS256", // Algorithms offered
+    insecureAlgorithms: false,                               // Use insecure algorithms (development only)
+    pqcOnly: false,                                          // Request post-quantum algorithms only
+    pqcAlongsideClassical: false,                            // Post-quantum passkey alongside a classical one
+    postQuantumAllowCredentials: "narrow",                   // Passkeys a sign-in names where a post-quantum one is required
+    clientLearning: false,                                   // Learn which clients cannot make an ML-DSA passkey
+    clientLearningFailures: 3,                               // Failures before a client is no longer offered ML-DSA
+    clientLearningWindowHours: 168,                          // Window the failures are counted in
+    userVerification: "required",                            // User verification
+    attestation: "direct",                                   // Attestation conveyance
+    attestationEnterpriseRpIds: "",                          // Enterprise attestation RP IDs
+    attestationPolicy: "by-mode",                            // Attestation policy
+    attestationTrustAnchors: "",                             // Attestation trust anchors (PEM)
+    attestationEvidenceTsaUrl: "",                           // Passkey evidence timestamp authority URL
+    attestationEvidenceTsaTrustAnchors: "",                  // Passkey evidence TSA trust anchors (PEM)
+    attestationEvidenceHashAlgorithm: "sha256",              // Passkey evidence hash-tree algorithm
+    passkeyHistoryDays: 400,                                 // Passkey history kept (days)
+    attestationAllowedAaguids: "",                           // Allowed authenticator models (AAGUIDs)
+    attestationMinCertificationLevel: "none",                // Least FIDO certification level
+    attestationRequireFips: false,                           // Require a FIPS 140 certified model
+    attestationAllowSafetynet: false,                        // Trust android-safetynet attestation
+    attestationAndroidSoftwareKeys: false,                   // Accept Android keys not enforced in the TEE
+    timeoutMs: 60000,                                        // Ceremony timeout (ms)
+    authenticatorAttachment: "any",                          // Authenticator attachment (CTAP)
+    credProps: true,                                         // Ask for the credProps extension
+    primaryAllowed: true,                                    // Allow a passkey as a FIRST factor (passwordless)
+    mfaAllowed: true,                                        // Allow a passkey as a SECOND factor
+    maxKeysPerPerson: 10                                     // Keys per person
   },
 
   // --- Key material ----------------------------------------------------
@@ -787,97 +787,97 @@ var config = {
 
   // --- Signing algorithms ----------------------------------------------
   pki: {
-    acceptedSignatureAlgorithms: "",                                                                                                       // Certificate signatures accepted
-    crlLifetimeMinutes: 60,                                                                                                                // How long a CRL claims to be fresh
-    httpPort: 8082,                                                                                                                        // Plain-HTTP revocation listener port; restart to apply
-    distributionBaseUrl: "",                                                                                                               // Base URL published in CRL and OCSP addresses
-    distributionPort: 0,                                                                                                                   // Port published in HTTP CRL and OCSP addresses
-    distributionLdapHost: "",                                                                                                              // Host published in ldap:// CRL addresses
-    distributionLdapPort: 0,                                                                                                               // Port published in ldap:// CRL addresses
-    publishCrlToDirectory: true,                                                                                                           // Publish every CRL into the embedded directory
-    autoBuild: true,                                                                                                                       // Build the certificate authority at startup; restart to apply
-    keyAlgorithm: "ec-p384",                                                                                                               // Default CA key algorithm
-    signatureAlgorithm: "",                                                                                                                // Default CA signature algorithm
-    alternativeKeyAlgorithm: "none",                                                                                                       // CA alternative (post-quantum) key algorithm
-    sshUserCaOffered: true,                                                                                                                // Offer SSH user certificates
-    sshUserCaAlgorithms: "ssh-mldsa-65,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512", // SSH user CA algorithms
-    sshUserCaPqcOnly: false,                                                                                                               // SSH user certificates are post-quantum only
-    sshUserCaPqcAlongsideClassical: false,                                                                                                 // SSH user certificates carry a post-quantum certificate too
-    sshSoftwareLifetimeSeconds: 300,                                                                                                       // Longest SSH user certificate without hardware evidence (s)
-    sshHardwareLifetimeSeconds: 3600,                                                                                                      // Longest SSH user certificate with hardware evidence (s)
-    sshUserCertificateExtensions: "permit-X11-forwarding,permit-agent-forwarding,permit-port-forwarding,permit-pty,permit-user-rc",        // Extensions an SSH user certificate carries
-    sshGroupPrincipals: "",                                                                                                                // Groups whose names may be SSH principals
-    organisation: "iya-sts",                                                                                                               // Default organisation name (O=)
-    personSelfService: true,                                                                                                               // Let a person issue their own signing key pair
-    leafLifetimeDays: 365,                                                                                                                 // Default lifetime of an issued key pair (days)
-    rootLifetimeYears: 0,                                                                                                                  // Root CA lifetime (years, 0 = the profile's)
-    intermediateLifetimeYears: 0,                                                                                                          // Intermediate CA lifetime (years, 0 = the profile's)
-    issuingLifetimeYears: 0,                                                                                                               // Issuing CA lifetime (years, 0 = the profile's)
-    caRenewal: true,                                                                                                                       // Renew CA certificates before they expire
-    rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
-    caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
-    caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
-    hsmKeyDestroyGraceDays: 30,                                                                                                            // Destroy a superseded CA key in the HSM after this many days
-    maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
-    personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
-    personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
-    personTlsClientCertificateMax: 5,                                                                                                      // TLS client certificates one person may hold
-    personSshCertificateMax: 20,                                                                                                           // SSH user certificates one person may hold
-    personSigningKeyMax: 5,                                                                                                                // Signing key pairs one person may hold per profile
-    applicationTlsClientCertificateMax: 5,                                                                                                 // TLS client certificates one application may hold
-    messageSigningCertificateMax: 5,                                                                                                       // Message-signing certificates one holder may hold
-    pinnedSigners: false,                                                                                                                  // Sign with a pinned key pair
-    pinnedSignerLeadMinutes: 1440,                                                                                                         // Publish a pinned key this long before it signs (minutes)
-    pinnedSignerExpiryWarningDays: 30,                                                                                                     // Warn this long before a pinned key's certificate expires (days)
-    revocationCheck: "auto",                                                                                                               // Revocation check on a presented certificate
-    revocationRequireDistributionPoint: "auto",                                                                                            // Refuse a certificate whose issuer names no CRL and no OCSP responder
-    revocationFetchTimeoutMs: 3000,                                                                                                        // CRL fetch timeout (milliseconds)
-    revocationMaxCrlBytes: 1048576,                                                                                                        // Largest CRL fetched (bytes)
-    revocationCrlCacheEntries: 256,                                                                                                        // Foreign CRLs kept in memory
-    revocationCrlMaxAgeS: 3600,                                                                                                            // Longest a fetched CRL is believed (seconds)
-    revocationFailureRetryS: 60,                                                                                                           // Wait before retrying a CRL that failed (seconds)
-    revocationOcsp: "first",                                                                                                               // OCSP for a foreign certificate
-    revocationOcspMaxAgeS: 3600,                                                                                                           // Longest an OCSP response is believed (seconds)
-    revocationOcspRequireNonce: false,                                                                                                     // Refuse an OCSP response that does not echo the nonce
-    revocationClockSkewS: 300,                                                                                                             // Clock skew allowed on CRL and OCSP freshness (seconds)
-    revocationCrlIssuersFile: "",                                                                                                          // Certificates that may sign an indirect CRL
-    revocationLdap: "ldaps",                                                                                                               // LDAP revocation addresses
-    revocationInternalHosts: "",                                                                                                           // Internal hosts revocation may be fetched from
-    revocationLdapCaFile: "",                                                                                                              // CA certificates for ldaps revocation directories
-    revocationHttpsCaFile: "",                                                                                                             // CA certificates for https CRL and OCSP servers
-    revocationLdapDirectory: "",                                                                                                           // Directory for CRL names relative to their issuer
-    enrollmentMaxCertificatesPerEntry: 20,                                                                                                 // Enrolled certificates one entry may hold
-    paranoid: "auto",                                                                                                                      // Paranoid PKI mode
-    paranoidTlsClient: true,                                                                                                               // Paranoid: a client certificate at a TLS handshake
-    paranoidTlsClientSelfSigned: true,                                                                                                     // Paranoid: a self-signed TLS client certificate a client registered
-    paranoidOutboundTls: true,                                                                                                             // Paranoid: the server certificate of an outbound request
-    paranoidJoseSigner: true,                                                                                                              // Paranoid: a JOSE signer's certificate chain
-    paranoidSamlSigner: true,                                                                                                              // Paranoid: a SAML signer's certificate
-    paranoidFederationPartner: true,                                                                                                       // Paranoid: a federation partner's signing certificate
-    paranoidWsSecurityToken: true,                                                                                                         // Paranoid: a WS-Security X.509 token
-    paranoidJoseBareKey: true,                                                                                                             // Paranoid: a bare JWK that carries an x5c
-    paranoidEncryptionRecipient: true,                                                                                                     // Paranoid: an encryption recipient's certificate
-    paranoidClientAttestation: true,                                                                                                       // Paranoid: an attestation-based client authentication chain
-    paranoidWebauthnAttestation: true,                                                                                                     // Paranoid: a WebAuthn attestation chain
-    paranoidDeviceAttestation: true,                                                                                                       // Paranoid: a device attestation chain
-    paranoidSpiffeSvid: true,                                                                                                              // Paranoid: an X509-SVID presented to the SPIRE Server or Broker API
-    paranoidSpiffeAttestation: true,                                                                                                       // Paranoid: a SPIFFE node attestor's certificate
-    paranoidPkinit: true,                                                                                                                  // Paranoid: a PKINIT client certificate
-    paranoidPivAttestation: true,                                                                                                          // Paranoid: a YubiKey PIV key attestation chain
-    paranoidOpenpgpAttestation: true,                                                                                                      // Paranoid: a YubiKey OpenPGP key attestation chain
-    paranoidPivCard: true,                                                                                                                 // Paranoid: an outside PIV or CAC card mapped by card UUID
-    paranoidEnrollmentCredential: true,                                                                                                    // Paranoid: a certificate presented to enroll or renew
-    paranoidVcKeyAttestation: true,                                                                                                        // Paranoid: an OpenID4VCI key attestation chain
-    paranoidVcIssuer: true,                                                                                                                // Paranoid: a credential issuer's or status-list signer's certificate
-    paranoidCellPeer: true,                                                                                                                // Paranoid: the other cell at the inter-cell channel
-    paranoidCaImport: true,                                                                                                                // Paranoid: a CA or key pair an operator imports
-    paranoidAnchorAdmission: true,                                                                                                         // Paranoid: admission to a truststore
-    paranoidRevocationSigner: true,                                                                                                        // Paranoid: an OCSP responder or CRL signer
-    paranoidFidoMds: true,                                                                                                                 // Paranoid: the FIDO Metadata Service BLOB signer
-    paranoidPolicySigner: true,                                                                                                            // Paranoid: the signer of a policy export
-    policyExportAlgorithm: "ES384",                                                                                                        // Policy export signing algorithm
-    signerTrustAnchorsFile: "",                                                                                                            // Signer truststore: a PEM file of anchors and intermediates; restart to apply
-    pinnedCertificateWarningDays: 30                                                                                                       // Pinned certificate expiry warning (days)
+    acceptedSignatureAlgorithms: "",                                                                                                // Certificate signatures accepted
+    crlLifetimeMinutes: 60,                                                                                                         // How long a CRL claims to be fresh
+    httpPort: 8082,                                                                                                                 // Plain-HTTP revocation listener port; restart to apply
+    distributionBaseUrl: "",                                                                                                        // Base URL published in CRL and OCSP addresses
+    distributionPort: 0,                                                                                                            // Port published in HTTP CRL and OCSP addresses
+    distributionLdapHost: "",                                                                                                       // Host published in ldap:// CRL addresses
+    distributionLdapPort: 0,                                                                                                        // Port published in ldap:// CRL addresses
+    publishCrlToDirectory: true,                                                                                                    // Publish every CRL into the embedded directory
+    autoBuild: true,                                                                                                                // Build the certificate authority at startup; restart to apply
+    keyAlgorithm: "ec-p384",                                                                                                        // Default CA key algorithm
+    signatureAlgorithm: "",                                                                                                         // Default CA signature algorithm
+    alternativeKeyAlgorithm: "none",                                                                                                // CA alternative (post-quantum) key algorithm
+    sshUserCaOffered: true,                                                                                                         // Offer SSH user certificates
+    sshUserCaAlgorithms: "ssh-mldsa-65,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512",                          // SSH user CA algorithms
+    sshUserCaPqcOnly: false,                                                                                                        // SSH user certificates are post-quantum only
+    sshUserCaPqcAlongsideClassical: false,                                                                                          // SSH user certificates carry a post-quantum certificate too
+    sshSoftwareLifetimeSeconds: 300,                                                                                                // Longest SSH user certificate without hardware evidence (s)
+    sshHardwareLifetimeSeconds: 3600,                                                                                               // Longest SSH user certificate with hardware evidence (s)
+    sshUserCertificateExtensions: "permit-X11-forwarding,permit-agent-forwarding,permit-port-forwarding,permit-pty,permit-user-rc", // Extensions an SSH user certificate carries
+    sshGroupPrincipals: "",                                                                                                         // Groups whose names may be SSH principals
+    organisation: "iya-sts",                                                                                                        // Default organisation name (O=)
+    personSelfService: true,                                                                                                        // Let a person issue their own signing key pair
+    leafLifetimeDays: 365,                                                                                                          // Default lifetime of an issued key pair (days)
+    rootLifetimeYears: 0,                                                                                                           // Root CA lifetime (years, 0 = the profile's)
+    intermediateLifetimeYears: 0,                                                                                                   // Intermediate CA lifetime (years, 0 = the profile's)
+    issuingLifetimeYears: 0,                                                                                                        // Issuing CA lifetime (years, 0 = the profile's)
+    caRenewal: true,                                                                                                                // Renew CA certificates before they expire
+    rootRenewalLeadDays: 1095,                                                                                                      // Renew the Root this long before it expires (days)
+    caRenewalLeadDays: 365,                                                                                                         // Renew an Intermediate or Issuing CA this long before it expires (days)
+    caKeysInHsm: "auto",                                                                                                            // Make the CA keys in the HSM
+    hsmKeyDestroyGraceDays: 30,                                                                                                     // Destroy a superseded CA key in the HSM after this many days
+    maxStoredObjects: 200,                                                                                                          // Certificates and keys the workbench store keeps, per realm
+    personSelfServicePerIdentity: 5,                                                                                                // Self-issued key pairs one person may ask for per window
+    personSelfServicePerAddress: 5,                                                                                                 // Self-issued key pairs one address may ask for per window
+    personTlsClientCertificateMax: 5,                                                                                               // TLS client certificates one person may hold
+    personSshCertificateMax: 20,                                                                                                    // SSH user certificates one person may hold
+    personSigningKeyMax: 5,                                                                                                         // Signing key pairs one person may hold per profile
+    applicationTlsClientCertificateMax: 5,                                                                                          // TLS client certificates one application may hold
+    messageSigningCertificateMax: 5,                                                                                                // Message-signing certificates one holder may hold
+    pinnedSigners: false,                                                                                                           // Sign with a pinned key pair
+    pinnedSignerLeadMinutes: 1440,                                                                                                  // Publish a pinned key this long before it signs (minutes)
+    pinnedSignerExpiryWarningDays: 30,                                                                                              // Warn this long before a pinned key's certificate expires (days)
+    revocationCheck: "auto",                                                                                                        // Revocation check on a presented certificate
+    revocationRequireDistributionPoint: "auto",                                                                                     // Refuse a certificate whose issuer names no CRL and no OCSP responder
+    revocationFetchTimeoutMs: 3000,                                                                                                 // CRL fetch timeout (milliseconds)
+    revocationMaxCrlBytes: 1048576,                                                                                                 // Largest CRL fetched (bytes)
+    revocationCrlCacheEntries: 256,                                                                                                 // Foreign CRLs kept in memory
+    revocationCrlMaxAgeS: 3600,                                                                                                     // Longest a fetched CRL is believed (seconds)
+    revocationFailureRetryS: 60,                                                                                                    // Wait before retrying a CRL that failed (seconds)
+    revocationOcsp: "first",                                                                                                        // OCSP for a foreign certificate
+    revocationOcspMaxAgeS: 3600,                                                                                                    // Longest an OCSP response is believed (seconds)
+    revocationOcspRequireNonce: false,                                                                                              // Refuse an OCSP response that does not echo the nonce
+    revocationClockSkewS: 300,                                                                                                      // Clock skew allowed on CRL and OCSP freshness (seconds)
+    revocationCrlIssuersFile: "",                                                                                                   // Certificates that may sign an indirect CRL
+    revocationLdap: "ldaps",                                                                                                        // LDAP revocation addresses
+    revocationInternalHosts: "",                                                                                                    // Internal hosts revocation may be fetched from
+    revocationLdapCaFile: "",                                                                                                       // CA certificates for ldaps revocation directories
+    revocationHttpsCaFile: "",                                                                                                      // CA certificates for https CRL and OCSP servers
+    revocationLdapDirectory: "",                                                                                                    // Directory for CRL names relative to their issuer
+    enrollmentMaxCertificatesPerEntry: 20,                                                                                          // Enrolled certificates one entry may hold
+    paranoid: "auto",                                                                                                               // Paranoid PKI mode
+    paranoidTlsClient: true,                                                                                                        // Paranoid: a client certificate at a TLS handshake
+    paranoidTlsClientSelfSigned: true,                                                                                              // Paranoid: a self-signed TLS client certificate a client registered
+    paranoidOutboundTls: true,                                                                                                      // Paranoid: the server certificate of an outbound request
+    paranoidJoseSigner: true,                                                                                                       // Paranoid: a JOSE signer's certificate chain
+    paranoidSamlSigner: true,                                                                                                       // Paranoid: a SAML signer's certificate
+    paranoidFederationPartner: true,                                                                                                // Paranoid: a federation partner's signing certificate
+    paranoidWsSecurityToken: true,                                                                                                  // Paranoid: a WS-Security X.509 token
+    paranoidJoseBareKey: true,                                                                                                      // Paranoid: a bare JWK that carries an x5c
+    paranoidEncryptionRecipient: true,                                                                                              // Paranoid: an encryption recipient's certificate
+    paranoidClientAttestation: true,                                                                                                // Paranoid: an attestation-based client authentication chain
+    paranoidWebauthnAttestation: true,                                                                                              // Paranoid: a WebAuthn attestation chain
+    paranoidDeviceAttestation: true,                                                                                                // Paranoid: a device attestation chain
+    paranoidSpiffeSvid: true,                                                                                                       // Paranoid: an X509-SVID presented to the SPIRE Server or Broker API
+    paranoidSpiffeAttestation: true,                                                                                                // Paranoid: a SPIFFE node attestor's certificate
+    paranoidPkinit: true,                                                                                                           // Paranoid: a PKINIT client certificate
+    paranoidPivAttestation: true,                                                                                                   // Paranoid: a YubiKey PIV key attestation chain
+    paranoidOpenpgpAttestation: true,                                                                                               // Paranoid: a YubiKey OpenPGP key attestation chain
+    paranoidPivCard: true,                                                                                                          // Paranoid: an outside PIV or CAC card mapped by card UUID
+    paranoidEnrollmentCredential: true,                                                                                             // Paranoid: a certificate presented to enroll or renew
+    paranoidVcKeyAttestation: true,                                                                                                 // Paranoid: an OpenID4VCI key attestation chain
+    paranoidVcIssuer: true,                                                                                                         // Paranoid: a credential issuer's or status-list signer's certificate
+    paranoidCellPeer: true,                                                                                                         // Paranoid: the other cell at the inter-cell channel
+    paranoidCaImport: true,                                                                                                         // Paranoid: a CA or key pair an operator imports
+    paranoidAnchorAdmission: true,                                                                                                  // Paranoid: admission to a truststore
+    paranoidRevocationSigner: true,                                                                                                 // Paranoid: an OCSP responder or CRL signer
+    paranoidFidoMds: true,                                                                                                          // Paranoid: the FIDO Metadata Service BLOB signer
+    paranoidPolicySigner: true,                                                                                                     // Paranoid: the signer of a policy export
+    policyExportAlgorithm: "ES384",                                                                                                 // Policy export signing algorithm
+    signerTrustAnchorsFile: "",                                                                                                     // Signer truststore: a PEM file of anchors and intermediates; restart to apply
+    pinnedCertificateWarningDays: 30                                                                                                // Pinned certificate expiry warning (days)
   },
 
   // --- Key material ----------------------------------------------------
@@ -974,17 +974,17 @@ var config = {
 
   // --- OpenPGP ---------------------------------------------------------
   openpgp: {
-    offered: true,                                                                                                                                                                                                                                                                                                                                  // Offer OpenPGP keys
-    wkd: false,                                                                                                                                                                                                                                                                                                                                     // Publish keys in the Web Key Directory
-    wkdDomains: "",                                                                                                                                                                                                                                                                                                                                 // Mail domains the Web Key Directory serves
-    challengeLifetimeS: 600,                                                                                                                                                                                                                                                                                                                        // Registration challenge lifetime (seconds)
-    signatureSkewS: 300,                                                                                                                                                                                                                                                                                                                            // Proof signature clock skew (seconds)
-    algorithms: "ML-DSA-65+Ed25519,ML-DSA-87+Ed448,SLH-DSA-SHAKE-128s,SLH-DSA-SHAKE-128f,SLH-DSA-SHAKE-256s,ML-KEM-768+X25519,ML-KEM-1024+X448,ed25519,ed448,eddsaLegacy/ed25519Legacy,ecdsa/nistP256,ecdsa/nistP384,ecdsa/nistP521,rsaSign,rsaEncryptSign,x25519,x448,ecdh/curve25519Legacy,ecdh/nistP256,ecdh/nistP384,ecdh/nistP521,rsaEncrypt", // Algorithms accepted
-    requireAttestation: false,                                                                                                                                                                                                                                                                                                                      // Require a device attestation for OpenPGP keys
-    attestationAnchors: "",                                                                                                                                                                                                                                                                                                                         // OpenPGP attestation roots (PEM)
-    pqcOnly: false,                                                                                                                                                                                                                                                                                                                                 // Register post-quantum keys only
-    pqcAlongsideClassical: false,                                                                                                                                                                                                                                                                                                                   // Post-quantum key alongside a classical one
-    minRsaBits: 3072                                                                                                                                                                                                                                                                                                                                // Smallest RSA OpenPGP key
+    offered: true,                                                                                                                                                                                                  // Offer OpenPGP keys
+    wkd: false,                                                                                                                                                                                                     // Publish keys in the Web Key Directory
+    wkdDomains: "",                                                                                                                                                                                                 // Mail domains the Web Key Directory serves
+    challengeLifetimeS: 600,                                                                                                                                                                                        // Registration challenge lifetime (seconds)
+    signatureSkewS: 300,                                                                                                                                                                                            // Proof signature clock skew (seconds)
+    algorithms: "ML-DSA-87+Ed448,SLH-DSA-SHAKE-128s,SLH-DSA-SHAKE-128f,SLH-DSA-SHAKE-256s,ML-KEM-1024+X448,ed448,ecdsa/nistP384,ecdsa/nistP521,rsaSign,rsaEncryptSign,x448,ecdh/nistP384,ecdh/nistP521,rsaEncrypt", // Algorithms accepted
+    requireAttestation: false,                                                                                                                                                                                      // Require a device attestation for OpenPGP keys
+    attestationAnchors: "",                                                                                                                                                                                         // OpenPGP attestation roots (PEM)
+    pqcOnly: false,                                                                                                                                                                                                 // Register post-quantum keys only
+    pqcAlongsideClassical: false,                                                                                                                                                                                   // Post-quantum key alongside a classical one
+    minRsaBits: 3072                                                                                                                                                                                                // Smallest RSA OpenPGP key
   },
 
   // --- ACME ------------------------------------------------------------
@@ -1151,35 +1151,35 @@ var config = {
 
   // --- TLS -------------------------------------------------------------
   tls: {
-    trustIssuedClientCertificates: true,                                                                                                                                                                                                                                                                       // Trust TLS client certificates issued on the user portal; restart to apply
-    trustedProxyCertificates: "",                                                                                                                                                                                                                                                                              // TLS-terminating proxies' client certificates (SHA-256)
-    trustedProxyAddresses: "",                                                                                                                                                                                                                                                                                 // TLS-terminating proxies' addresses
-    hostnames: "localhost,sts,sts-mock,sts.example.com",                                                                                                                                                                                                                                                       // Certificate hostnames; restart to apply
-    ips: "127.0.0.1",                                                                                                                                                                                                                                                                                          // Certificate IP addresses; restart to apply
-    certificateAlgorithms: "rsa",                                                                                                                                                                                                                                                                              // Server certificate algorithms; restart to apply
-    certificateFile: "",                                                                                                                                                                                                                                                                                       // Server certificate file; restart to apply
-    keyFile: "",                                                                                                                                                                                                                                                                                               // Server private key file; restart to apply
-    minVersion: "TLSv1.2",                                                                                                                                                                                                                                                                                     // Minimum TLS version; restart to apply
-    ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",                                                                                                                                                                            // TLS 1.2 cipher list; restart to apply
-    groups: "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521",                                                                                                                                                                                                           // TLS key-exchange groups; restart to apply
-    signatureAlgorithms: "mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512", // TLS signature algorithms; restart to apply
-    disableTls12: true,                                                                                                                                                                                                                                                                                        // Disable TLS 1.2
-    tls13CipherSuites: "TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256",                                                                                                                                                                                                           // TLS 1.3 cipher suites
-    pqcOnly: false,                                                                                                                                                                                                                                                                                            // Post-quantum safe only
-    mainPortDisableOptionalClientCertificate: false,                                                                                                                                                                                                                                                           // Main port: do not ask for a client certificate
-    mainPortRequireClientCertificate: false,                                                                                                                                                                                                                                                                   // Main port: require a client certificate
-    sessionTicketRotationS: 3600,                                                                                                                                                                                                                                                                              // Shared session-ticket key rotation (s)
-    serverCertificateRenewal: true,                                                                                                                                                                                                                                                                            // Renew the listener certificate without a restart
-    serverCertificateRenewLeadDays: 0,                                                                                                                                                                                                                                                                         // Renew the listener certificate this long before it expires (days, 0 = at a third of its validity)
-    ocspStapling: "auto",                                                                                                                                                                                                                                                                                      // Staple an OCSP response on every listener
-    mainPortSharedTickets: true,                                                                                                                                                                                                                                                                               // Main port shares the cluster session-ticket key; restart to apply
-    sessionTimeoutS: 300,                                                                                                                                                                                                                                                                                      // TLS session lifetime (s)
-    sessionCacheSize: 2048,                                                                                                                                                                                                                                                                                    // TLS session cache size (sessions)
-    resumedChainWaitMs: 2000,                                                                                                                                                                                                                                                                                  // Wait for a resumed session's certificate chain (ms)
-    acceptSha224ClientCertificates: false,                                                                                                                                                                                                                                                                     // Accept client certificates signed over SHA-224
-    trustAnchorsFile: "",                                                                                                                                                                                                                                                                                      // Client certificate trust anchors file; restart to apply
-    selfSignedValidityYears: 2,                                                                                                                                                                                                                                                                                // Self-signed certificate validity (years); restart to apply
-    selfSignedOrganization: "iya-sts"                                                                                                                                                                                                                                                                          // Self-signed certificate organization; restart to apply
+    trustIssuedClientCertificates: true,                                                                                                                                                                                                                                        // Trust TLS client certificates issued on the user portal; restart to apply
+    trustedProxyCertificates: "",                                                                                                                                                                                                                                               // TLS-terminating proxies' client certificates (SHA-256)
+    trustedProxyAddresses: "",                                                                                                                                                                                                                                                  // TLS-terminating proxies' addresses
+    hostnames: "localhost,sts,sts-mock,sts.example.com",                                                                                                                                                                                                                        // Certificate hostnames; restart to apply
+    ips: "127.0.0.1",                                                                                                                                                                                                                                                           // Certificate IP addresses; restart to apply
+    certificateAlgorithms: "rsa",                                                                                                                                                                                                                                               // Server certificate algorithms; restart to apply
+    certificateFile: "",                                                                                                                                                                                                                                                        // Server certificate file; restart to apply
+    keyFile: "",                                                                                                                                                                                                                                                                // Server private key file; restart to apply
+    minVersion: "TLSv1.2",                                                                                                                                                                                                                                                      // Minimum TLS version; restart to apply
+    ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",                                                                                                                                             // TLS 1.2 cipher list; restart to apply
+    groups: "SecP384r1MLKEM1024 / X448:P-384:P-521",                                                                                                                                                                                                                            // TLS key-exchange groups; restart to apply
+    signatureAlgorithms: "mldsa65:mldsa87:mldsa44:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512", // TLS signature algorithms; restart to apply
+    disableTls12: true,                                                                                                                                                                                                                                                         // Disable TLS 1.2
+    tls13CipherSuites: "TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256",                                                                                                                                                                            // TLS 1.3 cipher suites
+    pqcOnly: false,                                                                                                                                                                                                                                                             // Post-quantum safe only
+    mainPortDisableOptionalClientCertificate: false,                                                                                                                                                                                                                            // Main port: do not ask for a client certificate
+    mainPortRequireClientCertificate: false,                                                                                                                                                                                                                                    // Main port: require a client certificate
+    sessionTicketRotationS: 3600,                                                                                                                                                                                                                                               // Shared session-ticket key rotation (s)
+    serverCertificateRenewal: true,                                                                                                                                                                                                                                             // Renew the listener certificate without a restart
+    serverCertificateRenewLeadDays: 0,                                                                                                                                                                                                                                          // Renew the listener certificate this long before it expires (days, 0 = at a third of its validity)
+    ocspStapling: "auto",                                                                                                                                                                                                                                                       // Staple an OCSP response on every listener
+    mainPortSharedTickets: true,                                                                                                                                                                                                                                                // Main port shares the cluster session-ticket key; restart to apply
+    sessionTimeoutS: 300,                                                                                                                                                                                                                                                       // TLS session lifetime (s)
+    sessionCacheSize: 2048,                                                                                                                                                                                                                                                     // TLS session cache size (sessions)
+    resumedChainWaitMs: 2000,                                                                                                                                                                                                                                                   // Wait for a resumed session's certificate chain (ms)
+    acceptSha224ClientCertificates: false,                                                                                                                                                                                                                                      // Accept client certificates signed over SHA-224
+    trustAnchorsFile: "",                                                                                                                                                                                                                                                       // Client certificate trust anchors file; restart to apply
+    selfSignedValidityYears: 2,                                                                                                                                                                                                                                                 // Self-signed certificate validity (years); restart to apply
+    selfSignedOrganization: "iya-sts"                                                                                                                                                                                                                                           // Self-signed certificate organization; restart to apply
   },
 
   // --- Certificate sign-in ---------------------------------------------
@@ -1244,7 +1244,7 @@ var config = {
     mdocAgeThresholds: "18,21",                                        // mdoc age-over thresholds
     mdocIssuingCountry: "US",                                          // mdoc issuing country
     mdocIssuingAuthority: "Iya STS",                                   // mdoc issuing authority
-    mdocSigningAlgorithm: "ES256",                                     // mdoc signature algorithm
+    mdocSigningAlgorithm: "ML-DSA-87",                                 // mdoc signature algorithm
     credentialCertificateHeader: "x5c",                                // Credential certificate header
     trustedListCertificateHeader: "x5c",                               // Trusted list certificate header
     trustedListTerritory: "",                                          // Trusted list scheme territory
@@ -1277,7 +1277,7 @@ var config = {
     siopIdTokenMaxAgeS: 300,                         // Self-issued ID Token max age (s)
     clientIdPrefix: "pre-registered",                // Client Identifier prefix of a signed request
     x509DnsName: "",                                 // DNS name of the x509_san_dns Client Identifier
-    x509SigningAlgorithm: "ES256",                   // Signing algorithm of an x509 Client Identifier request
+    x509SigningAlgorithm: "ES384",                   // Signing algorithm of an x509 Client Identifier request
     requestObjectSigningAlgorithm: "ES384",          // Signing algorithm of a signed request
     verifierAttestation: "",                         // Verifier Attestation JWT
     claims: "given_name,family_name",                // Requested claims
@@ -1300,7 +1300,7 @@ var config = {
     signInCrossDevice: false,                        // Wallet sign-in QR code (cross-device, relayable)
     signInFormats: "dc+sd-jwt,jwt_vc_json,mso_mdoc", // Wallet sign-in credential formats
     signInDcApiResponseMode: "dc_api.jwt",           // Digital Credentials API response mode
-    responseEncryptionKeyAlgs: "HPKE-10-KE,ECDH-ES", // Encrypted response: key algorithms offered
+    responseEncryptionKeyAlgs: "HPKE-12-KE,ECDH-ES", // Encrypted response: key algorithms offered
     statusListMaxCacheS: 3600,                       // Longest a fetched status list is kept (s)
     requireStatusReference: "all",                   // Require a status reference on every presented credential
     statusOptionalIssuers: ""                        // Trusted issuers exempt from the status reference
@@ -1750,8 +1750,8 @@ var config = {
   spiffe: {
     enabled: true,                                                            // Enable SPIFFE
     trustDomain: "example.org",                                               // Trust domain; restart to apply
-    x509KeyType: "ec-p256",                                                   // X.509 authority key; restart to apply
-    jwtKeyType: "ec-p256",                                                    // JWT authority key; restart to apply
+    x509KeyType: "ec-p384",                                                   // X.509 authority key; restart to apply
+    jwtKeyType: "ec-p384",                                                    // JWT authority key; restart to apply
     caTtl: 86400,                                                             // Authority lifetime (seconds); restart to apply
     svidTtl: 3600,                                                            // X509-SVID lifetime (seconds)
     jwtSvidTtl: 300,                                                          // JWT-SVID lifetime (seconds)

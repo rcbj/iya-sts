@@ -99,7 +99,7 @@ probe -connect sts.example.com:8081 -ciphersuites TLS_AES_128_GCM_SHA256
 separates groups and a `/` separates tuples. The default is:
 
 ```
-X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521
+SecP384r1MLKEM1024 / X448:P-384:P-521
 ```
 
 | Group | Kind | |
@@ -193,9 +193,9 @@ openssl s_client -connect sts.example.com:8081 -CAfile root.pem -sigalgs mldsa87
 
 `tls.signatureAlgorithms` lists the schemes the listeners sign with and accept
 from a client certificate. A CertificateRequest also advertises it. The
-default is ML-DSA first (`mldsa65`, `mldsa87`, `mldsa44`), then ECDSA on the
-NIST curves, Ed25519 and Ed448, RSA-PSS, and RSA PKCS #1 v1.5 with SHA-256 or
-longer. DSA and SHA-224 are left out, and brainpool is omitted by policy.
+default is ML-DSA first (`mldsa65`, `mldsa87`, `mldsa44`), then ECDSA on
+P-384 and P-521, Ed448, RSA-PSS, and RSA PKCS #1 v1.5 with SHA-256 or
+longer. P-256 and Ed25519 stay selectable. DSA and SHA-224 are left out, and brainpool is omitted by policy.
 
 A certificate is served only if a scheme for it is in this list. Taking
 `mldsa87` out stops the ML-DSA-87 certificate from being chosen even when
@@ -209,7 +209,7 @@ A certificate is served only if a scheme for it is in this list. Taking
 * TLS 1.3 only;
 * the 256-bit suites only;
 * the ML-KEM groups of its `groups` list only: hybrids and pure ML-KEM. If
-  the list has none, the three hybrids are used.
+  the list has none, SecP384r1MLKEM1024 is used.
 
 It does not restrict the certificate, because a handshake signature cannot be
 forged after the fact. Pair it with an ML-DSA certificate for a listener on

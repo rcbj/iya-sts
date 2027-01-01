@@ -1132,8 +1132,8 @@ async function zcapCases(t) {
           await zcap.verify(legacy.value, Object.assign({}, eddsa.keys),
                             { now: NOW, presentedKey: { jkt: JKT } }),
           'STS-GNAP-0336', 'zcap: an Ed25519Signature2020 token is refused ' +
-                           'under the default — no silent downgrade to the ' +
-                           'RDF-canonicalized suite');
+                           'under eddsa-jcs-2022 — no silent downgrade to ' +
+                           'the RDF-canonicalized suite');
   refused(t,
           await zcap.verify(mldsa.value, Object.assign({}, eddsa.keys),
                             { now: NOW, presentedKey: { jkt: JKT } }),
@@ -1170,12 +1170,12 @@ async function zcapCases(t) {
                                                          'eddsa-jcs-2022' })),
           'STS-GNAP-0330', 'zcap: an ML-DSA-44 key is refused for ' +
                            'eddsa-jcs-2022');
-  const defaulted = Object.assign({}, eddsa.keys);
+  const defaulted = Object.assign({}, mldsa.keys);
   delete defaulted.cryptosuite;
   const d = await zcap.mint(fullModel(), defaulted);
-  t.check(d.cryptosuite === 'eddsa-jcs-2022' &&
-          zcap.DEFAULT_CRYPTOSUITE === 'eddsa-jcs-2022',
-          'zcap: with no suite named, a token is signed eddsa-jcs-2022',
+  t.check(d.cryptosuite === 'mldsa44-jcs-2024' &&
+          zcap.DEFAULT_CRYPTOSUITE === 'mldsa44-jcs-2024',
+          'zcap: with no suite named, a token is signed mldsa44-jcs-2024',
           JSON.stringify(d).slice(0, 200));
   log.debug("Leaving zcapCases().");
 }

@@ -76,13 +76,12 @@ and the three SLH-DSA names) while `openpgp.pqcOnly` is on. At least one name mu
 empty list is refused (`STS-ADMIN-0840`). The same value can be set with
 `POST /admin-api/config/set`.
 
-The default names every algorithm below, post-quantum first:
-`ML-DSA-65+Ed25519`, `ML-DSA-87+Ed448`, `SLH-DSA-SHAKE-128s`,
-`SLH-DSA-SHAKE-128f`, `SLH-DSA-SHAKE-256s`, `ML-KEM-768+X25519`,
-`ML-KEM-1024+X448`, `ed25519`, `ed448`, `eddsaLegacy/ed25519Legacy`,
-`ecdsa/nistP256`, `ecdsa/nistP384`, `ecdsa/nistP521`, `rsaSign`,
-`rsaEncryptSign`, `x25519`, `x448`, `ecdh/curve25519Legacy`,
-`ecdh/nistP256`, `ecdh/nistP384`, `ecdh/nistP521`, `rsaEncrypt`.
+The default names, post-quantum first: `ML-DSA-87+Ed448`,
+`SLH-DSA-SHAKE-128s`, `SLH-DSA-SHAKE-128f`, `SLH-DSA-SHAKE-256s`,
+`ML-KEM-1024+X448`, `ed448`, `ecdsa/nistP384`, `ecdsa/nistP521`,
+`rsaSign`, `rsaEncryptSign`, `x448`, `ecdh/nistP384`, `ecdh/nistP521`,
+`rsaEncrypt`. `ML-DSA-65+Ed25519`, `ML-KEM-768+X25519`, `ed25519`,
+`ecdsa/nistP256`, `x25519` and `ecdh/nistP256` stay selectable.
 
 A name left out of the list is refused at registration and at verification
 (`STS-OPENPGP-0004`). DSA, ElGamal and the Brainpool curves are never

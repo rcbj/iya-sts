@@ -772,7 +772,7 @@
     "text": "SHA-1، z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "صيغ رمز الوصول الخمس، ثلاث منها ليست JWT. يمر jwt-signed بالموقّع نفسه ككل JWT آخر هنا، وترويسته `typ` هي gnap-at+jwt (#157)؛ ويُوقَّع biscuit بمفتاح Ed25519 للنطاق (توقيع الكتلة الخاص بـ Biscuit)؛ وتحمل مقدرة ZCAP-LD إثبات Data Integrity في الحزمة التي يسمّيها gnap.zcapCryptosuite — eddsa-jcs-2022 افتراضيًا، أو mldsa44-jcs-2024 أو slhdsa128-jcs-2024 بمفتاح ما بعد الكم للنطاق، أو Ed25519Signature2020 للتوافق؛ وmacaroon سلسلة HMAC-SHA256 تحت مفتاح مشتق لكل خادم موارد. ويوقّع أيضًا استجابة HTTP بـ RFC 9421 عندما تطلب نسخة عميل واحدة."
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "التجزئة التي تُخزَّن تحتها تذكرة أو PCT"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "كل رمز وصول ورمز تحديث بخوارزمية `oauth2.accessTokenSigningAlg`، ورمز ID Token بخوارزمية `oauth2.idTokenSigningAlg` (ES384 افتراضيًا لكليهما؛ وتعيد RS256 القيمة الافتراضية الخاصة بـ OpenID Connect لرمز ID Token). العميل الذي يسجّل `id_token_signed_response_alg` يحصل على تلك الخوارزمية بدلًا منها، لرمز ID Token ورمز Logout Token في القناة الخلفية على السواء (القسم 2.4: المفاتيح نفسها التي لرموز ID Token)، من جدول JWS المشترك — كل منحنى، ومنحنيا Edwards كلاهما، وما بعد الكم والمركّبة. واستجابة UserInfo الموقَّعة بالطريقة نفسها، إضافة إلى عائلة HMAC (تُوقَّع بـ `client_secret` الخاص بذلك العميل، ولهذا لا تحتاج إلى مفتاح منشور) و`none`. **واستجابة استبطان JWT وفق RFC 9701** (2026-09-13)، من النوع `token-introspection+jwt`، بخوارزمية RS256 أو بالخوارزمية `introspection_signed_response_alg` التي سجّلها خادم الموارد — الجدول نفسه وعائلة HMAC، وليس `none` أبدًا. **واستجابة مورد** (#178): توقيع رسالة HTTP وفق RFC 9421 موسوم بـ `fapi-2-response`، بمفتاح النطاق الذي يسمّيه `oauth2.httpSignatureResponseAlg` (ES256 افتراضيًا؛ ويُعرَض ML-DSA)، على الاستجابة، وبواسطة `;req`، على الطلب الذي تجيب عنه."
   },
   "crypto.families.oauth2-oidc.verifies": {

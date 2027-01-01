@@ -668,7 +668,7 @@
     "text": "ZCAP-Nachweissuite"
   },
   "gnap.zcapCryptosuite|description": {
-    "en": "f7ababc25c32be76",
+    "en": "8de50d6767500e6e",
     "text": "Der Data Integrity-Nachweis, mit dem ein zcap-Token signiert wird, und der einzige, den dieser Vertrauensbereich zurück annimmt. eddsa-jcs-2022 (eine W3C Recommendation) signiert das JSON selbst, sodass das Signierte das ist, was ein Ressourcenserver liest. mldsa44-jcs-2024 und slhdsa128-jcs-2024 sind Post-Quantum und stammen aus einem W3C First Public Working Draft. WARNUNG: Ed25519Signature2020 dient der Kompatibilität mit Prüfern, die nichts Neueres kennen — es signiert die RDF-Kanonisierung der Capability statt des JSON, ist hier nur sicher, weil das @context festgehalten ist, und ein Ressourcenserver kann es ohne einen JSON-LD-Prozessor nicht prüfen. Eine Änderung lässt bereits ausgestellte zcap-Tokens stranden."
   },
   "gnap.accessTokenLifetimeS|label": {
@@ -1656,8 +1656,8 @@
     "text": "Angebotene Algorithmen"
   },
   "webauthn.algorithms|description": {
-    "en": "76eceec573347508",
-    "text": "`pubKeyCredParams`, in der Reihenfolge der Bevorzugung — die COSE-Algorithmen, in denen dieser Dienst Anmeldedaten annimmt. Die Namen sind JOSE-Schreibweisen und werden über die eigene Tabelle von `authn/webauthn.js` auf COSE-Bezeichner abgebildet; das ist das Modul, das die Signatur prüft: die Post-Quantum-Algorithmen `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964; die vollständig spezifizierten `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) und `Ed448` (-53) aus RFC 9864, deren Kurve am Schlüssel geprüft wird; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` aus RFC 8812 (-47, secp256k1); sowie `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) und `RS512` (-259). Anmeldedaten, deren Algorithmus nicht auf dieser Liste steht, werden abgelehnt (WebAuthn Level 3 section 7.1). Ein Name außerhalb dieser Tabelle wird mit einer Warnung verworfen statt gesendet, weil das Anbieten eines Algorithmus, den dieser Dienst nicht prüfen kann, Anmeldedaten erzeugt, die sich einrichten und danach nie funktionieren. **Der Standard fordert sieben an, in dieser Reihenfolge: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; ein Authentifikator nimmt den ersten, den er unterstützt, die Reihenfolge ist also eine Bevorzugung, und jeder andere Algorithmus darf angekreuzt werden. Bestimmte Browser unter Windows sind mit `ES384` nicht vereinbar; wo sie im Einsatz sind, entfernen Sie das Häkchen. `RS1` (-65535) von SHA-1 darf genannt werden, wird aber nur angeboten und angenommen, solange `webauthn.insecureAlgorithms` eingeschaltet ist (nur Entwicklung); `webauthn.pqcOnly` engt die Liste auf ihre Post-Quantum-Algorithmen ein. **Die fünf hybriden Komposita `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) und `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) werden standardmäßig nie angefordert und dürfen angekreuzt werden: eine Signatur gilt nur dann als geprüft, wenn sowohl ihre ML-DSA-Hälfte als auch ihre klassische Hälfte (ECDSA P-384, ECDSA P-256 oder Ed25519) gültig ist. Ihre COSE-Bezeichner sind die Anfrage des Entwurfs und von der IANA noch nicht vergeben, und bislang erzeugen erst wenige Authentifikatoren einen solchen Passkey."
+    "en": "3ec58e15ab380ac7",
+    "text": "`pubKeyCredParams`, in der Reihenfolge der Bevorzugung — die COSE-Algorithmen, in denen dieser Dienst Anmeldedaten annimmt. Die Namen sind JOSE-Schreibweisen und werden über die eigene Tabelle von `authn/webauthn.js` auf COSE-Bezeichner abgebildet; das ist das Modul, das die Signatur prüft: die Post-Quantum-Algorithmen `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964; die vollständig spezifizierten `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) und `Ed448` (-53) aus RFC 9864, deren Kurve am Schlüssel geprüft wird; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` aus RFC 8812 (-47, secp256k1); sowie `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) und `RS512` (-259). Anmeldedaten, deren Algorithmus nicht auf dieser Liste steht, werden abgelehnt (WebAuthn Level 3 section 7.1). Ein Name außerhalb dieser Tabelle wird mit einer Warnung verworfen statt gesendet, weil das Anbieten eines Algorithmus, den dieser Dienst nicht prüfen kann, Anmeldedaten erzeugt, die sich einrichten und danach nie funktionieren. **Der Standard fordert sieben an, in dieser Reihenfolge: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `RS256`**; ein Authentifikator nimmt den ersten, den er unterstützt, die Reihenfolge ist also eine Bevorzugung, und jeder andere Algorithmus darf angekreuzt werden. Bestimmte Browser unter Windows sind mit `ES384` nicht vereinbar; wo sie im Einsatz sind, entfernen Sie das Häkchen. `RS1` (-65535) von SHA-1 darf genannt werden, wird aber nur angeboten und angenommen, solange `webauthn.insecureAlgorithms` eingeschaltet ist (nur Entwicklung); `webauthn.pqcOnly` engt die Liste auf ihre Post-Quantum-Algorithmen ein. **Die fünf hybriden Komposita `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) und `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) werden standardmäßig nie angefordert und dürfen angekreuzt werden: eine Signatur gilt nur dann als geprüft, wenn sowohl ihre ML-DSA-Hälfte als auch ihre klassische Hälfte (ECDSA P-384, ECDSA P-256 oder Ed25519) gültig ist. Ihre COSE-Bezeichner sind die Anfrage des Entwurfs und von der IANA noch nicht vergeben, und bislang erzeugen erst wenige Authentifikatoren einen solchen Passkey."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -2212,7 +2212,7 @@
     "text": "Data-Integrity-Suites, mit denen signiert wird"
   },
   "vc.cryptosuites|description": {
-    "en": "3be8a2fb2911c2b3",
+    "en": "2b63d7638ec4d4ea",
     "text": "Die Kryptosuites von W3C Data Integrity, mit denen dieser Vertrauensbereich signiert, der Reihe nach: Ausstellung über die VC API, die Bitstring-Statusliste, zcap und bbs-2023. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.**"
   },
   "vc.acceptedCryptosuites|label": {
@@ -2220,7 +2220,7 @@
     "text": "Akzeptierte Data-Integrity-Suites"
   },
   "vc.acceptedCryptosuites|description": {
-    "en": "3148c6ff243294cb",
+    "en": "14f8d1996c5b088c",
     "text": "Die Kryptosuites von W3C Data Integrity, die dieser Vertrauensbereich akzeptiert: Nachweise des Halters, Prüfung über die VC API, abgeleitete Nachweise von zcap und bbs-2023. **Leer, der Standard, akzeptiert, was jeder schon tut.**"
   },
   "pki.acceptedSignatureAlgorithms|label": {
@@ -3276,7 +3276,7 @@
     "text": "EdDSA-Kurve"
   },
   "oauth2.eddsaCurve|description": {
-    "en": "50f1e06ce5bab91f",
+    "en": "0475bd389792062d",
     "text": "Auf welcher Edwards-Kurve eine EdDSA-Signatur erzeugt wird. RFC 8037 registriert EINEN Algorithmuswert für beide Kurven und legt die Kurve in den Schlüssel selbst, sodass ein Client, der id_token_signed_response_alg=\"EdDSA\" registriert, nicht sagen kann, welche er will — dies ist diese Möglichkeit. BEIDE Schlüssel werden im JWKS veröffentlicht, ganz gleich, worauf dies gesetzt ist, mit unterschiedlichen kids, sodass ein Prüfer dem kid im Header folgt und nichts über diese Einstellung wissen muss; sie zu ändern würde sonst jeden Client stranden lassen, der ein zwischengespeichertes JWKS hält."
   },
   "oauth2.jwtBearerGrant|label": {
@@ -3588,7 +3588,7 @@
     "text": "Algorithmus der signierten Antwort"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "5e44b8590c6df0a9",
+    "en": "97010fe2045ed978",
     "text": "Welcher der Signaturschlüssel des Bereichs eine Ressourcenantwort signiert, nach seinem JWS-Algorithmus (RFC 9421 Abschnitt 3.3.7). Die Signatur nennt den Schlüssel über seine veröffentlichte kid, und der Schlüssel steht mit diesem alg in /oauth2/jwks. ES256 ist einer der drei, die FAPI 2.0 erlaubt; EdDSA ist nur dessen Ed25519-Variante (oauth2.eddsaCurve muss Ed25519 sein). Die ML-DSA-Optionen sind Post-Quanten-Verfahren, und ein Client muss RFC 9964 unterstützen, um sie zu prüfen. Die zusammengesetzten ML-DSA-Optionen (draft-ietf-jose-pq-composite-sigs) sind hybrid, und ein Client muss diesen Entwurf unterstützen. FAPI 2.0 erlaubt keine der Post-Quanten-Optionen, daher erwartet ein FAPI-2.0-Client hier ES256 oder EdDSA."
   },
   "oauth2.accessTokenRequireDpop|label": {
@@ -4060,7 +4060,7 @@
     "text": "Akzeptierte Algorithmen"
   },
   "openpgp.algorithms|description": {
-    "en": "f51a30de72243d25",
+    "en": "bdc7597868bef3d8",
     "text": "Die OpenPGP-Algorithmen, die ein Schlüssel verwenden darf, in der Reihenfolge der Bevorzugung. Zuerst die Post-Quanten-Algorithmen von RFC 9980: ML-DSA-65+Ed25519 und ML-DSA-87+Ed448 signieren, ebenso SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f und SLH-DSA-SHAKE-256s auf einem v6-Schlüssel; ML-KEM-768+X25519 und ML-KEM-1024+X448 verschlüsseln. Dann die klassischen Namen: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa auf nistP256, nistP384 und nistP521, rsaSign und rsaEncryptSign, x25519, x448, ecdh auf curve25519Legacy und denselben NIST-Kurven, und rsaEncrypt. Ein Name, der in dieser Liste fehlt, wird bei der Registrierung und bei der Prüfung abgelehnt (STS-OPENPGP-0004). Der Standard nennt jeden davon."
   },
   "openpgp.requireAttestation|label": {
@@ -5976,7 +5976,7 @@
     "text": "Verschlüsselung des Anfrageobjekts: EC-Kurve"
   },
   "oauth2.requestObjectEncryptionCurve|description": {
-    "en": "f6f6ccc896216699",
+    "en": "681eaf79db2cc72c",
     "text": "Die Kurve des EC-Schlüssels, den jeder Bereich in /oauth2/jwks (use: enc) für die Verschlüsselung von Anfrageobjekten per ECDH-ES veröffentlicht. Wie die Schlüsselgröße erreicht eine Änderung Schlüssel, die danach erzeugt werden."
   },
   "oauth2.pushedAuthorizationRequests|label": {
@@ -6680,7 +6680,7 @@
     "text": "Für das JWT eines Partners akzeptierte Algorithmen"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "cf9695561a162089",
+    "en": "92c565e94d562dde",
     "text": "Die JWS-Algorithmen, mit denen ein ID Token oder ein JWT-Zugriffstoken eines Föderationspartners signiert sein darf. Die Einstellung SCHRÄNKT EIN statt zu erweitern: Die Algorithmusfamilie kommt weiterhin aus dem SCHLÜSSEL des Partners (ein RSA-Schlüssel lässt nur RS*/PS* zu, ein EC-Schlüssel nur ES*, ein AKP-Schlüssel nur das eine alg, das er nennt) – die Regel, die verhindert, dass ein Token mit HS256 mit einem öffentlichen Schlüssel als Geheimnis geprüft wird –, und kein Wert hier kann `none` oder ein HMAC wieder einführen. Entfernen Sie RS256, um von einem Partner etwas Stärkeres zu verlangen. Die Post-Quanten-Namen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen, die eines AKP-Schlüssels) werden nur angenommen, solange keys.postQuantumSigning eingeschaltet ist."
   },
   "federation.spNameIdFormat|label": {
@@ -7628,7 +7628,7 @@
     "text": "Gruppen für den TLS-Schlüsselaustausch"
   },
   "tls.groups|description": {
-    "en": "5f73d9a8c6503d0e",
+    "en": "3578ad5490b2af7c",
     "text": "Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei Post-Quantum-Hybridgruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Finite-Field-Gruppen (ffdhe2048 und höher) werden absichtlich ausgelassen. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 und ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "tls.groups|restartReason": {
@@ -7704,7 +7704,7 @@
     "text": "TLS-Signaturalgorithmen"
   },
   "tls.signatureAlgorithms|description": {
-    "en": "191d5a400637cac7",
+    "en": "384c380e4febefe3",
     "text": "Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat akzeptieren, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224 und mit brainpool, das per Richtlinie ausgelassen wird: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die DSA und SHA-224 in TLS 1.2 und brainpool in TLS 1.3 anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach weiterhin nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "tls.signatureAlgorithms|restartReason": {
@@ -8156,7 +8156,7 @@
     "text": "mdoc-Signaturalgorithmus"
   },
   "oid4vci.mdocSigningAlgorithm|description": {
-    "en": "32ee444928665914",
+    "en": "56607f2dabee2259",
     "text": "Der COSE-Algorithmus, mit dem das Mobile Security Object eines von diesem Vertrauensbereich ausgestellten mso_mdoc signiert wird, und damit der Schlüssel, den sein Document Signer hält. Standardmäßig ES256 (-7), der Algorithmus, den Wallets nach ISO/IEC 18013-5 prüfen; ein Angebot kann unter demselben Schlüssel weiterhin ESP256 (-9) wählen. ML-DSA-44, -65 und -87 (RFC 9964, COSE -48 bis -50) und die Composites ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 und ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, vorläufige COSE -57, -56, -55, -54 und -58) können gewählt werden: ISO/IEC 18013-5 führt keinen davon, daher prüft eine Standard-Wallet ein solches mdoc nicht. Eine Post-Quantum-Wahl wird von einem Document Signer mit diesem Schlüssel unter einer zweiten, ML-DSA-87-Issuing-Authority-CA signiert, die unter GET /oid4vci/mdoc-iaca nach der ersten veröffentlicht wird; die Metadaten nennen sie zuerst, vor -7 und -9, und auch die mdoc-Statusliste wird damit signiert. Abgelehnt, und nichts an ihrer Stelle signiert, solange keys.postQuantumSigning aus oder oid4vc.walletCompatibility an ist."
   },
   "oid4vci.credentialCertificateHeader|label": {
@@ -8356,7 +8356,7 @@
     "text": "Signaturalgorithmus einer Anfrage mit x509-Client-Identifier"
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "Der JWS-Algorithmus, mit dem ein Request Object mit dem Client Identifier x509_san_dns oder x509_hash signiert wird, und damit der Schlüssel des Bereichs, über den das Zertifikat des Verifiers ausgestellt wird. Standardmäßig ES256, das eine Wallet nach OpenID4VC HAIP akzeptieren muss. Die Post-Quantum- und die Composite-Algorithmen werden ebenfalls angeboten, für eine Wallet, die sie akzeptiert; oid4vc.walletCompatibility lehnt sie ab, und ebenso tut es keys.postQuantumSigning aus."
   },
   "oid4vp.requestObjectSigningAlgorithm|label": {
@@ -8780,7 +8780,7 @@
     "text": "Verschlüsselte Antwort: angebotene Schlüsselalgorithmen"
   },
   "oid4vp.responseEncryptionKeyAlgs|description": {
-    "en": "6b36da5bfb73147f",
+    "en": "0ff51a8ead73a3bc",
     "text": "Die ephemeren Schlüssel, die eine Anfrage direct_post.jwt oder dc_api.jwt in `client_metadata.jwks` anbietet, der Reihe nach — ein Schlüssel je Algorithmus, für die eine Transaktion erzeugt und versiegelt auf ihr gehalten. Die Wallet verschlüsselt an einen, den sie unterstützt. Die Vorgabe bietet zuerst das X-Wing-Hybrid an (HPKE-10-KE, ML-KEM-768 + X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11), damit eine Wallet, die die Antwort vor einem künftigen Quantenangreifer schützen kann, das tut, und an zweiter Stelle den P-256-Schlüssel ECDH-ES, den OpenID4VC HAIP verlangt, damit jede HAIP-Wallet es noch kann. ECDH-ES wegzulassen lehnt jede Wallet ab, die nur dieses besitzt; eine leere Liste wird als allein ECDH-ES gelesen."
   },
   "oid4vp.statusListMaxCacheS|label": {
@@ -12036,7 +12036,7 @@
     "text": "Schlüssel der X.509-Authority"
   },
   "spiffe.x509KeyType|description": {
-    "en": "978e6d7161840de2",
+    "en": "30c9551ac6c8ae11",
     "text": "Der Schlüsseltyp jeder X509-SVID und der selbstsignierten X.509-Authority, auf die ein Vertrauensbereich ohne Zertifikathierarchie zurückfällt. Wo es eine Hierarchie gibt, entscheidet er den Schlüssel der Authority nicht mehr: das ist die SPIFFE Issuing CA des Vertrauensbereichs, unter der Root. Standardmäßig EC P-256, weil SPIRE das ausstellt und die Spezifikation der X509-SVID es empfiehlt. RSA 4096 braucht beim Start mehrere Sekunden zur Erzeugung, und das sollte man wissen, bevor man sich fragt, warum der Bundle-Endpunkt noch nicht antwortet."
   },
   "spiffe.x509KeyType|restartReason": {
@@ -16184,7 +16184,7 @@
     "text": "Hauptport: TLS-Schlüsselaustauschgruppen"
   },
   "listenerMain.groups|description": {
-    "en": "de757708d429e2f2",
+    "en": "cb0472667d864229",
     "text": "Nur für den Listener des Hauptports: tls.groups. Leer, die Vorgabe, folgt tls.groups; alles andere gilt nur für diesen Listener. Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei postquantenhybriden Gruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Gruppen über endlichen Körpern (ffdhe2048 und höher) bleiben absichtlich außen vor. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 sowie ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerMain.groups|restartReason": {
@@ -16260,7 +16260,7 @@
     "text": "LDAPS: TLS-Schlüsselaustauschgruppen"
   },
   "listenerLdaps.groups|description": {
-    "en": "8db049e852f6906c",
+    "en": "ce78853d62871bdb",
     "text": "Nur für den LDAPS-Listener: tls.groups. Leer, die Vorgabe, folgt tls.groups; alles andere gilt nur für diesen Listener. Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei postquantenhybriden Gruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Gruppen über endlichen Körpern (ffdhe2048 und höher) bleiben absichtlich außen vor. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 sowie ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerLdaps.groups|restartReason": {
@@ -16336,7 +16336,7 @@
     "text": "Protokoll-Debugger: TLS-Schlüsselaustauschgruppen"
   },
   "listenerDebugger.groups|description": {
-    "en": "5030a6fb39f6cfaa",
+    "en": "72eea120b21b1c40",
     "text": "Nur für den Listener des Protokoll-Debuggers: tls.groups. Leer, die Vorgabe, folgt tls.groups; alles andere gilt nur für diesen Listener. Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei postquantenhybriden Gruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Gruppen über endlichen Körpern (ffdhe2048 und höher) bleiben absichtlich außen vor. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 sowie ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerDebugger.groups|restartReason": {
@@ -16412,7 +16412,7 @@
     "text": "SPIRE Server API: TLS-Schlüsselaustauschgruppen"
   },
   "listenerSpiffeServer.groups|description": {
-    "en": "33633ac3177cf319",
+    "en": "4151e0623bab54de",
     "text": "Nur für den Listener der SPIRE Server API: tls.groups. Leer, die Vorgabe, folgt tls.groups; alles andere gilt nur für diesen Listener. Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei postquantenhybriden Gruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Gruppen über endlichen Körpern (ffdhe2048 und höher) bleiben absichtlich außen vor. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 sowie ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerSpiffeServer.groups|restartReason": {
@@ -16488,7 +16488,7 @@
     "text": "SPIFFE Broker API: TLS-Schlüsselaustauschgruppen"
   },
   "listenerSpiffeBroker.groups|description": {
-    "en": "0f8bffec53501657",
+    "en": "baa7d3b0020ec881",
     "text": "Nur für den Listener der SPIFFE Broker API: tls.groups. Leer, die Vorgabe, folgt tls.groups; alles andere gilt nur für diesen Listener. Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei postquantenhybriden Gruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Gruppen über endlichen Körpern (ffdhe2048 und höher) bleiben absichtlich außen vor. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 sowie ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerSpiffeBroker.groups|restartReason": {
@@ -16564,7 +16564,7 @@
     "text": "Kanal zwischen Zellen: TLS-Schlüsselaustauschgruppen"
   },
   "listenerCell.groups|description": {
-    "en": "74446fd43e10e422",
+    "en": "6c49472ee378ad38",
     "text": "Nur für den Listener des Kanals zwischen Zellen: tls.groups. Leer, die Vorgabe, folgt tls.groups; alles andere gilt nur für diesen Listener. Die (EC)DHE-Gruppen, die der Hauptport, LDAPS und der Listener des Debuggers akzeptieren, als OpenSSL-Gruppenliste (ecdhCurve von node). Die Vorgabe setzt die drei postquantenhybriden Gruppen in ein erstes Tupel, dann X25519 und P-256, dann X448, P-384 und P-521; ein \"/\" trennt die Tupel, und ein Client, der eine Gruppe in einem früheren Tupel unterstützt als den Key Share, den er gesendet hat, wird dort nach einer gefragt. Die Gruppen über endlichen Körpern (ffdhe2048 und höher) bleiben absichtlich außen vor. Leer bedeutet die eigene Vorgabe von node, die von den Hybriden nur X25519MLKEM768 anbietet und ffdhe2048 sowie ffdhe3072 einschließt. Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerCell.groups|restartReason": {
@@ -16640,7 +16640,7 @@
     "text": "Hauptport: TLS-Signaturalgorithmen"
   },
   "listenerMain.signatureAlgorithms|description": {
-    "en": "58b37beb1f17b7ee",
+    "en": "231a8a1c101208b2",
     "text": "Nur für den Listener des Hauptports: tls.signatureAlgorithms. Leer, die Vorgabe, folgt tls.signatureAlgorithms; alles andere gilt nur für diesen Listener. Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat annehmen, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224, und brainpool ist richtlinienbedingt ausgelassen: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die in TLS 1.2 DSA und SHA-224 sowie in TLS 1.3 brainpool anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach dennoch nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerMain.signatureAlgorithms|restartReason": {
@@ -16652,7 +16652,7 @@
     "text": "LDAPS: TLS-Signaturalgorithmen"
   },
   "listenerLdaps.signatureAlgorithms|description": {
-    "en": "381f625947ffa083",
+    "en": "170217d1aed3eb18",
     "text": "Nur für den LDAPS-Listener: tls.signatureAlgorithms. Leer, die Vorgabe, folgt tls.signatureAlgorithms; alles andere gilt nur für diesen Listener. Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat annehmen, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224, und brainpool ist richtlinienbedingt ausgelassen: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die in TLS 1.2 DSA und SHA-224 sowie in TLS 1.3 brainpool anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach dennoch nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerLdaps.signatureAlgorithms|restartReason": {
@@ -16664,7 +16664,7 @@
     "text": "Protokoll-Debugger: TLS-Signaturalgorithmen"
   },
   "listenerDebugger.signatureAlgorithms|description": {
-    "en": "74f3755a88a4021d",
+    "en": "7e720171f0af4fad",
     "text": "Nur für den Listener des Protokoll-Debuggers: tls.signatureAlgorithms. Leer, die Vorgabe, folgt tls.signatureAlgorithms; alles andere gilt nur für diesen Listener. Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat annehmen, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224, und brainpool ist richtlinienbedingt ausgelassen: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die in TLS 1.2 DSA und SHA-224 sowie in TLS 1.3 brainpool anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach dennoch nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerDebugger.signatureAlgorithms|restartReason": {
@@ -16676,7 +16676,7 @@
     "text": "SPIRE Server API: TLS-Signaturalgorithmen"
   },
   "listenerSpiffeServer.signatureAlgorithms|description": {
-    "en": "4c5308f4cdc45590",
+    "en": "f76a4b913323cfcd",
     "text": "Nur für den Listener der SPIRE Server API: tls.signatureAlgorithms. Leer, die Vorgabe, folgt tls.signatureAlgorithms; alles andere gilt nur für diesen Listener. Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat annehmen, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224, und brainpool ist richtlinienbedingt ausgelassen: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die in TLS 1.2 DSA und SHA-224 sowie in TLS 1.3 brainpool anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach dennoch nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerSpiffeServer.signatureAlgorithms|restartReason": {
@@ -16688,7 +16688,7 @@
     "text": "SPIFFE Broker API: TLS-Signaturalgorithmen"
   },
   "listenerSpiffeBroker.signatureAlgorithms|description": {
-    "en": "62345f8e18505219",
+    "en": "83ca3976af80d9a1",
     "text": "Nur für den Listener der SPIFFE Broker API: tls.signatureAlgorithms. Leer, die Vorgabe, folgt tls.signatureAlgorithms; alles andere gilt nur für diesen Listener. Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat annehmen, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224, und brainpool ist richtlinienbedingt ausgelassen: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die in TLS 1.2 DSA und SHA-224 sowie in TLS 1.3 brainpool anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach dennoch nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerSpiffeBroker.signatureAlgorithms|restartReason": {
@@ -16700,7 +16700,7 @@
     "text": "Kanal zwischen Zellen: TLS-Signaturalgorithmen"
   },
   "listenerCell.signatureAlgorithms|description": {
-    "en": "aeab9d3a65658b6b",
+    "en": "78c8ac40de60b11d",
     "text": "Nur für den Listener des Kanals zwischen Zellen: tls.signatureAlgorithms. Leer, die Vorgabe, folgt tls.signatureAlgorithms; alles andere gilt nur für diesen Listener. Die Signaturschemata, mit denen der Hauptport, LDAPS und der Listener des Debuggers signieren und die sie von einem Clientzertifikat annehmen, als OpenSSL-Liste (sigalgs von node) — zugleich das, was ein CertificateRequest ankündigt. Die Vorgabe ist die eigene Liste von OpenSSL ohne DSA und SHA-224, und brainpool ist richtlinienbedingt ausgelassen: ML-DSA, ECDSA auf den NIST-Kurven, EdDSA, RSA-PSS und RSA PKCS #1 v1.5 mit SHA-256 oder länger. Leer bedeutet die Vorgabe von OpenSSL, die in TLS 1.2 DSA und SHA-224 sowie in TLS 1.3 brainpool anbietet — ein Clientzertifikat, dessen EC-Schlüssel auf einer anderen Kurve als den NIST-Kurven liegt, wird danach dennoch nach dem Handshake geschlossen (STS-TLS-0035). Eine Liste, die keinen TLS-Kontext aufbaut, stoppt den Dienst beim Start."
   },
   "listenerCell.signatureAlgorithms|restartReason": {

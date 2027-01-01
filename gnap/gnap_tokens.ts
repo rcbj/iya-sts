@@ -71,12 +71,12 @@
 //   it after a rotation.
 //   biscuit, zcap  the realm's Ed25519 key from `allSigningKeys()` — selected
 //                  by CURVE, because a realm holds an Ed448 EdDSA key beside it
-//                  and biscuit is Ed25519-only. A zcap token is signed with it
-//                  under `eddsa-jcs-2022` (the default) and
-//                  `Ed25519Signature2020`, and with the realm's ML-DSA-44 or
-//                  SLH-DSA-SHA2-128s key — two of the twelve post-quantum keys
-//                  it already holds — under the two post-quantum suites
-//                  `gnap.zcapCryptosuite` offers (#43).
+//                  and biscuit is Ed25519-only. A zcap token is signed with
+//                  the realm's ML-DSA-44 key under `mldsa44-jcs-2024` (the
+//                  default since #3753), with the Ed25519 key under
+//                  `eddsa-jcs-2022` and `Ed25519Signature2020` when the
+//                  setting names them, and with the SLH-DSA-SHA2-128s key
+//                  under `slhdsa128-jcs-2024` (#43).
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------

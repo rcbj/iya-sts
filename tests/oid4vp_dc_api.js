@@ -107,9 +107,10 @@ function childMain() {
          JSON.stringify({ origins: payload.expected_origins,
                           mode: payload.response_mode }));
     const jwks = (payload.client_metadata || {}).jwks || { keys: [] };
-    // #82: the X-Wing hybrid (HPKE-10-KE, an AKP key) first and the P-256
-    // ECDH-ES key HAIP requires second — `oid4vp.responseEncryptionKeyAlgs`.
-    note(jwks.keys.length === 2 && jwks.keys[0].alg === 'HPKE-10-KE' &&
+    // #3753: HPKE-12-KE (ML-KEM-1024 + P-384, an AKP key) first and the
+    // P-256 ECDH-ES key HAIP requires second —
+    // `oid4vp.responseEncryptionKeyAlgs`.
+    note(jwks.keys.length === 2 && jwks.keys[0].alg === 'HPKE-12-KE' &&
          jwks.keys[0].kty === 'AKP' && jwks.keys[1].alg === 'ECDH-ES' &&
          jwks.keys.every(function (k) {
            return k.use === 'enc' && !!k.kid;
@@ -117,7 +118,7 @@ function childMain() {
          JSON.stringify(
            payload.client_metadata.encrypted_response_enc_values_supported)
            === JSON.stringify(['A128GCM', 'A256GCM']),
-         '1c. and encryption keys of its own — the X-Wing hybrid first, ' +
+         '1c. and encryption keys of its own — HPKE-12-KE first, ' +
          'ECDH-ES second — with the enc values section 8.3 asks for',
          JSON.stringify(jwks.keys.map(function (k) {
            return { alg: k.alg, kty: k.kty, kid: k.kid };
@@ -146,19 +147,19 @@ function childMain() {
     await w.inRealm(function () {
       m.authn.endSessionById(session.id, 'the test, tidying up');
     });
-    // AND ENCRYPTED TO THE X-WING KEY (#82): the wallet that can protect the
-    // response against a future quantum adversary signs in the same way.
+    // AND ENCRYPTED TO THE HYBRID KEY (#3753): the wallet that can protect
+    // the response against a future quantum adversary signs in the same way.
     const hybridWho = w.browser();
     const hybridOne = await w.start(hybridWho, w.pendingSignIn());
     const hybrid = await w.answerDcApi(hybridWho, hybridOne,
       w.presentSdJwt(issued.credential, holder, hybridOne.dcPayload.nonce,
-                     dcAud), { keyAlg: 'HPKE-10-KE' });
+                     dcAud), { keyAlg: 'HPKE-12-KE' });
     const hybridSession = w.sessionOf(hybridWho);
     note(hybrid.status === HttpStatus.SEE_OTHER && !!hybridSession &&
          hybridSession.user.username === 'dc-alice',
-         '2c. an answer encrypted to the X-Wing key (HPKE-10-KE, ' +
-         'draft-reddy-cose-jose-pqc-hybrid-hpke-11) signs in exactly as the ' +
-         'ECDH-ES one does', hybrid.status + ' ' + hybrid.code);
+         '2c. an answer encrypted to the HPKE-12-KE key (ML-KEM-1024 + ' +
+         'P-384) signs in exactly as the ECDH-ES one does',
+         hybrid.status + ' ' + hybrid.code);
     if (hybridSession) {
       await w.inRealm(function () {
         m.authn.endSessionById(hybridSession.id, 'the test, tidying up');

@@ -361,9 +361,10 @@ transaction — one nonce, one DCQL query, answered once:
   page's script, so it is encrypted (section 8.3) to an ephemeral key made
   for this transaction and published in `client_metadata`.
   * **Since #82 (2026-09-27) there is a key per alg in
-    `oid4vp.responseEncryptionKeyAlgs`.** The default puts the X-Wing hybrid
-    (HPKE-10-KE) first and the P-256 ECDH-ES key HAIP requires second. That
-    order is rcbj's decision, and `direct_post.jwt` does the same.
+    `oid4vp.responseEncryptionKeyAlgs`.** The default puts HPKE-12-KE
+    (ML-KEM-1024 + P-384) first and the P-256 ECDH-ES key HAIP requires
+    second (#3753). It was X-Wing (HPKE-10-KE) first, rcbj's decision on
+    #82, and X-Wing stays selectable. `direct_post.jwt` does the same.
   * The ECDH-ES key keeps the transaction's kid. Every other key's kid is
     that kid plus `.<alg>`, which `transactionKidBase()` strips.
   * `openResponse()` opens a response only with the key its kid names, and
@@ -1233,8 +1234,9 @@ the leaf, and `x509_hash:<b64url SHA-256 of the leaf's DER>` must be its hash.
 * **THE CERTIFICATE IS `common/pki.js`'s `certifyVerifierKey()`** (rules 3w
   and 3r: new PKI code goes there, never here). It is issued from the realm's
   JOSE Issuing CA over the realm key `helpers.signJwt()` signs
-  `oid4vp.x509SigningAlgorithm` with (ES256 by default, which HAIP has every
-  wallet accept). The profile is `digital-signature` narrowed to
+  `oid4vp.x509SigningAlgorithm` with (ES384 by default since #3753; ES256
+  stays selectable, and HAIP has every wallet accept it). The profile is
+  `digital-signature` narrowed to
   `digitalSignature`, with no EKU and a SAN dNSName. That function's header
   argues each choice: the realm's key rather than a new one, the JOSE CA
   rather than a use case of its own, and why not `tls-server`. There is one

@@ -198,8 +198,8 @@ function checkLists(t, config) {
             'A6. ' + key + ' offers every ML-DSA set and JOSE composite',
             enumOf(key).join(', '));
   });
-  t.equal(config.value('oauth2.httpSignatureResponseAlg'), 'ES256',
-          'A7. what is SENT does not change: responses are still ES256');
+  t.equal(config.value('oauth2.httpSignatureResponseAlg'), 'ES384',
+          'A7. what is SENT is ES384 (#3753); ES256 stays selectable');
   t.equal(config.value('oauth2.accessTokenSigningAlg'), 'ES384',
           'A8. and access tokens ES384 (offer off)');
   t.check(enumOf('oauth2.httpSignatureResponseAlg').every(function (alg) {
@@ -355,10 +355,25 @@ function checkVerifierTables(t, config) {
     return verifier.ISSUER_ALGORITHMS.all.indexOf(alg) >= 0;
   }), 'E1. vc_verifier\'s synchronous list is classical, and the list its ' +
       'asynchronous check takes holds every post-quantum name');
+  // #3753: federation.jwtAlgorithms no longer names a composite whose
+  // classical half is P-256 or Ed25519. Naming one admits it again.
+  const small = {
+    'ML-DSA-44-ES256': true, 'ML-DSA-65-ES256': true,
+    'ML-DSA-44-Ed25519': true, 'ML-DSA-65-Ed25519': true
+  };
   t.check(pqNames.every(function (alg) {
-    return fedSp.familyAlgorithms('AKP', alg).join(',') === alg;
-  }), 'E2. a federation partner\'s AKP key admits its own alg, for every ' +
-      'post-quantum name');
+    const admitted = fedSp.familyAlgorithms('AKP', alg).join(',') === alg;
+    return small[alg] ? !admitted : admitted;
+  }), 'E2. a federation partner\'s AKP key admits its own alg when the ' +
+      'default list names it, and not a P-256 or Ed25519 composite');
+  config.setOverride('federation.jwtAlgorithms', 'ML-DSA-44-ES256');
+  try {
+    t.equal(fedSp.familyAlgorithms('AKP', 'ML-DSA-44-ES256').join(','),
+            'ML-DSA-44-ES256',
+            'E2b. naming that composite admits it');
+  } finally {
+    config.clearOverride('federation.jwtAlgorithms');
+  }
   t.equal(fedSp.familyAlgorithms('AKP').length, 0,
           'E3. and an AKP key naming no alg admits nothing');
   t.equal(fedSp.familyAlgorithms('AKP', 'RS256').length, 0,

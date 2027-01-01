@@ -249,9 +249,9 @@ const ENTRIES = {
   },
   'token-formats': {
     family: 'signature, MAC',
-    algorithms: ['Ed25519 (zcap: eddsa-jcs-2022, the default, and ' +
+    algorithms: ['Ed25519 (zcap: eddsa-jcs-2022, selectable, and ' +
                  'Ed25519Signature2020; Biscuit)',
-                 'ML-DSA-44 (zcap: mldsa44-jcs-2024)',
+                 'ML-DSA-44 (zcap: mldsa44-jcs-2024, the default)',
                  'SLH-DSA-SHA2-128s (zcap: slhdsa128-jcs-2024)',
                  'ECDSA P-256 (Biscuit)',
                  'HMAC-SHA-256 (macaroon, on node\'s OpenSSL through ' +

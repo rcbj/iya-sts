@@ -772,7 +772,7 @@
     "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
-    "en": "ad4b982edb070f2c",
+    "en": "ab449c5ca3e01a4a",
     "text": "DE FEM FORMATEN FÖR ÅTKOMSTTOKEN, varav tre inte är JWT:er. jwt-signed går genom samma signerare som varje annan JWT här, med huvudet `typ` gnap-at+jwt (#157); en biscuit signeras med sfärens Ed25519-nyckel (Biscuits egen blocksignatur); en ZCAP-LD-capability bär ett Data Integrity-bevis i den svit som gnap.zcapCryptosuite namnger — eddsa-jcs-2022 som standard, mldsa44-jcs-2024 eller slhdsa128-jcs-2024 med sfärens postkvantnyckel, eller Ed25519Signature2020 för kompatibilitet; en macaroon är en HMAC-SHA256-kedja under en nyckel som härleds per resursserver. Den signerar också ett HTTP-svar med RFC 9421 när en klientinstans ber om det."
   },
   "crypto.families.gnap.verifies": {
@@ -972,7 +972,7 @@
     "text": "Den hash som en biljett eller PCT lagras under"
   },
   "crypto.families.oauth2-oidc.signs": {
-    "en": "b6fb12e185c4a4ff",
+    "en": "ccad21769c93bf37",
     "text": "Varje åtkomsttoken och uppdateringstoken med `oauth2.accessTokenSigningAlg`, och ID Token med `oauth2.idTokenSigningAlg` (båda ES384 som standard; RS256 återställer OpenID Connects eget standardvärde för ID Token). En klient som registrerar `id_token_signed_response_alg` får den algoritmen i stället, för sin ID Token och sin Logout Token för back-channel likaså (avsnitt 2.4: samma nycklar som ID Tokens), ur den delade JWS-tabellen — varje kurva, båda Edwards-kurvorna, och de postkvanta och sammansatta. Ett signerat UserInfo-svar på samma sätt, plus HMAC-familjen (signerad med den klientens egen `client_secret`, vilket är varför den inte behöver någon publicerad nyckel) och `none`. **OCH ETT RFC 9701-JWT-INTROSPEKTIONSSVAR** (2026-09-13), typat `token-introspection+jwt`, i RS256 eller den `introspection_signed_response_alg` som resursservern registrerade — samma tabell och HMAC-familjen, aldrig `none`. **OCH ETT RESURSSVAR** (#178): en RFC 9421-HTTP-meddelandesignatur märkt `fapi-2-response`, med den sfärnyckel som `oauth2.httpSignatureResponseAlg` namnger (ES256 som standard; ML-DSA erbjuds), över svaret och, genom `;req`, den begäran det besvarar."
   },
   "crypto.families.oauth2-oidc.verifies": {

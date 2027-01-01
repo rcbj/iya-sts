@@ -1944,7 +1944,7 @@ the table.
   bits; the 128-bit ones do not. A recorded session is protected from a later
   quantum adversary only by an ML-KEM group. So `pqcOnly` means:
   - the 256-bit suites;
-  - the ML-KEM groups of `tls.groups`, or the three hybrids where it lists none;
+  - the ML-KEM groups of `tls.groups`, or SecP384r1MLKEM1024 where it lists none (#3753);
   - TLS 1.3 only.
 
   It does not restrict the signature algorithms. The rules between these

@@ -25,7 +25,7 @@ function run(t) {
   const pki = require('../common/pki');
   const config = require('../common/config');
   const crypto = require('../common/crypto');
-  t.equal(pki.sshClassicalCaAlgorithm(), 'ssh-ed25519',
+  t.equal(pki.sshClassicalCaAlgorithm(), 'ecdsa-sha2-nistp384',
           '1. the published algorithm is the first classical name');
   t.equal(pki.SSH_CA_ALGORITHMS['ssh-mldsa-65'].kind, 'pq',
           '2. ssh-mldsa-65 is the post-quantum authority algorithm');
