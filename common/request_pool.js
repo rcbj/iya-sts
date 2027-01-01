@@ -4124,13 +4124,35 @@ function publishDirectoryConnections(rows) {
   log.debug("Leaving publishDirectoryConnections().");
 }
 
-// Called with whatever the worker put in the header — one or more identity
-// keys, comma separated and percent-encoded, because a key is a username and a
-// header is bytes.
+// Whom a worker named: `holderNamed()`'s answer as JSON, or a bare identity
+// key. Throws on what is not percent-encoding.
+function droppedHolder(encoded) {
+  log.debug("Entering droppedHolder().");
+  const text = decodeURIComponent(encoded.trim());
+  let holder = null;
+  try {
+    holder = JSON.parse(text);
+  } catch (e) {
+    log.debug("Caught in droppedHolder(): " + ((e && e.message) || e));
+  }
+  if (!holder || typeof holder !== 'object' ||
+      typeof holder.key !== 'string') {
+    log.debug("Leaving droppedHolder(). A key.");
+    return { key: text, who: text };
+  }
+  log.debug("Leaving droppedHolder().");
+  return { key: holder.key,
+           who: Array.isArray(holder.uuids) && Array.isArray(holder.names)
+             ? holder : holder.key };
+}
+
+// Called with whatever the worker put in the header — one or more people,
+// comma separated and percent-encoded, because it holds usernames and a header
+// is bytes.
 /**
  * Closes the LDAP connections a worker named in `LDAP_DROP_HEADER`.
  *
- * @param header - the header value: identity keys, comma separated and
+ * @param header - the header value: whom to sign out, comma separated and
  *   percent-encoded
  */
 function closeDirectoryConnections(header) {
@@ -4142,8 +4164,11 @@ function closeDirectoryConnections(header) {
   }
   raw.split(',').forEach(function (encoded) {
     let key = '';
+    let who = null;
     try {
-      key = decodeURIComponent(encoded.trim());
+      const named = droppedHolder(encoded);
+      key = named.key;
+      who = named.who;
     } catch (e) {
       // Not percent-encoding. The worker wrote this header, so this is a bug
       // here rather than input from anywhere — said out loud rather than
@@ -4162,7 +4187,7 @@ function closeDirectoryConnections(header) {
       // already wrote the instruction every other node acts on, inside the
       // commit its response was held for; writing it again from here would be
       // a second change row outside any request.
-      const dropped = directory().dropConnectionsFor(key, { localOnly: true });
+      const dropped = directory().dropConnectionsFor(who, { localOnly: true });
       log.info('request_pool: a request worker signed ' + key + ' out of the ' +
                'directory; ' + dropped.length + ' connection(s) closed in ' +
                'this process, which is the one holding them.');

@@ -381,6 +381,15 @@ class AdminRbac {
     return String(config.value(role.setting) || '').trim();
   }
 
+  // A DN as an audit row may hold it.
+  private shown(dn: any): string {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.shown().");
+    const mask = directory && directory.withoutCredentialValues;
+    log.debug("Leaving AdminRbac.shown().");
+    return typeof mask === 'function' ? mask(String(dn)) : String(dn);
+  }
+
   /**
    * Installs the directory functions the roles are read and written through
    * (filled by `ldap/ldap_server.js`).
@@ -1760,7 +1769,7 @@ class AdminRbac {
       action: 'admin.role.change', outcome: 'success', actor: actor,
       target: dn, channel: via === 'api' ? 'http' : 'internal',
       summary: name + ' was granted ' + role.label,
-      detail: { role: role.id, username: name, member: target.dn,
+      detail: { role: role.id, username: name, member: self.shown(target.dn),
                 created: written.created, via: via,
                 resolves: target.present,
                 rosterWasEmpty: wasEmpty }
@@ -1912,7 +1921,7 @@ class AdminRbac {
       summary: name + ' was stripped of ' + role.label,
       detail: { role: role.id, username: name, via: via,
                 values: removed.map(function (m) {
-                  return m.attribute + ': ' + m.value;
+                  return m.attribute + ': ' + self.shown(m.value);
                 }).join(', '),
                 rosterNowEmpty: nowEmpty }
     });

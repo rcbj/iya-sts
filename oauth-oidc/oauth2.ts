@@ -15217,7 +15217,8 @@ class OAuth2Server {
     // `dropCode()`, so nothing here needs, or has, the code.
     authzCodes.forEach(function (record, code) {
       const username = (record.user && record.user.username) || '';
-      if (stats.holderKeyOf(username, '') !== wanted) return;
+      if (stats.holderKeyOf(username, record.user && record.user.sub) !==
+          wanted) return;
       // An expired code is not a live credential and listing it as one would be
       // offering to end something that has already ended. It is swept here
       // rather than reported, which is what every other reader of this Map
