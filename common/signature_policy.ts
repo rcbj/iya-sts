@@ -374,6 +374,20 @@ class SignaturePolicy {
                    'only where ' + lists.sign + ' lists it.' };
       }
     }
+    // A PAIRING-BASED SUITE (bbs-2023) is an administrator's choice (#3753).
+    // An empty list means what each use case does today, and that no longer
+    // includes a pairing-based suite: only a list that names it signs with
+    // one. The same code as an unlisted algorithm.
+    if (row && row.family === 'bbs' && lists && lists.sign) {
+      const named = SignaturePolicy.parsed(config.value(lists.sign))
+        .indexOf(row.id) >= 0;
+      if (!named) {
+        return { code: lists.signCode,
+                 message: 'this realm does not sign with ' + name +
+                   ': a pairing-based suite is used only where ' +
+                   lists.sign + ' lists it.' };
+      }
+    }
     // The same code as an unlisted algorithm: the list is what would admit it.
     if (surface === 'jose' && SignaturePolicy.unapprovedCurve(name)) {
       return { code: lists.signCode,
@@ -560,6 +574,15 @@ class SignaturePolicy {
                message: 'this signature is in ' + row.id + ', a weak ' +
                  'algorithm, and in product mode a weak algorithm is ' +
                  'accepted only where ' + lists.accept + ' lists it.' };
+    }
+    // bbs-2023 is accepted only where the list names it (#3753), including
+    // when the list is empty.
+    if (row.family === 'bbs' && lists && lists.accept &&
+        accepted.indexOf(row.id) < 0) {
+      return { code: lists.acceptCode,
+               message: 'this signature is in ' + row.id +
+                 ', a pairing-based suite, which ' + lists.accept +
+                 ' accepts only where it lists it.' };
     }
     return null;
   }

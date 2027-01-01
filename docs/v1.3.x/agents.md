@@ -52,7 +52,7 @@ a credential is a reference on the agent, not a second identity.
 | Agent | The identity, under `ou=agents` | Its OAuth client, its certificate, or its SPIFFE ID |
 | Delegation | What a person passed on, under `ou=delegations` | A token, and not authority by itself |
 | Application | The OAuth client recorded as a credential | The agent |
-| Agent host | Where the agent's client runs, such as an agent runtime. A gateway is not one: it is an application | A permission to call a tool |
+| Agent host | Where the agent's client runs, such as an agent runtime. A downstream delegation actor the agent's delegation is presented through is not one | A permission to call a tool |
 | Platform registration | An outside issuer whose WAG or ID-JAG this realm redeems | A tenant, and not required when the person and the tool are in this realm |
 
 A person, a group, or an application is named by its entry. Renaming it
@@ -372,7 +372,8 @@ realm. In any other realm an agent's token is not accepted at all (below):
   `adminApi.`, `delegation.`, `transactions.`, `scim.agent`, `scim.auth`,
   `scim.scope`, or `portalPages.agent`, and `global.mode`,
   `scim.protectAdministrators`, `oid4vci.agentCredentials`,
-  `oauth2.delegatedPermissionsEnforced`, `oauth2.clientAssertionSkewS`, and
+  `oauth2.delegatedPermissionsEnforced`, `oauth2.clientAssertionSkewS`,
+  `oauth2.clockSkewS`, `oauth2.jwtBearerMaxLifetimeS`, and
   `authn.deviceBoundSessions`
 - policies, and what they read: everything under `/admin-api/xacml` (including
   approving an access request), conditional access policies, an application's
@@ -451,7 +452,7 @@ with Admin Write, in every mode
 
 A credential is a reference recorded on the agent. It is not the agent's id.
 The kinds are an OAuth client id, a certificate fingerprint, a SPIFFE ID,
-and an outside platform's workload. The client id is not the agent id. An
+an outside platform's workload, and the agent's own public key. The client id is not the agent id. An
 OAuth client credential administers nothing. Once that client id is stored
 on an agent, a token for that client does not register an agent or change
 one. An application whose client id is stored on no agent is not that
@@ -463,6 +464,14 @@ this realm before its id can be stored. The fingerprint is
 not mint that certificate when it records the reference. The SPIFFE ID must
 name a workload, and the reserved `/spire` path is refused. The ID does not
 have to exist in the SPIRE registry.
+
+A **public key** (`public-key`) is recorded by its RFC 9278 JWK Thumbprint
+URI, `urn:ietf:params:oauth:jwk-thumbprint:sha-256:` and 43 base64url
+characters. Send that URI as `ref`, or send the public key itself as a JWK or
+as a `PUBLIC KEY` PEM, and Iya-STS records its thumbprint. The key is not
+kept. A JWK with a private member, a symmetric key, and anything that is not
+a public RSA, EC, OKP or ML-DSA key are refused. A key longer than 1024
+characters, such as an ML-DSA key as a PEM, is recorded by its thumbprint URI.
 
 A **workload** is named by an outside platform, by an `issuer` and a
 `subject` and no `ref`, and by a `tenant` when that issuer has several. They
@@ -553,10 +562,11 @@ issued.
 The [agent session](agent-tokens.md#agent-sessions) records which
 SPIFFE ID was presented and when the SVID runs out, as `workload` and
 `workloadExpiresAt`.
-**The agent presents it, not a gateway in front of it**: the actor token of an
-exchange is the client that exchanges. A gateway that exchanges the agent's
-token opens a session that goes on from the agent's, named in `from`, and rests
-on what the agent presented. What a gateway presents of itself does not count
+**The agent presents it, not a [downstream delegation actor](downstream-delegation-actors.md)
+that acts on its delegation**: the actor token of an exchange is the client
+that exchanges. A downstream delegation actor that exchanges the agent's token
+opens a session that goes on from the agent's, named in `from`, and rests on
+what the agent presented. What that actor presents of itself does not count
 as the agent's. The evidence is gone when the SVID runs out, when the
 credential is suspended or revoked, and when the agent's session ends. The
 agent presents a new SVID by exchanging again in that session. An exchange that
@@ -576,6 +586,69 @@ a person's approval does not replace it.
   with its own credential and presents no SVID, so such a class is refused it.
 - The token is not bound to the SVID's key and carries no `cnf` for it. To bind
   a token to a key its holder must prove, use a [certificate-bound or DPoP-bound token](oauth-security.md).
+
+### How an agent proves which one it is
+
+Several agents can run on one [agent host](#agent-hosts) and share its
+application's client, so the client alone does not say which agent is asking.
+Each agent proves itself with a credential of its own, in one of four ways:
+
+| Proof | What the agent presents | The credential it must match |
+|---|---|---|
+| JWT-SVID | its workload's JWT-SVID | an active `spiffe` credential |
+| Actor token | an RFC 8693 `actor_token` it signed with its own key | an active `public-key` credential |
+| DPoP | a DPoP proof made with its own key (RFC 9449) | an active `public-key` credential |
+| Mutual TLS | its own certificate on the TLS connection (RFC 8705) | an active `certificate` credential |
+
+Iya-STS takes the proof only where it names exactly one agent, that agent is
+active or restricted, and the credential is active. A suspended, revoked or
+rotated credential is refused, and so is the credential of a suspended agent.
+The agent must then be on the client's host. A host with exactly one agent and
+no proof lets the host's client stand for that agent, as before.
+
+**An actor token** is a JWT with these members:
+
+- In the header: `alg`, an asymmetric algorithm the key allows; `jwk`, the
+  agent's public key; and `typ`, if present, `JWT`. A header that names a key
+  any other way (`jku`, `x5u`, `x5c`) is refused.
+- `iss` and `sub`: both the agent's `urn:uuid:` identifier.
+- `aud`: the realm's token endpoint or its issuer, as the realm is configured
+  (`global.publicBaseUrl` or `oauth2.issuer`). A realm that sets neither
+  accepts no actor token (STS-AGENT-1045).
+- `iat` and `exp`, both required. An expired token is refused with no clock
+  allowance. `iat` may be at most `oauth2.clockSkewS` ahead, and the token may
+  live at most `oauth2.jwtBearerMaxLifetimeS` (300 seconds by default).
+- `jti`, required. Each actor token is accepted once: a second use is refused
+  (STS-AGENT-1082), on every node.
+- No `act`.
+
+```json
+{"alg":"ES256","typ":"JWT","jwk":{"kty":"EC","crv":"P-256","x":"…","y":"…"}}
+.
+{"iss":"urn:uuid:7c0e…","sub":"urn:uuid:7c0e…",
+ "aud":"https://sts.example/oauth2/token",
+ "iat":1767225600,"exp":1767225720,"jti":"a6f4…"}
+```
+
+**A DPoP proof** is checked as any DPoP proof is, and its key must be the
+agent's recorded public key. A token issued on it is bound to that key. One
+key can serve as the agent's actor-token key and as its DPoP key.
+
+**Mutual TLS** uses the certificate presented on the connection, never one in
+a header. Its SHA-256 fingerprint must be the agent's recorded certificate.
+The recorded fingerprint is what Iya-STS trusts, so the certificate does not
+have to chain to the realm's truststore. It must be within its validity
+period, and a certificate refused on revocation is refused.
+
+These checks are the same in development and product mode. The refusals are
+STS-AGENT-1080 to STS-AGENT-1087 in the [error codes](error-codes.md).
+
+The token endpoint takes them. An actor token or a JWT-SVID on a token
+exchange, a DPoP proof the endpoint has already verified, and the
+connection's certificate each name the agent. Two proofs that name different
+agents are refused (STS-AGENT-1087), and neither actor token is spent. A key
+or a certificate that is not an agent's credential proves nothing. With no
+such proof, one agent on the host is still that agent.
 
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.
@@ -650,16 +723,17 @@ client id of the agent's own OAuth client names it too. A subject of type
 agent.
 
 **A question about an agent's work is decided as the agent's, whoever its
-subject is.** A gateway in front of an agent is an application, so a token it
-exchanged for the agent names the gateway's client as its actor. When the
-subject is such a gateway (a client, or its application, that the agent's
-application lists in `oauthAgentGateway`), or when `context.sts_agent` names a
+subject is.** A [downstream delegation actor](downstream-delegation-actors.md)
+registered as an application only exchanges a token for the agent that names
+the actor's client as its actor. When the subject is such an actor (a client,
+or its application, that the agent's application lists in
+`oauthDownstreamDelegationActor`), or when `context.sts_agent` names a
 delegation, a session, a transaction or a client, the question is decided as
 the agent of the delegation it names, with that delegation and every hold on
 it, and the realm's own policy still decides the subject as well. Name the
 delegation or the session in `context.sts_agent`. A question that names
-neither, or one of an agent that the gateway is not in front of, is denied.
-A gateway counts only while an agent of the realm that has not expired, been
+neither, or one of an agent that the actor does not act for, is denied.
+A downstream delegation actor counts only while an agent of the realm that has not expired, been
 revoked or been terminated (a suspended one included) holds the client whose
 application lists it, under a credential that is not revoked. A plain id of a
 person's type, such as `user`, with no `context.sts_agent` is decided as that
@@ -711,7 +785,7 @@ question is about:
 |---|---|
 | `session` | An agent session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
-| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a gateway exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction, for the service the realm names [behind the gateway](agent-gateways.md), and answered with a yes once. An answer to the approved token itself is repeated, so carry out each `transaction_id` once |
+| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request. When a downstream delegation actor exchanged the approved token, send those of the token you were shown: the approval is then found by the transaction, for the service the realm names [for that actor](downstream-delegation-actors.md), and answered with a yes once. An answer to the approved token itself is repeated, so carry out each `transaction_id` once |
 | `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
 
 With neither a session nor a delegation, exactly one delegation has to cover
@@ -858,7 +932,7 @@ Each has:
 | `events` | the tokens issued (by `jti`), the approvals, the risk levels read, the agent hosts, the signals and the end |
 | `decisions` | what AuthZEN was asked in the session: the operation, the resource, the answer, the policy with its revision, and the caller's `X-Request-ID` |
 
-A gateway that sends the same `X-Request-ID` to AuthZEN and to the tool ties
+A downstream delegation actor that sends the same `X-Request-ID` to AuthZEN and to the tool ties
 the decision to the tool call. A signal is a change to the agent (its state,
 its risk level, its owner or sponsor), to a delegation or a credential of the
 agent's, an approval revoked, or a hold placed or lifted; it is recorded in
@@ -934,8 +1008,10 @@ asked.
 ## Agent hosts
 
 An agent host is where an agent's client runs: an agent runtime, a laptop
-fleet, a build system. A gateway the agent calls through is not its host,
-and has no host of its own: a gateway is an application, never an agent.
+fleet, a build system. A downstream delegation actor the agent's delegation
+is presented through is not its host. One registered as an application only
+has no host; one registered as an agent, such as another AI agent, has a
+host of its own.
 **An agent whose host is not known is refused.**
 
 **Every host names one application**, the same application object every
@@ -1267,8 +1343,8 @@ be recorded, the change is refused (`STS-AGENT-1006`, `STS-AGENT-1007`), at
 `/admin-api`, in the console and over LDAP alike. A deleted host that holds
 nobody leaves that record an hour after it is first seen gone.
 **A hold also stops every agent below it on its delegation chain**, for the
-same person, wherever that agent runs: a gateway registered as an agent
-below the calling agent's delegation, and the token it already holds, are
+same person, wherever that agent runs: a downstream delegation actor
+registered as an agent below the calling agent's delegation, and the token it already holds, are
 stopped with the calling agent. The chain is the one the realm stored for the
 delegation a token was issued on, never one a request presents. Every host
 the agent above has a credential for counts, whatever that credential's
@@ -1413,8 +1489,8 @@ AuthZEN. A stream keeps
 `ssf.maxQueuedEvents` events for a receiver that does not read them, and drops
 the oldest after that.
 
-**A gateway or a service that acts on an event refuses the tokens it already
-has**: those issued up to the event's `event_timestamp`, or the `iat` of the
+**A downstream delegation actor or a service that acts on an event refuses
+the tokens it already has**: those issued up to the event's `event_timestamp`, or the `iat` of the
 Security Event Token where there is none. That comparison alone is not enough:
 
 - Both times are whole seconds, so a token of the same second is refused too.

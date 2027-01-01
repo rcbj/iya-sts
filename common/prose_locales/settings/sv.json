@@ -668,7 +668,7 @@
     "text": "ZCAP-bevissvit"
   },
   "gnap.zcapCryptosuite|description": {
-    "en": "f7ababc25c32be76",
+    "en": "8de50d6767500e6e",
     "text": "Det Data Integrity-bevis som en zcap-token signeras med, och det enda som den här sfären godtar tillbaka. eddsa-jcs-2022 (en W3C Recommendation) signerar själva JSON-datat, så det som signeras är det som en resursserver läser. mldsa44-jcs-2024 och slhdsa128-jcs-2024 är postkvantsäkra, från ett W3C First Public Working Draft. VARNING: Ed25519Signature2020 finns för kompatibilitet med verifierare som inte känner till något nyare — den signerar RDF-kanoniseringen av kapabiliteten i stället för JSON-datat, är säker här bara för att @context är fastlåst, och en resursserver kan inte verifiera den utan en JSON-LD-processor. En ändring gör zcap-tokener som redan utfärdats oanvändbara."
   },
   "gnap.accessTokenLifetimeS|label": {
@@ -1656,8 +1656,8 @@
     "text": "Erbjudna algoritmer"
   },
   "webauthn.algorithms|description": {
-    "en": "76eceec573347508",
-    "text": "`pubKeyCredParams`, i prioritetsordning — de COSE-algoritmer som tjänsten godtar en autentiseringsuppgift i. Namnen är JOSE-stavningar och mappas till COSE-identifierare av `authn/webauthn.js` egen tabell, vilket är modulen som verifierar signaturen: RFC 9964:s postkvantsäkra `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50); RFC 9864:s fullständigt specificerade `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) och `Ed448` (-53), vars kurva kontrolleras mot nyckeln; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); RFC 8812:s `ES256K` (-47, secp256k1); och `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) och `RS512` (-259). En autentiseringsuppgift vars algoritm inte finns på listan vägras (WebAuthn Level 3 avsnitt 7.1). Ett namn utanför tabellen tas bort med en varning i stället för att skickas, eftersom att erbjuda en algoritm som tjänsten inte kan verifiera ger en autentiseringsuppgift som registreras och sedan aldrig fungerar. **Standardvärdet begär sju, i den här ordningen: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; en autentiserare tar den första den stöder, så ordningen är en prioritet, och vilken annan algoritm som helst kan kryssas i. Vissa webbläsare i Windows är inte kompatibla med `ES384`; kryssa ur den där de används. SHA-1:s `RS1` (-65535) får namnges men erbjuds och godtas bara medan `webauthn.insecureAlgorithms` är på (endast utveckling); `webauthn.pqcOnly` begränsar listan till dess postkvantsäkra algoritmer. **De fem hybrida kompositerna `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) och `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) begärs aldrig som standard och får kryssas i: en signatur verifieras bara när både dess ML-DSA-halva och dess klassiska halva (ECDSA P-384, ECDSA P-256 eller Ed25519) gör det. Deras COSE-identifierare är utkastets begäran och ännu inte tilldelade av IANA, och få autentiserare skapar en sådan ännu."
+    "en": "3ec58e15ab380ac7",
+    "text": "`pubKeyCredParams`, i prioritetsordning — de COSE-algoritmer som tjänsten godtar en autentiseringsuppgift i. Namnen är JOSE-stavningar och mappas till COSE-identifierare av `authn/webauthn.js` egen tabell, vilket är modulen som verifierar signaturen: RFC 9964:s postkvantsäkra `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50); RFC 9864:s fullständigt specificerade `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) och `Ed448` (-53), vars kurva kontrolleras mot nyckeln; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); RFC 8812:s `ES256K` (-47, secp256k1); och `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) och `RS512` (-259). En autentiseringsuppgift vars algoritm inte finns på listan vägras (WebAuthn Level 3 avsnitt 7.1). Ett namn utanför tabellen tas bort med en varning i stället för att skickas, eftersom att erbjuda en algoritm som tjänsten inte kan verifiera ger en autentiseringsuppgift som registreras och sedan aldrig fungerar. **Standardvärdet begär sju, i den här ordningen: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `RS256`**; en autentiserare tar den första den stöder, så ordningen är en prioritet, och vilken annan algoritm som helst kan kryssas i. Vissa webbläsare i Windows är inte kompatibla med `ES384`; kryssa ur den där de används. SHA-1:s `RS1` (-65535) får namnges men erbjuds och godtas bara medan `webauthn.insecureAlgorithms` är på (endast utveckling); `webauthn.pqcOnly` begränsar listan till dess postkvantsäkra algoritmer. **De fem hybrida kompositerna `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) och `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) begärs aldrig som standard och får kryssas i: en signatur verifieras bara när både dess ML-DSA-halva och dess klassiska halva (ECDSA P-384, ECDSA P-256 eller Ed25519) gör det. Deras COSE-identifierare är utkastets begäran och ännu inte tilldelade av IANA, och få autentiserare skapar en sådan ännu."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -2212,7 +2212,7 @@
     "text": "Data Integrity-sviter för signering"
   },
   "vc.cryptosuites|description": {
-    "en": "3be8a2fb2911c2b3",
+    "en": "2b63d7638ec4d4ea",
     "text": "W3C Data Integrity-kryptosviterna den här sfären signerar med, i ordning: utfärdande via VC API, Bitstring-statuslistan, zcap och bbs-2023. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.**"
   },
   "vc.acceptedCryptosuites|label": {
@@ -2220,7 +2220,7 @@
     "text": "Accepterade Data Integrity-sviter"
   },
   "vc.acceptedCryptosuites|description": {
-    "en": "3148c6ff243294cb",
+    "en": "14f8d1996c5b088c",
     "text": "W3C Data Integrity-kryptosviterna den här sfären accepterar: innehavarbevis, verifiering via VC API, zcap och härledda bbs-2023-bevis. **Tom, standardvärdet, accepterar det var och en redan accepterar.**"
   },
   "pki.acceptedSignatureAlgorithms|label": {
@@ -3276,7 +3276,7 @@
     "text": "EdDSA-kurva"
   },
   "oauth2.eddsaCurve|description": {
-    "en": "50f1e06ce5bab91f",
+    "en": "0475bd389792062d",
     "text": "Vilken Edwards-kurva en EdDSA-signatur görs på. RFC 8037 registrerar ETT algoritmvärde för båda kurvorna och lägger kurvan i själva nyckeln, så en klient som registrerar id_token_signed_response_alg=\"EdDSA\" har inget sätt att säga vilken den vill ha — det här är det sättet. BÅDA nycklarna publiceras i JWKS vad detta än är satt till, med olika kid, så att en verifierare följer kid i huvudet och inte behöver veta något om den här inställningen; att ändra den skulle annars göra varje klient med en cachad JWKS strandsatt."
   },
   "oauth2.jwtBearerGrant|label": {
@@ -3588,7 +3588,7 @@
     "text": "Algoritm för signerade svar"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "5e44b8590c6df0a9",
+    "en": "97010fe2045ed978",
     "text": "Vilken av realmens signeringsnycklar som signerar ett resurssvar, angiven med sin JWS-algoritm (RFC 9421 avsnitt 3.3.7). Signaturen anger nyckeln med dess publicerade kid, och nyckeln finns i /oauth2/jwks med denna alg. ES256 är en av de tre som FAPI 2.0 tillåter; EdDSA är bara dess Ed25519-variant (oauth2.eddsaCurve måste vara Ed25519). ML-DSA-valen är postkvant, och en klient måste stödja RFC 9964 för att verifiera dem. De sammansatta ML-DSA-valen (draft-ietf-jose-pq-composite-sigs) är hybrider, och en klient måste stödja det utkastet. FAPI 2.0 tillåter inget av postkvantvalen, så en FAPI 2.0-klient förväntar sig ES256 eller EdDSA här."
   },
   "oauth2.accessTokenRequireDpop|label": {
@@ -4060,7 +4060,7 @@
     "text": "Accepterade algoritmer"
   },
   "openpgp.algorithms|description": {
-    "en": "f51a30de72243d25",
+    "en": "bdc7597868bef3d8",
     "text": "De OpenPGP-algoritmer en nyckel får använda, i prioritetsordning. Först RFC 9980:s postkvantalgoritmer: ML-DSA-65+Ed25519 och ML-DSA-87+Ed448 signerar, liksom SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f och SLH-DSA-SHAKE-256s på en v6-nyckel; ML-KEM-768+X25519 och ML-KEM-1024+X448 krypterar. Sedan de klassiska namnen: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa på nistP256, nistP384 och nistP521, rsaSign och rsaEncryptSign, x25519, x448, ecdh på curve25519Legacy och samma NIST-kurvor, samt rsaEncrypt. Ett namn som saknas i listan avvisas vid registrering och vid verifiering (STS-OPENPGP-0004). Standardvärdet nämner alla dessa."
   },
   "openpgp.requireAttestation|label": {
@@ -5976,7 +5976,7 @@
     "text": "Kryptering av begärandeobjekt: EC-kurva"
   },
   "oauth2.requestObjectEncryptionCurve|description": {
-    "en": "f6f6ccc896216699",
+    "en": "681eaf79db2cc72c",
     "text": "Kurvan för den EC-nyckel som varje sfär publicerar i /oauth2/jwks (use: enc) för ECDH-ES-kryptering av begärandeobjekt. Liksom nyckelstorleken når en ändring nycklar som skapas efter den."
   },
   "oauth2.pushedAuthorizationRequests|label": {
@@ -6680,7 +6680,7 @@
     "text": "Algoritmer som godtas på en partners JWT"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "cf9695561a162089",
+    "en": "92c565e94d562dde",
     "text": "De JWS-algoritmer som ett ID Token eller en JWT-åtkomsttoken från en federationspartner får signeras med. Den BEGRÄNSAR snarare än vidgar: algoritmfamiljen kommer fortfarande från partnerns NYCKEL (en RSA-nyckel tillåter bara RS*/PS*, en EC-nyckel bara ES*, en AKP-nyckel bara den enda alg den anger), regeln som hindrar att en token som anger HS256 verifieras med en publik nyckel som hemlighet, och inget värde här kan återinföra `none` eller en HMAC. Ta bort RS256 för att kräva något starkare av en partner. De postkvanta namnen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna, en AKP-nyckels) godtas bara medan keys.postQuantumSigning är på."
   },
   "federation.spNameIdFormat|label": {
@@ -7628,7 +7628,7 @@
     "text": "Grupper för TLS-nyckelutbyte"
   },
   "tls.groups|description": {
-    "en": "5f73d9a8c6503d0e",
+    "en": "3578ad5490b2af7c",
     "text": "De (EC)DHE-grupper som huvudporten, LDAPS och debuggerns lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvanthybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tupler åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds skicka en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) utelämnas med avsikt. Tomt betyder nodes eget standardvärde, som bara erbjuder X25519MLKEM768 av hybriderna och innehåller ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "tls.groups|restartReason": {
@@ -7704,7 +7704,7 @@
     "text": "TLS-signaturalgoritmer"
   },
   "tls.signatureAlgorithms|description": {
-    "en": "191d5a400637cac7",
+    "en": "384c380e4febefe3",
     "text": "De signaturscheman som huvudporten, LDAPS och debuggerns lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat av policyskäl: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standardvärde, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "tls.signatureAlgorithms|restartReason": {
@@ -8156,7 +8156,7 @@
     "text": "Signaturalgoritm för mdoc"
   },
   "oid4vci.mdocSigningAlgorithm|description": {
-    "en": "32ee444928665914",
+    "en": "56607f2dabee2259",
     "text": "Den COSE-algoritm som Mobile Security Object i ett mso_mdoc som den här sfären utfärdar signeras med, och därmed den nyckel dess dokumentsignerare har. ES256 (-7) som standard, den algoritm som plånböcker enligt ISO/IEC 18013-5 verifierar; ett erbjudande kan fortfarande välja ESP256 (-9) under samma nyckel. ML-DSA-44, -65 och -87 (RFC 9964, COSE -48 till -50) och kompositerna ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 och ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, provisoriska COSE -57, -56, -55, -54 och -58) kan väljas: ISO/IEC 18013-5 listar ingen av dem, så en vanlig plånbok verifierar inte ett sådant mdoc. Ett postkvantval signeras av en dokumentsignerare med den nyckeln under en andra utfärdande CA (IACA) med ML-DSA-87, publicerad på GET /oid4vci/mdoc-iaca efter den första; metadata nämner den först, före -7 och -9, och mdoc-statuslistan signeras också med den. Avvisas, och inget signeras i dess ställe, medan keys.postQuantumSigning är av eller oid4vc.walletCompatibility är på."
   },
   "oid4vci.credentialCertificateHeader|label": {
@@ -8356,7 +8356,7 @@
     "text": "Signeringsalgoritm för en begäran med x509-Client Identifier"
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "Den JWS-algoritm som ett Request Object med Client Identifier x509_san_dns eller x509_hash signeras med, och därmed den sfärnyckel som Verifierns certifikat utfärdas för. ES256 som standard, vilket OpenID4VC HAIP kräver att en plånbok accepterar. Postkvant- och kompositalgoritmerna erbjuds också, för en plånbok som accepterar dem; oid4vc.walletCompatibility avvisar dem, och det gör även keys.postQuantumSigning avslaget."
   },
   "oid4vp.requestObjectSigningAlgorithm|label": {
@@ -8780,7 +8780,7 @@
     "text": "Krypterat svar: erbjudna nyckelalgoritmer"
   },
   "oid4vp.responseEncryptionKeyAlgs|description": {
-    "en": "6b36da5bfb73147f",
+    "en": "0ff51a8ead73a3bc",
     "text": "De tillfälliga nycklar som en direct_post.jwt- eller dc_api.jwt-begäran erbjuder i `client_metadata.jwks`, i ordning — en nyckel per algoritm, skapad för den enda transaktionen och förvarad förseglad på den. Plånboken krypterar till en som den stöder. Standardvärdet erbjuder hybriden X-Wing (HPKE-10-KE, ML-KEM-768 + X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11) först, så att en plånbok som kan skydda svaret mot en framtida kvantmotståndare gör det, och P-256 ECDH-ES-nyckeln som OpenID4VC HAIP kräver som andra, så att varje HAIP-plånbok fortfarande kan. Att utelämna ECDH-ES avvisar varje plånbok som bara har den; en tom lista läses som enbart ECDH-ES."
   },
   "oid4vp.statusListMaxCacheS|label": {
@@ -12036,7 +12036,7 @@
     "text": "Nyckel för X.509-auktoritet"
   },
   "spiffe.x509KeyType|description": {
-    "en": "978e6d7161840de2",
+    "en": "30c9551ac6c8ae11",
     "text": "Nyckeltypen för varje X509-SVID, och för den självsignerade X.509-auktoritet som en sfär utan certifikathierarki faller tillbaka på. Den avgör inte längre auktoritetens nyckel där det finns en hierarki: det är sfärens SPIFFE Issuing CA, under Root. EC P-256 som standard eftersom det är vad SPIRE utfärdar och vad X509-SVID-specifikationen rekommenderar. RSA 4096 tar flera sekunder att generera vid start, vilket är värt att veta innan man undrar varför bundle-slutpunkten inte svarar än."
   },
   "spiffe.x509KeyType|restartReason": {
@@ -15340,8 +15340,8 @@
     "text": "Flest agenter i rad som en person får tillåta"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första inräknad. En gateway som agenten anropar genom är en applikation, inte en agent, och räknas inte. En agent som vänder sig till en annan agent behöver 2. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
+    "en": "df062ed009799c10",
+    "text": "Hur djup en delegering som en person beviljar i användarportalen får vara: hur många agenter som får agera efter varandra med stöd av den, den första inräknad. En nedströms delegeringsaktör som är registrerad som en applikation, inte som en agent, räknas inte. En agent som vänder sig till en annan agent behöver 2. Åtkomstpolicyn avvisar en djupare, som en administratör fortfarande kan bevilja. En ändring påverkar inte en delegering som beviljats tidigare."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15367,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "Den längsta tid en åtkomsttoken som utfärdas för en godkänd transaktion lever. Ingen uppdateringstoken utfärdas tillsammans med den."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Ett godkännande gäller också för gatewayens agent"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "Ett godkännande gäller också för den nedströms delegeringsaktören"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "På, standardvärdet: en persons godkännande av en transaktion för en agent gäller också för en gateway som är registrerad som agent direkt under den, när agentens program anger den gatewayen i oauthAgentGateway, anropet gäller samma transaktion och målgrupp, och personen som godkände är den som delegeringen börjar med. Godkännandet förbrukas fortfarande en gång, av den av de två som använder det, och ett spärr eller en avstängning någonstans i kedjan nekar fortfarande. Av: gatewayens agent behöver ett eget godkännande."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "På, standardvärdet: en persons godkännande av en transaktion för en agent gäller också för en nedströms delegeringsaktör som är registrerad som agent direkt under den (en annan agent, eller en produkt registrerad som agent), när agentens program anger den aktören i oauthDownstreamDelegationActor, anropet gäller samma transaktion och målgrupp, och personen som godkände är den som delegeringen börjar med. Godkännandet förbrukas fortfarande en gång, av den av de två som använder det, och en spärr eller en avstängning någonstans i kedjan nekar fortfarande. Av: den nedströms delegeringsaktören behöver ett eget godkännande."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
@@ -16184,7 +16184,7 @@
     "text": "Huvudport: grupper för TLS-nyckelutbyte"
   },
   "listenerMain.groups|description": {
-    "en": "de757708d429e2f2",
+    "en": "cb0472667d864229",
     "text": "Gäller bara huvudportens lyssnare: tls.groups. Tomt, standardvärdet, följer tls.groups; allt annat avgör bara för den här lyssnaren. De (EC)DHE-grupper som huvudporten, LDAPS och felsökarens lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvantiska hybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tuplar åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds om en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) är avsiktligt utelämnade. Tomt betyder nodes egen standard, som bara erbjuder X25519MLKEM768 av hybriderna och inkluderar ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerMain.groups|restartReason": {
@@ -16260,7 +16260,7 @@
     "text": "LDAPS: grupper för TLS-nyckelutbyte"
   },
   "listenerLdaps.groups|description": {
-    "en": "8db049e852f6906c",
+    "en": "ce78853d62871bdb",
     "text": "Gäller bara LDAPS-lyssnaren: tls.groups. Tomt, standardvärdet, följer tls.groups; allt annat avgör bara för den här lyssnaren. De (EC)DHE-grupper som huvudporten, LDAPS och felsökarens lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvantiska hybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tuplar åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds om en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) är avsiktligt utelämnade. Tomt betyder nodes egen standard, som bara erbjuder X25519MLKEM768 av hybriderna och inkluderar ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerLdaps.groups|restartReason": {
@@ -16336,7 +16336,7 @@
     "text": "Protokollfelsökare: grupper för TLS-nyckelutbyte"
   },
   "listenerDebugger.groups|description": {
-    "en": "5030a6fb39f6cfaa",
+    "en": "72eea120b21b1c40",
     "text": "Gäller bara protokollfelsökarens lyssnare: tls.groups. Tomt, standardvärdet, följer tls.groups; allt annat avgör bara för den här lyssnaren. De (EC)DHE-grupper som huvudporten, LDAPS och felsökarens lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvantiska hybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tuplar åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds om en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) är avsiktligt utelämnade. Tomt betyder nodes egen standard, som bara erbjuder X25519MLKEM768 av hybriderna och inkluderar ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerDebugger.groups|restartReason": {
@@ -16412,7 +16412,7 @@
     "text": "SPIRE Server API: grupper för TLS-nyckelutbyte"
   },
   "listenerSpiffeServer.groups|description": {
-    "en": "33633ac3177cf319",
+    "en": "4151e0623bab54de",
     "text": "Gäller bara lyssnaren för SPIRE Server API: tls.groups. Tomt, standardvärdet, följer tls.groups; allt annat avgör bara för den här lyssnaren. De (EC)DHE-grupper som huvudporten, LDAPS och felsökarens lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvantiska hybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tuplar åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds om en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) är avsiktligt utelämnade. Tomt betyder nodes egen standard, som bara erbjuder X25519MLKEM768 av hybriderna och inkluderar ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerSpiffeServer.groups|restartReason": {
@@ -16488,7 +16488,7 @@
     "text": "SPIFFE Broker API: grupper för TLS-nyckelutbyte"
   },
   "listenerSpiffeBroker.groups|description": {
-    "en": "0f8bffec53501657",
+    "en": "baa7d3b0020ec881",
     "text": "Gäller bara lyssnaren för SPIFFE Broker API: tls.groups. Tomt, standardvärdet, följer tls.groups; allt annat avgör bara för den här lyssnaren. De (EC)DHE-grupper som huvudporten, LDAPS och felsökarens lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvantiska hybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tuplar åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds om en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) är avsiktligt utelämnade. Tomt betyder nodes egen standard, som bara erbjuder X25519MLKEM768 av hybriderna och inkluderar ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerSpiffeBroker.groups|restartReason": {
@@ -16564,7 +16564,7 @@
     "text": "Kanal mellan celler: grupper för TLS-nyckelutbyte"
   },
   "listenerCell.groups|description": {
-    "en": "74446fd43e10e422",
+    "en": "6c49472ee378ad38",
     "text": "Gäller bara lyssnaren för kanalen mellan celler: tls.groups. Tomt, standardvärdet, följer tls.groups; allt annat avgör bara för den här lyssnaren. De (EC)DHE-grupper som huvudporten, LDAPS och felsökarens lyssnare godtar, som en OpenSSL-grupplista (nodes ecdhCurve). Standardvärdet lägger de tre postkvantiska hybridgrupperna i en första tupel, sedan X25519 och P-256, sedan X448, P-384 och P-521; ett \"/\" skiljer tuplar åt, och en klient som stöder en grupp i en tidigare tupel än den nyckelandel den skickade ombeds om en där. De ändliga kroppsgrupperna (ffdhe2048 och uppåt) är avsiktligt utelämnade. Tomt betyder nodes egen standard, som bara erbjuder X25519MLKEM768 av hybriderna och inkluderar ffdhe2048 och ffdhe3072. En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerCell.groups|restartReason": {
@@ -16640,7 +16640,7 @@
     "text": "Huvudport: signaturalgoritmer för TLS"
   },
   "listenerMain.signatureAlgorithms|description": {
-    "en": "58b37beb1f17b7ee",
+    "en": "231a8a1c101208b2",
     "text": "Gäller bara huvudportens lyssnare: tls.signatureAlgorithms. Tomt, standardvärdet, följer tls.signatureAlgorithms; allt annat avgör bara för den här lyssnaren. De signaturscheman som huvudporten, LDAPS och felsökarens lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat enligt policy: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standard, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerMain.signatureAlgorithms|restartReason": {
@@ -16652,7 +16652,7 @@
     "text": "LDAPS: signaturalgoritmer för TLS"
   },
   "listenerLdaps.signatureAlgorithms|description": {
-    "en": "381f625947ffa083",
+    "en": "170217d1aed3eb18",
     "text": "Gäller bara LDAPS-lyssnaren: tls.signatureAlgorithms. Tomt, standardvärdet, följer tls.signatureAlgorithms; allt annat avgör bara för den här lyssnaren. De signaturscheman som huvudporten, LDAPS och felsökarens lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat enligt policy: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standard, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerLdaps.signatureAlgorithms|restartReason": {
@@ -16664,7 +16664,7 @@
     "text": "Protokollfelsökare: signaturalgoritmer för TLS"
   },
   "listenerDebugger.signatureAlgorithms|description": {
-    "en": "74f3755a88a4021d",
+    "en": "7e720171f0af4fad",
     "text": "Gäller bara protokollfelsökarens lyssnare: tls.signatureAlgorithms. Tomt, standardvärdet, följer tls.signatureAlgorithms; allt annat avgör bara för den här lyssnaren. De signaturscheman som huvudporten, LDAPS och felsökarens lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat enligt policy: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standard, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerDebugger.signatureAlgorithms|restartReason": {
@@ -16676,7 +16676,7 @@
     "text": "SPIRE Server API: signaturalgoritmer för TLS"
   },
   "listenerSpiffeServer.signatureAlgorithms|description": {
-    "en": "4c5308f4cdc45590",
+    "en": "f76a4b913323cfcd",
     "text": "Gäller bara lyssnaren för SPIRE Server API: tls.signatureAlgorithms. Tomt, standardvärdet, följer tls.signatureAlgorithms; allt annat avgör bara för den här lyssnaren. De signaturscheman som huvudporten, LDAPS och felsökarens lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat enligt policy: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standard, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerSpiffeServer.signatureAlgorithms|restartReason": {
@@ -16688,7 +16688,7 @@
     "text": "SPIFFE Broker API: signaturalgoritmer för TLS"
   },
   "listenerSpiffeBroker.signatureAlgorithms|description": {
-    "en": "62345f8e18505219",
+    "en": "83ca3976af80d9a1",
     "text": "Gäller bara lyssnaren för SPIFFE Broker API: tls.signatureAlgorithms. Tomt, standardvärdet, följer tls.signatureAlgorithms; allt annat avgör bara för den här lyssnaren. De signaturscheman som huvudporten, LDAPS och felsökarens lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat enligt policy: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standard, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerSpiffeBroker.signatureAlgorithms|restartReason": {
@@ -16700,7 +16700,7 @@
     "text": "Kanal mellan celler: signaturalgoritmer för TLS"
   },
   "listenerCell.signatureAlgorithms|description": {
-    "en": "aeab9d3a65658b6b",
+    "en": "78c8ac40de60b11d",
     "text": "Gäller bara lyssnaren för kanalen mellan celler: tls.signatureAlgorithms. Tomt, standardvärdet, följer tls.signatureAlgorithms; allt annat avgör bara för den här lyssnaren. De signaturscheman som huvudporten, LDAPS och felsökarens lyssnare signerar med och godtar från ett klientcertifikat, som en OpenSSL-lista (nodes sigalgs) — också det som en CertificateRequest annonserar. Standardvärdet är OpenSSL:s egen lista utan DSA och SHA-224, och med brainpool utelämnat enligt policy: ML-DSA, ECDSA på NIST-kurvorna, EdDSA, RSA-PSS och RSA PKCS #1 v1.5 med SHA-256 eller längre. Tomt betyder OpenSSL:s standard, som erbjuder DSA och SHA-224 i TLS 1.2 och brainpool i TLS 1.3 — ett klientcertifikat vars EC-nyckel ligger på en annan kurva än NIST-kurvorna stängs då ändå efter handskakningen (STS-TLS-0035). En lista som inte bygger någon TLS-kontext stoppar tjänsten vid start."
   },
   "listenerCell.signatureAlgorithms|restartReason": {

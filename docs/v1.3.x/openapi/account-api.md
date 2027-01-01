@@ -1670,7 +1670,7 @@ Scope: `account:manage`.
 | `region` | string |  | With the query's `region`: the one region this page is of. |
 | `rows` | list |  |  |
 | `rows[]` | object |  | One transaction an agent asks this person to approve. |
-| `rows[].agentId` | string |  | The agent that asks, which may be a gateway the acting agent went through. |
+| `rows[].agentId` | string |  | The agent that asks, which may be a downstream delegation actor the acting agent went through. |
 | `rows[].agentName` | string |  |  |
 | `rows[].agents` | list |  | The agents the request came through, from the register: the one that acts for the person first, and the one that asks last. |
 | `rows[].agents[].id` | string | yes |  |

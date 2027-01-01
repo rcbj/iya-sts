@@ -344,8 +344,11 @@ const TLS13_SUITES = {
 // reads a groups list.
 const PQ_GROUPS = ['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024',
                    'MLKEM512', 'MLKEM768', 'MLKEM1024'];
-const PQ_DEFAULT_GROUPS =
-  'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024';
+// When tls.pqcOnly is on and the groups list names no ML-KEM group,
+// offer the P-384 hybrid only (#3753). X25519MLKEM768 and
+// SecP256r1MLKEM768 stay in PQ_GROUPS, so a list that names them is
+// still honoured.
+const PQ_DEFAULT_GROUPS = 'SecP384r1MLKEM1024';
 
 // The settings each kind of listener reads its client authentication from.
 // A kind with no row here — SPIFFE's gRPC servers, the channel between cells

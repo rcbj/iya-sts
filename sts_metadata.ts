@@ -1153,9 +1153,10 @@ const SPECS: Spec[] = [
     where: 'W3C Credentials Community Group',
     url: 'https://w3c-ccg.github.io/zcap-spec/',
     coverage: 'partial: root and delegated capabilities with a Data ' +
-              'Integrity delegation proof — eddsa-jcs-2022 by default, ' +
-              'mldsa44-jcs-2024 or slhdsa128-jcs-2024 (post-quantum), or ' +
-              'Ed25519Signature2020 for compatibility, per realm ' +
+              'Integrity delegation proof — mldsa44-jcs-2024 by default, ' +
+              'slhdsa128-jcs-2024 (post-quantum), eddsa-jcs-2022 where the ' +
+              'setting names it, or Ed25519Signature2020 for compatibility, ' +
+              'per realm ' +
               '(gnap.zcapCryptosuite) — verified against a controller ' +
               'document this service publishes, with an offline document ' +
               'loader. Capability invocation over HTTP is not implemented; ' +

@@ -162,24 +162,26 @@ function run(t) {
   // certain browsers on Windows are incompatible with it.
   // SEVEN AGAIN SINCE #2438 (2026-12-03, rcbj): ES384 is back after the
   // ML-DSA three, where #1150 had it.
+  // FIVE SINCE #3753: EdDSA and ES256 leave the default and stay
+  // selectable. The page still offers them, after the five.
+  const offered = 'ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,RS256';
   const ids = policy.algorithmIds();
-  t.check(policy.algorithmsOffered().join(',') ===
-            'ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256' &&
-          ids.join(',') === '-50,-49,-48,-35,-8,-7,-257' &&
+  t.check(policy.algorithmsOffered().join(',') === offered &&
+          ids.join(',') === '-50,-49,-48,-35,-257' &&
           ids.indexOf(-65535) < 0,
-  'the default requests ML-DSA-87, ML-DSA-65, ML-DSA-44, EdDSA, ES256 ' +
-  'and RS256, in that order, ES384 after the ML-DSA three (#2438), and ' +
-  'never RS1',
+  'the default requests ML-DSA-87, ML-DSA-65, ML-DSA-44, ES384 and ' +
+  'RS256, in that order (#3753), and never RS1',
   ids.join(', '));
   const row = require('../common/config').SETTINGS.filter(function (one) {
     return one.key === 'webauthn.algorithms';
   })[0];
-  t.check(row && row.csvValues.slice(0, 7).join(',') ===
-            'ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256' &&
+  t.check(row && row.csvValues.slice(0, 5).join(',') === offered &&
+          row.csvValues.indexOf('EdDSA') > 4 &&
+          row.csvValues.indexOf('ES256') > 4 &&
           verifiable.every(function (name) {
             return row.csvValues.indexOf(name) >= 0;
           }),
-  'the page offers every algorithm, the default\'s seven first (#2438)',
+  'the page offers every algorithm, the default\'s five first (#3753)',
   JSON.stringify(row && row.csvValues));
 
   // -------------------------------------------------------------------------

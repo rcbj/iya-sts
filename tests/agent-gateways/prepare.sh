@@ -23,8 +23,10 @@ own contextforge 10001
 own toolhive 65532
 own envoy 101
 own agentgatewaygrpc 65532
+own litellm 0
 cp "$(dirname "$0")/wait.sh" /gateways/contextforge/
 cp "$(dirname "$0")/wait.sh" /gateways/envoy/
+cp "$(dirname "$0")/wait.sh" /gateways/litellm/
 for file in wait.sh toolhive.sh shell.sh
 do
   cp "$(dirname "$0")/${file}" /gateways/toolhive/
@@ -35,4 +37,5 @@ do
   printf '{}\n' > "/gateways/${name}/config.yaml"
   chmod 0640 "/gateways/${name}/config.yaml"
 done
-chmod 0750 /gateways/contextforge/wait.sh /gateways/envoy/wait.sh
+chmod 0750 /gateways/contextforge/wait.sh /gateways/envoy/wait.sh \
+  /gateways/litellm/wait.sh

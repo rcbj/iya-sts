@@ -594,10 +594,12 @@ function kdfAndSettings(t) {
   const vp = (config.SETTINGS || []).filter(function (r) {
     return r.key === 'oid4vp.responseEncryptionKeyAlgs';
   })[0] || {};
-  t.check(vp.dflt === 'HPKE-10-KE,ECDH-ES' &&
+  t.check(vp.dflt === 'HPKE-12-KE,ECDH-ES' &&
+          (vp.csvValues || []).indexOf('HPKE-10-KE') >= 0 &&
           (vp.csvValues || []).indexOf('HPKE-10') === -1,
-          'OID4VP offers the X-Wing key first and ECDH-ES second by ' +
-          'default, and never an Integrated alg', String(vp.dflt));
+          'OID4VP offers HPKE-12-KE first and ECDH-ES second by default ' +
+          '(#3753), X-Wing stays selectable, and never an Integrated alg',
+          String(vp.dflt));
 
   const ikm = nodeCrypto.randomBytes(64);
   const failures = crypto.JWE_MLKEM_ALGS.concat(crypto.JWE_HPKE_ALGS)

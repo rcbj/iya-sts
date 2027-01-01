@@ -2247,22 +2247,24 @@ model Application {
     what: "THE TARGETS THIS APPLICATION MAY OBTAIN A TOKEN FOR ON SOMEBODY ELSE'S BEHALF, when it is the INTERMEDIARY of a WS-Trust OnBehalfOf / ActAs request or an RFC 8693 token exchange — the analogue of Kerberos's msDS-AllowedToDelegateTo, on the front end. One application identifier (or the literal audience / AppliesTo) per value. Enforced in product mode; development records what would have been refused on /admin/delegation. appAllowedToActOnBehalfOf on the TARGET is the other way to allow the same pair."
   })
   appAllowedToDelegateTo?: string[];
-  // THE GATEWAYS THAT MAY STAND IN FOR THIS AGENT'S CLIENT (#3028, rcbj
-  // 2026-12-28: a gateway in front of an agent is an application, not an
-  // agent). Read only by the token endpoint's exchange
+  // THE DOWNSTREAM DELEGATION ACTORS THAT MAY STAND IN FOR THIS AGENT'S
+  // CLIENT (#3028). A downstream delegation actor is the party an agent's
+  // delegation is presented through, acting downstream on it: a product in
+  // front of tools, or another AI agent (rcbj 2026-12-31: it may not be a
+  // gateway). Read only by the token endpoint's exchange
   // (`OAuth2Server.exchangeIntermediary()`), on the application of the
   // agent's own OAuth client. It is not appAllowedToDelegateTo, which names
   // where this application may get a token FOR: a target listed there is
-  // never a gateway because of it. Protected, because a value lets another
-  // client exchange this agent's tokens as the agent.
+  // never a downstream delegation actor because of it. Protected, because a
+  // value lets another client exchange this agent's tokens as the agent.
   @protectedField(#{why: "It lets another client exchange this agent's tokens as the agent."})
   @attr(#{
     editable: "multi",
     kind: "multi",
     from: "the console, the management API, or by hand",
-    what: "THE GATEWAYS THAT MAY STAND IN FOR THE AGENT THIS CLIENT BELONGS TO, on the application of an agent's own OAuth client: one gateway client_id or application identifier per value. A listed gateway, presenting a token this realm issued to this client for the agent and addressed to the gateway (its `aud` names the gateway's client_id, application or one of its oauthAudience values), may exchange it in the agent's place, decided on the agent's own delegation. appAllowedToDelegateTo is not read for this. Empty, no gateway may stand in."
+    what: "THE DOWNSTREAM DELEGATION ACTORS THAT MAY STAND IN FOR THE AGENT THIS CLIENT BELONGS TO, on the application of an agent's own OAuth client: one client_id or application identifier per value. A downstream delegation actor is the party the agent's delegation is presented through, acting downstream on it — a product in front of tools, or another AI agent. A listed actor, presenting a token this realm issued to this client for the agent and addressed to that actor (its `aud` names the actor's client_id, application or one of its oauthAudience values), may exchange it in the agent's place, decided on the agent's own delegation. appAllowedToDelegateTo is not read for this. Empty, no downstream delegation actor may stand in."
   })
-  oauthAgentGateway?: string[];
+  oauthDownstreamDelegationActor?: string[];
   @attr(#{
     editable: "multi",
     kind: "multi",

@@ -232,6 +232,27 @@
     - { title: "Devices in the issuance policy", url: "/devices.html#the-issuance-policy" }
     - { title: "Console: roles", url: "/admin-console.html#roles--adminroles" }
     - { title: "Console: delegated permissions", url: "/admin-console.html#delegated-permissions" }
+    - { title: "Agents: how a decision is made", url: "/agent-authorization.html" }
+    - { title: "Agents: which agent a decision is about", url: "/agent-authorization.html#which-agent-a-decision-is-about" }
+    - { title: "Agents: what an agent may do", url: "/agents.html#what-an-agent-may-do" }
+    - { title: "Agents: the agent-authorization policy", url: "/agents.html#the-policy" }
+    - { title: "Agents: why it was decided", url: "/agents.html#why-it-was-decided" }
+    - { title: "Agents: a delegator passes on what they hold", url: "/agent-delegation.html#a-delegator-passes-on-what-they-hold" }
+    - { title: "Agents: one agent delegating to another", url: "/agent-delegation.html#one-agent-delegating-to-another" }
+    - { title: "Agents: running with nobody present", url: "/agent-delegation.html#an-agent-that-runs-with-nobody-present" }
+    - { title: "Agents: approval of one transaction", url: "/agent-approvals.html#one-transaction" }
+    - { title: "Agents: standing approvals", url: "/agent-approvals.html#a-recurring-activity" }
+    - { title: "Agents: operation classes", url: "/agent-governance.html#what-an-agent-may-do-alone" }
+    - { title: "Agents: what no agent may do", url: "/agent-governance.html#what-no-agent-may-do" }
+    - { title: "Agents: pause rules and what stops an agent", url: "/agent-governance.html#what-stops-an-agent" }
+    - { title: "Agents: risk", url: "/agents.html#agent-risk" }
+    - { title: "Agents: hosts", url: "/agents.html#agent-hosts" }
+    - { title: "Agents: restriction holds", url: "/agents.html#restriction-holds" }
+    - { title: "Agents: what every downstream delegation actor needs", url: "/downstream-delegation-actors.html#what-every-downstream-delegation-actor-needs-in-the-realm" }
+    - { title: "Agents: gateway rules for external authorization", url: "/external-authorization.html#gateway-rules" }
+    - { title: "Agents: a call that needs an approval", url: "/external-authorization.html#a-call-that-needs-an-approval" }
+    - { title: "Agents: questions forwarded by a remote PEP", url: "/remote-pep.html#questions-about-an-agent-forwarded" }
+    - { title: "Agents: authorization specifications", url: "/agent-protocols.html#authorization" }
 
 # AGENT IDENTITY (#3028) GATHERS THE AGENT PAGES. `agents.md` stays under
 # Directory, because an agent is a directory entry, and this section LINKS to
@@ -239,6 +260,7 @@
 - section: Agent identity
   items:
     - { title: Agent identity overview, url: /agent-identity.html }
+    - { title: "Agent identity: supported protocols", url: /agent-protocols.html }
     - { title: Agent use cases, url: /agent-use-cases.html }
     - { title: "Registering an agent and its lifecycle", url: "/agents.html#lifecycle" }
     - { title: "Agent credentials", url: "/agents.html#credentials-and-workload-bindings" }
@@ -250,7 +272,7 @@
     - { title: "Agent hosts", url: "/agents.html#agent-hosts" }
     - { title: "Restriction holds", url: "/agents.html#restriction-holds" }
     - { title: "MCP authorization", url: /mcp.html }
-    - { title: Agent gateways, url: /agent-gateways.html }
+    - { title: Downstream delegation actors, url: /downstream-delegation-actors.html }
     - { title: "Video: agentgateway, end to end", url: /agentgateway-tutorial-video.html }
     - { title: "Try the agentgateway tutorial yourself", url: /agentgateway-tutorial-hands-on.html }
     - { title: "Videos: ContextForge registered as an agent", url: /contextforge-videos.html }

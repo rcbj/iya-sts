@@ -120,7 +120,7 @@
     "text": "El nombre DNS que el certificado del verificador lleva en su subjectAltName y que nombra el Client Identifier x509_san_dns (OpenID4VP 1.0 sección 5.9.3). DEBE ser el host de la Response URI, lo que comprueba una cartera que por lo demás no confía en el verificador, así que se rechaza una solicitud cuya Response URI esté en otro host. VACÍO, el predeterminado: el host de global.publicBaseUrl cuando está fijado; si no — solo en desarrollo — el host al que llegó la solicitud. El modo producto nunca certifica una cabecera Host: quien la enviara elegiría adónde envía las presentaciones una solicitud firmada y de confianza."
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "El algoritmo JWS con el que se firma un Request Object con el Client Identifier x509_san_dns o x509_hash, y por tanto la clave del dominio sobre la que se emite el certificado del verificador. ES256 por defecto, que OpenID4VC HAIP exige que una cartera acepte. También se ofrecen los algoritmos poscuánticos y compuestos, para una cartera que los acepte; oid4vc.walletCompatibility los rechaza, y también keys.postQuantumSigning desactivado."
   },
   "oid4vp.verifierAttestation|description": {
@@ -220,7 +220,7 @@
     "text": "Cómo responde una cartera a un inicio de sesión mediante la Digital Credentials API (OpenID4VP Appendix A): dc_api.jwt — cifrado (ECDH-ES) para una clave que solo tiene este inicio de sesión, de modo que el script de la página transporta un JWE — o dc_api, en claro, para una cartera que no puede cifrar."
   },
   "oid4vp.responseEncryptionKeyAlgs|description": {
-    "en": "6b36da5bfb73147f",
+    "en": "0ff51a8ead73a3bc",
     "text": "Las claves efímeras que una solicitud direct_post.jwt o dc_api.jwt ofrece en `client_metadata.jwks`, en orden — una clave por algoritmo, creada para esa única transacción y guardada sellada en ella. La cartera cifra para una que admita. El valor predeterminado ofrece primero el híbrido X-Wing (HPKE-10-KE, ML-KEM-768 + X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11), para que una cartera que pueda proteger la respuesta frente a un futuro adversario cuántico lo haga, y en segundo lugar la clave ECDH-ES P-256 que exige OpenID4VC HAIP, para que toda cartera HAIP aún pueda. Omitir ECDH-ES rechaza a toda cartera que solo tenga ese; una lista vacía se interpreta como ECDH-ES solo."
   },
   "oid4vp.requireStatusReference|description": {
@@ -243,13 +243,13 @@
     "en": "2071bea21de6cc08",
     "text": "Los NOMBRES CORTOS de los eventos CAEP que este servicio emite por sí mismo, de entre los ocho actos que realmente puede observar — el séptimo, desde #62 P4, el cambio del NIVEL DE RIESGO de una persona, que emite risk-level-change donde la política de respuesta al riesgo permite anunciarlo (y, desde #164, el de un DISPOSITIVO registrado, con principal DEVICE): el inicio de una sesión, la presentación de una sesión, el fin de una sesión, una persona que se vuelve a autenticar en una sesión que ya tiene con un acr distinto (una elevación o reducción, desde 2026-09-14, que emite assurance-level-change en la escala urn:sts:acr), una credencial de una persona creada, cambiada, revocada o eliminada en cualquier puerta que cambie una — la consola y /admin-api, el portal, el inicio de sesión, una escritura de contraseña LDAP, un certificado inscrito o revocado, un par de claves de firma, una credencial de cartera (desde 2026-09-22, #145) —, que emite credential-change, y — desde 2026-09-22 — una escritura en el directorio que modifica un claim de una persona que tiene tokens o aserciones vigentes (un atributo que asigna el catálogo de claims, o un grupo al que se une, que abandona o que se renombra), que emite token-claims-change. El octavo, desde #164 (2026-09-26), es el cambio del CUMPLIMIENTO de un dispositivo registrado — definido por un administrador, la fuente MDM o el control de prueba del desarrollo —, que emite device-compliance-change; las claves de un dispositivo y su secreto de Native SSO también emiten credential-change. Una fila que nombre cualquier otra cosa se descarta con una advertencia en lugar de producir un evento que nada aquí puede causar."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Una aprobación también vale para el agente de la pasarela"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "Una aprobación también vale para el actor de delegación descendente"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "Activado, el valor predeterminado: la aprobación de una persona de una transacción para un agente también vale para una pasarela registrada como agente directamente debajo de él, cuando la aplicación del agente nombra esa pasarela en oauthAgentGateway, la llamada es para la misma transacción y audiencia, y la persona que aprobó es aquella con la que comienza la delegación. La aprobación se sigue gastando una sola vez, por cualquiera de los dos que la use, y una retención o una suspensión en cualquier punto de la cadena sigue denegando. Desactivado, el agente de la pasarela necesita una aprobación propia."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "Activado, el valor predeterminado: la aprobación de una persona de una transacción para un agente también vale para un actor de delegación descendente registrado como agente directamente debajo de él (otro agente, o un producto registrado como agente), cuando la aplicación del agente nombra ese actor en oauthDownstreamDelegationActor, la llamada es para la misma transacción y audiencia, y la persona que aprobó es aquella con la que comienza la delegación. La aprobación se sigue gastando una sola vez, por cualquiera de los dos que la use, y una retención o una suspensión en cualquier punto de la cadena sigue denegando. Desactivado, el actor de delegación descendente necesita una aprobación propia."
   },
   "listenerMain.minVersion|description": {
     "en": "325bb2a3c0cc0f3b",

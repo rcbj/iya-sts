@@ -1454,7 +1454,7 @@ agent may do what BOTH allow.
   (`APPROVED_CALL_SCOPE`).
 * **An answer about the approved token itself repeats** until the approval's
   lifetime ends, and is left so (rcbj, 2026-12-29). The service carries out
-  each `transaction_id` once; `docs/v1.3.x/agent-gateways.md` says so.
+  each `transaction_id` once; `docs/v1.3.x/downstream-delegation-actors.md` says so.
 * **A gateway registered as an agent** has a delegation of its own, and an
   approval of the agent's before it is not found for it.
 * **The facts and the policies are the ones every door asks**
@@ -1503,7 +1503,7 @@ agent may do what BOTH allow.
 application, and a token it exchanged as the agent's stand-in names the
 gateway's client as its actor, so a PEP may ask about the gateway.
 `onBehalf()` takes a question as an agent's when its subject is a gateway (a
-client, or its application, that an application lists in `oauthAgentGateway`,
+client, or its application, that an application lists in `oauthDownstreamDelegationActor`,
 found by the kept listing's `byAgentGateway` index, `namingAgentGateway()`),
 or when `context.sts_agent` names a delegation, a session, a transaction or a
 client. Any id of a type that is no person's is looked up, whatever its shape
@@ -1531,7 +1531,7 @@ claimed and numbered as an agent's. A plain id of a person's type with no
 `context.sts_agent` is decided as a person, as `forEdge()` tells the edge;
 the edge forwards every question whose `context.sts_agent` names an agent's
 work (`xacml-pep`, `names_agent_work()`). A realm with no agent reads none of
-this. **A gateway just added to `oauthAgentGateway` is seen by another node
+this. **A downstream delegation actor just added to `oauthDownstreamDelegationActor` is seen by another node
 once its listing has caught up**, the same lag the token exchange's
 `registeredForClientId()` has: for that short window, until the node's
 listing catches up, that node decides the gateway as any application, as the
@@ -1567,7 +1567,7 @@ failing closed); the subject is now the `actor` claim's agent.
 
 **The gateway is still checked, in `agent_decision.ts`'s `presentedBy()`**:
 `context.sts_agent.client` must be the agent's own active client, or an
-application the agent's client's application names in `oauthAgentGateway`
+application the agent's client's application names in `oauthDownstreamDelegationActor`
 (`agent_carry_over.ts`'s `presents()`); any other is `STS-AGENT-1054`, and an
 unreadable record is the unreadable refusal. `decisionSubject()` also refuses
 an `actor` claim the current actor is not the client of. **What is NOT
@@ -1575,6 +1575,70 @@ changed**: `common/agents.ts`'s `partiesOf()` and the hold checks still read
 every nested act, so a hold on an earlier party still refuses, and the number
 of delegations evaluated at runtime is the same (rcbj has not ruled on that).
 `tests/agent_decision_subject.js` holds all of it.
+
+## AN APPROVAL ANSWERED BY THE TOKEN IT WAS SPENT ON (#3730, 2026-12-30)
+
+**rcbj's ruling, 2026-12-31: a downstream delegation actor CHECKS, and the
+acting party still ASKS for itself**, in one rule general enough for any
+chain: an AI or MCP gateway, or an A2A agent passing a task on, in front; a
+service provider, an MCP tool or an A2A agent doing the work at the end. This
+service never decides which party is which: a question that shows the token
+(`context.sts_agent.jti` and `ath`, RFC 9449's hash of it) is a check, and a
+question that does not is decided exactly as before, spends and all.
+`tests/agent_approval_token_jti.js` I holds that checks in front change
+nothing in the acting party's answer. It replaces the 12-29 wording "never by
+the gateway", which said the same of the gateway's own yes.
+**The invariant: a permit on a `jti` means exactly one approval was spent, its
+spend is committed in the claim store, the token with that `jti` was minted
+on that spend, still lives, and hashes to the `ath` shown, and the
+delegation, agent, session, holds and the caller's scope still allow it.**
+How each part holds:
+
+* **The commit point is the spend's claim** (`AgentApprovals.SPEND_SCOPE`):
+  one atomic INSERT on postgres or MariaDB, which every node reads at once
+  (`spendHeld()` -> `cluster_claims.isClaimed()`). The approval row is the
+  in-memory store's, flushed later, so it is NOT the commit point: the row
+  only says which token (`tokenJti`, indexed `jti:`) and until when
+  (`goodUntil`). A node that has not heard of the row answers no.
+* **The note is written in the operation that spent** (`noteToken()`, from
+  the token endpoint after the mint, for a token exchange and for a
+  platform/ID-JAG redemption). A rollback of that operation gives the claim
+  back (`writeScope.compensate`) and puts the row back: no claim, no yes. A
+  lost note costs that token its yes, never anybody a second one.
+  `tests/agent_approval_token_jti.js` E holds it.
+* **The claim store is asked asynchronously and the decision is not**, so the
+  door reads the spends first (`AuthzenSurface.heldSpends()`, inside
+  `numbered()`) and `agent_decision.withHeldSpends()` holds them for the
+  synchronous run only. Nothing a caller sends is put there. Every AuthZEN
+  evaluation door goes through `numbered()`; a decision made anywhere else
+  (ext_authz, which calls `decide()` itself) reads no spends, so
+  `approvalByToken()` answers nothing there and it is decided as before.
+* **Read-only and idempotent**: `spends` is null, and `claimed()` evaluates
+  each body under the same held spends as the run (`withHeldSpends()` around
+  `wouldSpend()`), so a check claims nothing. Without that, `claimed()` saw
+  no spends, took the old path, and could claim the acting party's once and
+  give it back (the second review, 12-31; `tests/agent_approval_token_jti.js`
+  K compares the acting party's answers with and without checks around them).
+  A party that shows the token gets a check whether or not it is the one that
+  acts: Iya-STS never classifies parties, and a party that does the work and
+  only checks skips its once as one that never asks would. Exactly-once of the EFFECT is the receiver's (RFC 7523 section 3,
+  ID-JAG section 4.4.4): the approved token's exchange is answered with the
+  same `jti` every time (`approvedJtiOf()`), and the service refuses a `jti`
+  it acted on. The companion keeps that in one process's memory; a service of
+  several instances needs it shared, and `agent-approvals.md` says so.
+* **Scoped**: the caller has to be able to ask about the one application the
+  approved token's audiences are the address of (`applicationAt()`), so
+  another PEP cannot borrow a token's yes.
+* **Held, not named** (rcbj, 12-31, after the independent review): a `jti`
+  is an identifier and turns up in logs, so the check also needs `ath`,
+  compared in constant time with the hash noted at the mint
+  (`tokenHash`). Only the hash is kept, never the token. The note also keeps
+  the token's own expiry (`tokenExpiresAt`, from `expires_in`), which can
+  be earlier than the approval's `goodUntil`; and the check answers only for
+  the operation and resource the token was approved for.
+* **Opt-in by the request.** No setting: a PEP that sends no `jti` sees
+  exactly what it saw before (rcbj's condition, 12-30: nothing an existing
+  demo relies on may change).
 
 ## EXTERNAL AUTHORIZATION, AN ADAPTER OVER THIS ADAPTER (#3257, 2026-12-24)
 

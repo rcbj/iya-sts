@@ -189,6 +189,9 @@ async function test() {
   assert.ok((meta.credential_configurations_supported || {})[LDP_CONFIG_ID],
     "this issuer offers no ldp_vc configuration \"" + LDP_CONFIG_ID + "\".");
 
+  // bbs-2023 is signed only where the list names it (#3753).
+  await common.allowBbs(issuerBase);
+
   // The wallet, declared before the token endpoint is called. This job uses the
   // AUTHORIZATION CODE grant to get the token set it then refreshes, so that
   // grant, its redirect URI and the refresh are declared: a registration naming

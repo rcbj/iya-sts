@@ -1951,10 +1951,10 @@ class CryptoMetadata {
                'here, its header `typ` gnap-at+jwt (#157); a biscuit is signed with the realm\'s ' +
                'Ed25519 key (Biscuit\'s own block signature); a ZCAP-LD ' +
                'capability carries a Data Integrity proof in the suite ' +
-               'gnap.zcapCryptosuite names — eddsa-jcs-2022 by default, ' +
-               'mldsa44-jcs-2024 or slhdsa128-jcs-2024 with the realm\'s ' +
-               'post-quantum key, or Ed25519Signature2020 for ' +
-               'compatibility; a macaroon ' +
+               'gnap.zcapCryptosuite names — mldsa44-jcs-2024 by default, ' +
+               'slhdsa128-jcs-2024 with the realm\'s post-quantum key, ' +
+               'eddsa-jcs-2022 where the setting names it, or ' +
+               'Ed25519Signature2020 for compatibility; a macaroon ' +
                'is an HMAC-SHA256 chain under a key derived per resource ' +
                'server. It also signs an HTTP response with RFC 9421 when a ' +
                'client instance asks for one.',
@@ -2198,7 +2198,7 @@ class CryptoMetadata {
                'registered — the same table and the HMAC family, never ' +
                '`none`. **AND A RESOURCE RESPONSE** (#178): an RFC 9421 ' +
                'HTTP message signature tagged `fapi-2-response`, with the ' +
-               'realm key `oauth2.httpSignatureResponseAlg` names (ES256 by ' +
+               'realm key `oauth2.httpSignatureResponseAlg` names (ES384 by ' +
                'default; ML-DSA offered), over the response and, by `;req`, ' +
                'the request it answers.',
         verifies: 'A REQUEST OBJECT (RFC 9101, 2026-09-13), signed by the ' +
@@ -4646,7 +4646,7 @@ class CryptoMetadata {
         ['oauth2.httpSignatureResponseAlg',
          'oauth2.httpSignatureAcceptedAlgorithms',
          'keys.postQuantumSigning'],
-        [String(config.value('oauth2.httpSignatureResponseAlg') || 'ES256')]
+        [String(config.value('oauth2.httpSignatureResponseAlg') || 'ES384')]
           .filter(signsHttp), 'jose',
         offered('oauth2.httpSignatureResponseAlg')
           .filter(function (alg: string) {

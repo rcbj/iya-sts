@@ -1410,7 +1410,7 @@ class VcVerifier {
   // the request carries in `x5c`, leaf first; the wallet validates the chain
   // to an anchor it trusts. The certificate is the Verifier's own, issued by
   // `common/pki.js`'s `certifyVerifierKey()` from this realm's JOSE Issuing
-  // CA over the realm key for `oid4vp.x509SigningAlgorithm` (ES256 by
+  // CA over the realm key for `oid4vp.x509SigningAlgorithm` (ES384 by
   // default) — see that function's header for the profile and the slot.
   //
   //   x509_san_dns  the Client Identifier is a dNSName in the leaf's
@@ -1707,7 +1707,7 @@ class VcVerifier {
     // A POST-QUANTUM KEY IS MADE HERE (#657), on libuv's thread pool, so the
     // synchronous reads below find it; a refusal is x509Signer()'s.
     const x509Alg = String(this.deps.config.value(
-      'oid4vp.x509SigningAlgorithm') || 'ES256');
+      'oid4vp.x509SigningAlgorithm') || 'ES384');
     if (stsCrypto.isPqJwsAlg(x509Alg) && !VcAlgorithms.turnedOff(x509Alg)) {
       try {
         await helpers.ownPublicJwkForAsync(x509Alg);
@@ -2402,8 +2402,8 @@ class VcVerifier {
   // -------------------------------------------------------------------------
   // THE KEYS AN ENCRYPTED RESPONSE MAY BE ENCRYPTED TO (#82): one ephemeral
   // key pair per alg in `oid4vp.responseEncryptionKeyAlgs`, in its order —
-  // by default the X-Wing hybrid (HPKE-10-KE) first and the P-256 ECDH-ES
-  // key HAIP requires second, rcbj's decision on #82 — each published in
+  // by default HPKE-12-KE (ML-KEM-1024 + P-384) first and the P-256 ECDH-ES
+  // key HAIP requires second (#3753; it was X-Wing) — each published in
   // `client_metadata.jwks` with `use: enc`, its `alg` and a kid, and each
   // private half SEALED on the transaction under the key-encryption key
   // where one exists, exactly as the one ECDH-ES key always was.

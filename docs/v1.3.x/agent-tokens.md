@@ -69,6 +69,11 @@ resource=https://payroll.example.com
 scope=payroll.read
 ```
 
+Where several agents share one host's client, each agent also proves which
+agent it is with a credential of its own. The four proofs, and the actor
+token an agent signs with its own key, are in
+[How an agent proves which one it is](agents.md#how-an-agent-proves-which-one-it-is).
+
 The issued token holds the overlap of what was asked, what the delegation
 allows and what the delegator still holds. It is addressed to one audience. If
 nothing is left, the request is refused.
@@ -82,36 +87,41 @@ An agent needs its delegation whether or not it sends an `actor_token`. An
 `actor_token` that names anybody else is refused.
 
 **A client that is not an agent cannot exchange a token whose `act` names an
-agent, unless the agent's application names it as a gateway.** The chain is a
-record and grants nothing, so presenting it is refused as if it were the grant
-(`STS-AGENT-0110`), and nothing is issued. A gateway in front of the agent is
-an application, not an agent: list its client in `oauthAgentGateway` on the
-application of the agent's client. It can then exchange a token this realm
-issued to that agent's client and addressed to the gateway itself: the
-token's `aud` names the gateway's client, the gateway client's application or
-one of that application's `oauthAudience` values. Both applications are found
+agent, unless the agent's application names it as a downstream delegation
+actor.** The chain is a record and grants nothing, so presenting it is refused
+as if it were the grant (`STS-AGENT-0110`), and nothing is issued. A
+[downstream delegation actor](downstream-delegation-actors.md) is the party
+the agent's delegation is presented through, acting downstream on it: a
+product in front of tools, or another agent. Registered as an application,
+list its client in `oauthDownstreamDelegationActor` on the application of the
+agent's client. It can then exchange a token this realm issued to that
+agent's client and addressed to the actor itself: the token's `aud` names the
+actor's client, the actor client's application or one of that application's
+`oauthAudience` values. Both applications are found
 by client_id, and each must be the one registered application that lists it.
-A client listed only in `appAllowedToDelegateTo` is not a gateway. The
+A client listed only in `appAllowedToDelegateTo` is not a downstream
+delegation actor. The
 exchange is decided as the agent's, on the
 delegation the token was issued on: the same audiences, scopes, operations,
 holds, approvals and expiry, and the agent's host. Nothing wider is issued, and
-nobody delegates to the gateway. The token it gets carries the gateway in
+nobody delegates to the actor. The token it gets carries the actor in
 `act`, above the agent (see
-[Agent gateways](agent-gateways.md#what-every-gateway-needs-in-the-realm)).
+[Downstream delegation actors](downstream-delegation-actors.md#what-every-downstream-delegation-actor-needs-in-the-realm)).
 
 That delegation may be one another agent handed on to this one: the token
-the gateway gets then names every agent in the chain, below the gateway, and
+the actor gets then names every agent in the chain, below the actor, and
 a delegation suspended or revoked anywhere above refuses the exchange. It
 may also be the one that lets the agent run with nobody present, for a token
 the agent asked for with its own credential: that token is about the agent,
-and the gateway is the only party in its `act`. A token issued later from
-the gateway's token, an assertion over WS-Trust included, still names the
-gateway where it acted, as this service recorded it.
+and the actor is the only party in its `act`. A token issued later from
+the actor's token, an assertion over WS-Trust included, still names the
+actor where it acted, as this service recorded it.
 
-The gateway is issued no refresh token on such an exchange. To go on, it
+The downstream delegation actor is issued no refresh token on such an
+exchange. To go on, it
 exchanges the agent's token again, and each exchange is decided on the
 delegation again. A token with nobody present names no actor, just like the
-agent's own token: the gateway appears only in `act`.
+agent's own token: the actor appears only in `act`.
 
 **The person's token is never passed to a tool.** The agent exchanges it for a
 token addressed to that tool, and a tool refuses a token addressed to another.
@@ -145,13 +155,13 @@ refresh.
 **An approved transaction carries through the exchange.** A token issued on a
 person's approval carries that one `agent_transaction` in
 `authorization_details`. Exchanged again, by the agent it was approved for or
-by a gateway
-[also registered as an agent](agent-gateways.md#a-gateway-also-registered-as-an-agent)
+by a downstream delegation actor
+[also registered as an agent](downstream-delegation-actors.md#a-downstream-delegation-actor-also-registered-as-an-agent)
 directly below that agent, the issued token carries the same entry and the
 approved operation's scope. The exchange does not have to name the
 transaction. Only an `agent_transaction` entry is carried this way: no other
 `authorization_details` type is carried from the subject token. Where the
-agent exchanging is neither of the two, or `agents.approvalCarriesToGateway`
+agent exchanging is neither of the two, or `agents.approvalCarriesToDownstreamActor`
 is off, the token is still issued, without the transaction, and the audit
 row records `STS-AGENT-1023`.
 
@@ -246,19 +256,20 @@ beneath it:
 }
 ```
 
-When the assistant calls a tool through a gateway, the gateway exchanges that
-token. Registered as an application, it is named by its client:
-`{gateway, assistant, webapp}`. Registered as an agent, it is named by its
-agent identifier: `{gateway's agent, assistant, webapp}`. If the assistant
-hands the task on to a specialist agent, the specialist's token names
-`{specialist, assistant, webapp}`, and the gateway in front of the
-specialist adds itself outermost. A refreshed token keeps its chain. A SAML
+When the assistant calls a tool through a downstream delegation actor, such
+as an MCP gateway, the actor exchanges that token. Registered as an
+application, it is named by its client: `{actor, assistant, webapp}`.
+Registered as an agent, it is named by its agent identifier:
+`{actor's agent, assistant, webapp}`. If the assistant hands the task on to a
+specialist agent, that agent is the downstream delegation actor, and its token
+names `{specialist, assistant, webapp}`; an actor the specialist calls
+through adds itself outermost. A refreshed token keeps its chain. A SAML
 assertion over WS-Trust lists the same parties as delegates, least recent
 first.
 
 **A party is named once.** If Alice signs in to the assistant itself, its
 own client is not a party of its own. The chain is then `{assistant}`, and
-`{gateway, assistant}` once the gateway exchanges it.
+`{actor, assistant}` once a downstream delegation actor exchanges it.
 
 **Who is named, and in what form.** An agent appears as its `urn:uuid:`. An
 application appears as `urn:sts:client:<client_id>` in RFC 9700 mode, which
@@ -439,8 +450,9 @@ makes the ID-JAG exchange: its ID Token in, an identity assertion out,
 redeemed at the payroll Resource Authorization Server for its own token. For
 a payment its request also carries an `agent_transaction` in
 `authorization_details` ([below](#an-assertion-that-carries-one-transaction)).
-The gateway, an application, makes an ordinary exchange: the assistant's
-token in as `subject_token`, a token for the payroll service out.
+agentgateway, the downstream delegation actor there and an application, makes
+an ordinary exchange: the assistant's token in as `subject_token`, a token for
+the payroll service out.
 
 **`authorization_pending` at a redemption is this service's own.** The draft
 lets a server answer any OAuth error at either step and defines no wait.
@@ -709,7 +721,7 @@ access ends.
 Alice's own sign-in is a different set of tokens. The application she
 signed in to holds her access token, her ID token, her refresh token and
 the session those belong to. The exchange does not give her the agent's
-token, the gateway's token, or the tool's token. Each of those is
+token, the downstream delegation actor's token, or the tool's token. Each of those is
 addressed to the next party and stays there.
 
 The assertion is good once. Its `jti` is reserved in the
@@ -753,18 +765,18 @@ asked for is left, or nobody may approve the operation
 (`agents.neverOperations`), the request is refused with `access_denied`
 (`STS-AGENT-0942`).
 
-An agent that calls a service through a gateway asks for the gateway's scope,
-while the transaction is at the service. The gateway's scope for that
-operation is carried when the gateway's application lists the service's
+An agent that calls a service through a downstream delegation actor asks for
+the actor's scope, while the transaction is at the service. The actor's scope
+for that operation is carried when the actor's application lists the service's
 application in `appAllowedToDelegateTo`, the transaction's resource is at that
 service, and both applications define a permission with the operation's name.
-The gateway's other permissions are left out, reading ones too, except that a
+The actor's other permissions are left out, reading ones too, except that a
 scope asked for by its bare name is kept where the realm classes that operation
 only as `read`. One approval is for one place: a request that names the scopes
-of two such gateways, or the service's own scope beside a gateway's, is issued
-no gateway's scope for the operation.
+of two such actors, or the service's own scope beside an actor's, is issued
+no actor's scope for the operation.
 
-**A gateway must honour `authorization_details`.** Its scope names the
+**A downstream delegation actor must honour `authorization_details`.** Its scope names the
 operation and not the service. Where two services behind it have an operation
 of that name, only the transaction in `authorization_details` says which one
 the person approved, on which resource and with what terms.
@@ -782,10 +794,11 @@ signed.
 
 ## Transaction Tokens
 
-One request to a gateway can become a dozen calls between services. A
+One request to an agent or a downstream delegation actor can become a dozen
+calls between services. A
 [Transaction Token](https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/)
 is a signed, short-lived record of why those calls are happening. The agent or
-its gateway asks for one with a token exchange:
+a downstream delegation actor asks for one with a token exchange:
 
 ```
 POST /oauth2/token
@@ -847,9 +860,10 @@ that names no actor names none.
 3. Both have the same `sub`, and the access token was issued on the
    Transaction Token's delegation or on one made under it: `tctx.delegation`
    is the access token's `relationshipId`, or is in its
-   `relationshipAncestors`. A gateway that exchanges the token calls the tool
-   on the caller's delegation. An agent that exchanges it calls on a
-   delegation of its own, under the caller's. Do not compare `act` instead,
+   `relationshipAncestors`. A downstream delegation actor registered as an
+   application that exchanges the token calls the tool on the caller's
+   delegation. One registered as an agent calls on a delegation of its own,
+   under the caller's. Do not compare `act` instead,
    because two delegations can name the same agents.
 4. The action is the one in `tctx.transaction`: its operation, resource and
    details, and a payment's payee, amount and currency.

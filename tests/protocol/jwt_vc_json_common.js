@@ -661,6 +661,56 @@ async function holderAccessToken(issuerBase, holder) {
   return tokenSet.body.access_token;
 }
 
+// Since #3753 an empty cryptosuite list does not sign or accept bbs-2023.
+// The ldp_vc jobs issue and check that suite, so they name it. Naming only
+// bbs-2023 refuses every other Data Integrity suite, so the value is every
+// suite oid4vc/vc_data_integrity.ts implements (the keys of SUITES), then
+// bbs-2023.
+const DI_SUITES_WITH_BBS = "ecdsa-jcs-2019,eddsa-jcs-2022," +
+  "mldsa44-jcs-2024,slhdsa128-jcs-2024,ecdsa-rdfc-2019," +
+  "eddsa-rdfc-2022,ecdsa-sd-2023,bbs-2023";
+
+async function allowBbs(issuerBase) {
+  log.debug("Entering allowBbs().");
+  const headers = { "Content-Type": "application/json" };
+  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET || "";
+  if (secret) {
+    const token = await httpJson(issuerBase + "/oauth2/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        authorization: "Basic " +
+          Buffer.from("sts-api-client:" + secret).toString("base64")
+      },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        scope: "admin:read admin:write",
+        resource: issuerBase + "/admin-api"
+      }).toString()
+    });
+    assert.strictEqual(token.status, HttpStatus.OK,
+      "an admin token, so bbs-2023 can be named: " + token.raw);
+    assert.ok(token.body && token.body.access_token,
+      "the token answer carried no access_token: " + token.raw);
+    headers.authorization = "Bearer " + token.body.access_token;
+  }
+  const keys = ["vc.cryptosuites", "vc.acceptedCryptosuites"];
+  for (let i = 0; i < keys.length; i++) {
+    const set = await httpJson(issuerBase + "/admin-api/config/set", {
+      method: "POST", headers: headers,
+      body: JSON.stringify({ key: keys[i], value: DI_SUITES_WITH_BBS })
+    });
+    assert.strictEqual(set.status, HttpStatus.OK,
+      "naming bbs-2023 on " + keys[i] + ": " + set.status + " " +
+      String(set.raw).slice(0, 300));
+    assert.ok(!set.body || set.body.ok !== false,
+      "naming bbs-2023 on " + keys[i] + " was refused: " +
+      String(set.raw).slice(0, 300));
+  }
+  log.debug("Leaving allowBbs().");
+}
+
 module.exports = {
   credentialScopes: credentialScopes,
   holderAccessToken: holderAccessToken,
@@ -680,5 +730,6 @@ module.exports = {
   didJwkFor: didJwkFor,
   plantIntoWallet: plantIntoWallet,
   freshJwtVcJsonRequest: freshJwtVcJsonRequest,
-  verdictFor: verdictFor
+  verdictFor: verdictFor,
+  allowBbs: allowBbs
 };

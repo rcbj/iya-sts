@@ -802,7 +802,8 @@ class AuthzenSurface {
    *   external authorization, which leaves the service's own to it
    * @returns a promise of what became of each, by the approval's id
    */
-  private async claimed(bodies: unknown[], caller: any, scope: string):
+  private async claimed(bodies: unknown[], caller: any, scope: string,
+      checks?: Map<string, boolean> | null):
       Promise<Map<string, OnceClaim>> {
     const self = this;
     const { log } = this.deps;
@@ -811,7 +812,12 @@ class AuthzenSurface {
     for (const body of bodies) {
       let spends: any = null;
       try {
-        spends = self.wouldSpend(body, caller);
+        // Under the same spends the evaluation reads (#3730), so a check by
+        // the approved token, which spends nothing, claims nothing either.
+        spends = checks ? agentDecision.withHeldSpends(checks,
+          function (): any {
+            return self.wouldSpend(body, caller);
+          }) : self.wouldSpend(body, caller);
       } catch (e) {
         // The evaluation meets the same fault, and answers it.
         log.debug("Caught in AuthzenSurface.claimed(): " +
@@ -875,6 +881,30 @@ class AuthzenSurface {
   }
 
   /**
+   * Whether the spend of each approval these tokens were spent on still
+   * stands in the claim store (#3730), by the approval row's key. A `jti`
+   * no row on this node names reads nothing, and its question finds no
+   * approval. A store that cannot be asked reads false.
+   *
+   * @param jtis - the `context.sts_agent.jti` of the questions
+   * @returns a promise of the spends, by the row's key
+   */
+  private async heldSpends(jtis: string[]): Promise<Map<string, boolean>> {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.heldSpends(). " + jtis.length);
+    const approvals = require('../common/agent_approvals');
+    const out = new Map<string, boolean>();
+    for (const jti of jtis) {
+      const key = approvals.tokenKey(jti);
+      if (key && !out.has(key)) {
+        out.set(key, await approvals.spendHeld(key) === true);
+      }
+    }
+    log.debug("Leaving AuthzenSurface.heldSpends(). " + out.size);
+    return out;
+  }
+
+  /**
    * Runs an evaluation, after the policy repository has numbered a change
    * still waiting for its revision when the question may be about an agent:
    * what is recorded then names the revision that decided. Every other
@@ -898,16 +928,39 @@ class AuthzenSurface {
       return !!said && !!said.transaction &&
         agentDecision.names(one.subject, said);
     });
-    const once = function (): unknown {
-      return !naming.length ? run()
-        : self.claimed(naming, caller, scope).then(
+    // A question naming the token an approval was spent on (#3730) is
+    // answered on that approval only while its spend's claim stands, which
+    // the claim store says asynchronously: read first, then held for the
+    // synchronous run.
+    const tokened = bodies.filter(function (one: any): boolean {
+      const said = one && one.context && one.context.sts_agent;
+      return !!said && typeof said.jti === 'string' && said.jti !== '' &&
+        typeof said.ath === 'string' && said.ath !== '' &&
+        agentDecision.names(one.subject, said);
+    }).map(function (one: any): string {
+      return String(one.context.sts_agent.jti);
+    });
+    const start = function (inner: () => unknown,
+        checks: Map<string, boolean> | null): unknown {
+      return !naming.length ? inner()
+        : self.claimed(naming, caller, scope, checks).then(
           async function (claims): Promise<unknown> {
             try {
-              return await self.withClaims(claims, run);
+              return await self.withClaims(claims, inner);
             } finally {
               await self.returned(claims);
             }
           });
+    };
+    const once = function (): unknown {
+      if (!tokened.length) {
+        return start(run, null);
+      }
+      return self.heldSpends(tokened).then(function (spends): unknown {
+        return start(function (): unknown {
+          return agentDecision.withHeldSpends(spends, run);
+        }, spends);
+      });
     };
     const store = require('../xacml/xacml_store');
     const waits = store.revisionState().pending &&

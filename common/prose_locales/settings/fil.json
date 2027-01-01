@@ -668,7 +668,7 @@
     "text": "ZCAP proof suite"
   },
   "gnap.zcapCryptosuite|description": {
-    "en": "f7ababc25c32be76",
+    "en": "8de50d6767500e6e",
     "text": "Ang Data Integrity proof na ipinipirma sa isang zcap token, at ang tanging tinatanggap pabalik ng realm na ito. Pinipirmahan ng eddsa-jcs-2022 (isang W3C Recommendation) ang JSON mismo, kaya ang pinirmahan ay ang binabasa ng resource server. Post-quantum ang mldsa44-jcs-2024 at slhdsa128-jcs-2024, mula sa isang W3C First Public Working Draft. BABALA: ang Ed25519Signature2020 ay para sa compatibility sa mga verifier na walang alam na mas bago — pinipirmahan nito ang RDF canonicalization ng capability sa halip na ang JSON, ligtas lang dito dahil naka-pin ang @context, at hindi ito mave-verify ng resource server nang walang JSON-LD processor. Ang pagpapalit nito ay mag-iiwan na hindi magagamit ang mga zcap token na na-issue na."
   },
   "gnap.accessTokenLifetimeS|label": {
@@ -1656,8 +1656,8 @@
     "text": "Mga iniaalok na algorithm"
   },
   "webauthn.algorithms|description": {
-    "en": "76eceec573347508",
-    "text": "Ang `pubKeyCredParams`, ayon sa pagkakasunod ng preference — ang mga COSE algorithm kung saan tatanggap ang serbisyong ito ng credential. Mga baybay ng JOSE ang mga pangalan at mina-map sa mga COSE identifier ng sariling table ng `authn/webauthn.js`, na siyang module na nagve-verify ng signature: ang post-quantum ng RFC 9964 na `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50); ang fully specified ng RFC 9864 na `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) at `Ed448` (-53), na ang curve ay sinusuri laban sa key; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); ang `ES256K` ng RFC 8812 (-47, secp256k1); at `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) at `RS512` (-259). Tinatanggihan ang credential na ang algorithm ay wala sa listahang ito (WebAuthn Level 3 section 7.1). Ang pangalang wala sa table na iyon ay inaalis nang may warning sa halip na ipadala, dahil ang pag-aalok ng algorithm na hindi kayang i-verify ng serbisyong ito ay gumagawa ng credential na nag-e-enrol at saka hindi na kailanman gumagana. **Pito ang hinihiling ng default, sa ganitong pagkakasunod: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; kinukuha ng authenticator ang una nitong sinusuportahan, kaya preference ang pagkakasunod, at puwedeng i-tsek ang anumang ibang algorithm. Hindi tugma ang ilang browser sa Windows sa `ES384`; alisin ang tsek nito kung saan ginagamit ang mga iyon. Puwedeng pangalanan ang `RS1` ng SHA-1 (-65535) pero iniaalok at tinatanggap lang habang naka-on ang `webauthn.insecureAlgorithms` (development lang); pinapakitid ng `webauthn.pqcOnly` ang listahan sa mga post-quantum algorithm nito. **Ang limang hybrid composite na `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) at `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) ay hindi kailanman hinihiling bilang default at puwedeng i-tsek: nave-verify lang ang isang signature kapag parehong nave-verify ang kalahati nitong ML-DSA at ang klasikong kalahati nito (ECDSA P-384, ECDSA P-256 o Ed25519). Ang mga COSE identifier nila ay hiling pa lang ng draft at hindi pa itinatalaga ng IANA, at kakaunti pa ang authenticator na gumagawa ng ganitong passkey."
+    "en": "3ec58e15ab380ac7",
+    "text": "Ang `pubKeyCredParams`, ayon sa pagkakasunod ng preference — ang mga COSE algorithm kung saan tatanggap ang serbisyong ito ng credential. Mga baybay ng JOSE ang mga pangalan at mina-map sa mga COSE identifier ng sariling table ng `authn/webauthn.js`, na siyang module na nagve-verify ng signature: ang post-quantum ng RFC 9964 na `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50); ang fully specified ng RFC 9864 na `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) at `Ed448` (-53), na ang curve ay sinusuri laban sa key; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); ang `ES256K` ng RFC 8812 (-47, secp256k1); at `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) at `RS512` (-259). Tinatanggihan ang credential na ang algorithm ay wala sa listahang ito (WebAuthn Level 3 section 7.1). Ang pangalang wala sa table na iyon ay inaalis nang may warning sa halip na ipadala, dahil ang pag-aalok ng algorithm na hindi kayang i-verify ng serbisyong ito ay gumagawa ng credential na nag-e-enrol at saka hindi na kailanman gumagana. **Pito ang hinihiling ng default, sa ganitong pagkakasunod: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `RS256`**; kinukuha ng authenticator ang una nitong sinusuportahan, kaya preference ang pagkakasunod, at puwedeng i-tsek ang anumang ibang algorithm. Hindi tugma ang ilang browser sa Windows sa `ES384`; alisin ang tsek nito kung saan ginagamit ang mga iyon. Puwedeng pangalanan ang `RS1` ng SHA-1 (-65535) pero iniaalok at tinatanggap lang habang naka-on ang `webauthn.insecureAlgorithms` (development lang); pinapakitid ng `webauthn.pqcOnly` ang listahan sa mga post-quantum algorithm nito. **Ang limang hybrid composite na `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) at `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) ay hindi kailanman hinihiling bilang default at puwedeng i-tsek: nave-verify lang ang isang signature kapag parehong nave-verify ang kalahati nitong ML-DSA at ang klasikong kalahati nito (ECDSA P-384, ECDSA P-256 o Ed25519). Ang mga COSE identifier nila ay hiling pa lang ng draft at hindi pa itinatalaga ng IANA, at kakaunti pa ang authenticator na gumagawa ng ganitong passkey."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -2212,7 +2212,7 @@
     "text": "Mga Data Integrity suite sa pagpirma"
   },
   "vc.cryptosuites|description": {
-    "en": "3be8a2fb2911c2b3",
+    "en": "2b63d7638ec4d4ea",
     "text": "Ang mga W3C Data Integrity cryptosuite na ipinapampirma ng realm na ito, ayon sa pagkakasunod-sunod: VC API issuance, ang Bitstring status list, zcap at bbs-2023. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.**"
   },
   "vc.acceptedCryptosuites|label": {
@@ -2220,7 +2220,7 @@
     "text": "Mga tinatanggap na Data Integrity suite"
   },
   "vc.acceptedCryptosuites|description": {
-    "en": "3148c6ff243294cb",
+    "en": "14f8d1996c5b088c",
     "text": "Ang mga W3C Data Integrity cryptosuite na tinatanggap ng realm na ito: holder proof, VC API verification, zcap at bbs-2023 derived proof. **Ang walang laman, ang default, ay tumatanggap ng tinatanggap na ng bawat isa.**"
   },
   "pki.acceptedSignatureAlgorithms|label": {
@@ -3276,7 +3276,7 @@
     "text": "EdDSA curve"
   },
   "oauth2.eddsaCurve|description": {
-    "en": "50f1e06ce5bab91f",
+    "en": "0475bd389792062d",
     "text": "Sa aling Edwards curve ginagawa ang isang EdDSA signature. Nagre-register ang RFC 8037 ng IISANG algorithm value para sa parehong curve at inilalagay ang curve sa key mismo, kaya ang client na nagre-register ng id_token_signed_response_alg=\"EdDSA\" ay walang paraan para sabihin kung alin ang gusto nito — ito ang paraang iyon. PAREHONG key ang inilalathala sa JWKS anuman ang itakda rito, na may magkaibang kid, kaya sinusundan ng verifier ang kid sa header at walang kailangang malaman tungkol sa setting na ito; kung hindi, ang pagpapalit nito ay mag-iiwan sa bawat client na may cached na JWKS na hindi makapag-verify."
   },
   "oauth2.jwtBearerGrant|label": {
@@ -3588,7 +3588,7 @@
     "text": "Algorithm ng signed response"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "5e44b8590c6df0a9",
+    "en": "97010fe2045ed978",
     "text": "Kung aling signing key ng realm ang magsa-sign ng isang resource response, ayon sa JWS algorithm nito (RFC 9421 section 3.3.7). Pinapangalanan ng lagda ang key sa nakalathalang kid nito, at nasa /oauth2/jwks ang key na may ganitong alg. Ang ES256 ay isa sa tatlong pinapayagan ng FAPI 2.0; ang EdDSA ay ang Ed25519 na bersyon lamang (dapat Ed25519 ang oauth2.eddsaCurve). Post-quantum ang mga ML-DSA na pagpipilian, at kailangang suportahan ng client ang RFC 9964 para ma-verify ang mga ito. Hybrid ang mga composite ML-DSA na pagpipilian (draft-ietf-jose-pq-composite-sigs), at kailangang suportahan ng client ang draft na iyon. Walang pinapayagang post-quantum na pagpipilian ang FAPI 2.0, kaya ES256 o EdDSA ang inaasahan dito ng isang FAPI 2.0 client."
   },
   "oauth2.accessTokenRequireDpop|label": {
@@ -4060,7 +4060,7 @@
     "text": "Mga algorithm na tinatanggap"
   },
   "openpgp.algorithms|description": {
-    "en": "f51a30de72243d25",
+    "en": "bdc7597868bef3d8",
     "text": "Ang mga OpenPGP algorithm na maaaring gamitin ng isang key, ayon sa pagkakasunod ng kagustuhan. Una ang mga post-quantum algorithm ng RFC 9980: pumipirma ang ML-DSA-65+Ed25519 at ML-DSA-87+Ed448, gayundin ang SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f at SLH-DSA-SHAKE-256s sa isang v6 key; nag-e-encrypt ang ML-KEM-768+X25519 at ML-KEM-1024+X448. Pagkatapos ang mga klasikong pangalan: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa sa nistP256, nistP384 at nistP521, rsaSign at rsaEncryptSign, x25519, x448, ecdh sa curve25519Legacy at sa parehong mga NIST curve, at rsaEncrypt. Ang pangalang wala sa listahang ito ay tinatanggihan sa pagrehistro at sa pag-verify (STS-OPENPGP-0004). Pinangangalanan ng default ang bawat isa sa mga ito."
   },
   "openpgp.requireAttestation|label": {
@@ -5976,7 +5976,7 @@
     "text": "Encryption ng request object: EC curve"
   },
   "oauth2.requestObjectEncryptionCurve|description": {
-    "en": "f6f6ccc896216699",
+    "en": "681eaf79db2cc72c",
     "text": "Ang curve ng EC key na inilalathala ng bawat realm sa /oauth2/jwks (use: enc) para sa ECDH-ES na encryption ng request object. Gaya ng laki ng key, umaabot ang pagbabago sa mga key na ginawa pagkatapos nito."
   },
   "oauth2.pushedAuthorizationRequests|label": {
@@ -6680,7 +6680,7 @@
     "text": "Mga algorithm na tinatanggap sa JWT ng partner"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "cf9695561a162089",
+    "en": "92c565e94d562dde",
     "text": "Ang mga JWS algorithm na maaaring gamitin sa pag-sign ng ID Token o JWT access token mula sa isang federation partner. PINAKIKITID nito sa halip na pinalalawak: ang pamilya ng algorithm ay nagmumula pa rin sa KEY ng partner (ang RSA key ay tumatanggap lamang ng RS*/PS*, ang EC key ng ES* lamang, ang AKP key ng iisang alg na pinangalanan nito), ang patakarang pumipigil na ma-verify ang token na nagsasabing HS256 gamit ang public key bilang lihim, at walang value dito ang makapagbabalik ng `none` o HMAC. Alisin ang RS256 para hingin sa partner ang mas malakas. Ang mga post-quantum na pangalan (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm, yaong sa AKP key) ay tinatanggap lamang habang naka-on ang keys.postQuantumSigning."
   },
   "federation.spNameIdFormat|label": {
@@ -7628,7 +7628,7 @@
     "text": "Mga TLS key-exchange group"
   },
   "tls.groups|description": {
-    "en": "5f73d9a8c6503d0e",
+    "en": "3578ad5490b2af7c",
     "text": "Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang OpenSSL groups list (ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, pagkatapos ang X25519 at P-256, pagkatapos ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sinadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang ang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang walang nabubuong TLS context ay humihinto sa serbisyo sa startup."
   },
   "tls.groups|restartReason": {
@@ -7704,7 +7704,7 @@
     "text": "Mga TLS signature algorithm"
   },
   "tls.signatureAlgorithms|description": {
-    "en": "191d5a400637cac7",
+    "en": "384c380e4febefe3",
     "text": "Ang mga signature scheme na ipinipirma ng main port, LDAPS at ng listener ng debugger at tinatanggap mula sa client certificate, bilang OpenSSL list (sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at inalis ang brainpool ayon sa policy: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang ang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin pagkatapos ng handshake (STS-TLS-0035). Ang listahang walang nabubuong TLS context ay humihinto sa serbisyo sa startup."
   },
   "tls.signatureAlgorithms|restartReason": {
@@ -8156,7 +8156,7 @@
     "text": "Signature algorithm ng mdoc"
   },
   "oid4vci.mdocSigningAlgorithm|description": {
-    "en": "32ee444928665914",
+    "en": "56607f2dabee2259",
     "text": "Ang COSE algorithm na ipinapirma sa Mobile Security Object ng isang mso_mdoc na ini-issue ng realm na ito, kaya ito rin ang key na hawak ng document signer nito. ES256 (-7) bilang default, ang algorithm na vine-verify ng mga wallet ng ISO/IEC 18013-5; maaari pa ring pumili ang isang offer ng ESP256 (-9) sa parehong key. Maaaring piliin ang ML-DSA-44, -65 at -87 (RFC 9964, COSE -48 hanggang -50) at ang mga composite na ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 at ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, provisional na COSE -57, -56, -55, -54 at -58): wala sa mga ito ang nakalista sa ISO/IEC 18013-5, kaya hindi ive-verify ng karaniwang wallet ang ganoong mdoc. Ang post-quantum na pili ay pinipirmahan ng document signer ng key na iyon sa ilalim ng ikalawang Issuing Authority CA na ML-DSA-87, na inilalathala sa GET /oid4vci/mdoc-iaca pagkatapos ng una; pinapangalanan ito muna ng metadata, bago ang -7 at -9, at pinipirmahan din dito ang mdoc status list. Tinatanggihan, at walang pinipirmahan bilang kapalit, habang naka-off ang keys.postQuantumSigning o naka-on ang oid4vc.walletCompatibility."
   },
   "oid4vci.credentialCertificateHeader|label": {
@@ -8356,7 +8356,7 @@
     "text": "Signing algorithm ng x509 Client Identifier request"
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "Ang JWS algorithm na ipinapampirma sa Request Object na may x509_san_dns o x509_hash Client Identifier, at kaya ang realm key kung saan ini-issue ang certificate ng Verifier. ES256 bilang default, na hinihingi ng OpenID4VC HAIP na tanggapin ng wallet. Inaalok din ang mga post-quantum at composite algorithm, para sa wallet na tumatanggap sa mga ito; tinatanggihan sila ng oid4vc.walletCompatibility, at ganoon din kapag naka-off ang keys.postQuantumSigning."
   },
   "oid4vp.requestObjectSigningAlgorithm|label": {
@@ -8780,7 +8780,7 @@
     "text": "Naka-encrypt na response: mga inaalok na key algorithm"
   },
   "oid4vp.responseEncryptionKeyAlgs|description": {
-    "en": "6b36da5bfb73147f",
+    "en": "0ff51a8ead73a3bc",
     "text": "Ang mga ephemeral key na inaalok ng direct_post.jwt o dc_api.jwt request sa `client_metadata.jwks`, ayon sa pagkakasunod — isang key kada algorithm, ginawa para sa iisang transaction at naka-seal dito. Nag-e-encrypt ang wallet sa isang sinusuportahan nito. Inaalok muna ng default ang X-Wing hybrid (HPKE-10-KE, ML-KEM-768 + X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11), kaya ang wallet na kayang protektahan ang response laban sa isang quantum adversary sa hinaharap ay gagawin iyon, at pangalawa ang P-256 ECDH-ES key na hinihingi ng OpenID4VC HAIP, kaya makakaya pa rin ng bawat HAIP wallet. Ang pag-alis sa ECDH-ES ay tumatanggi sa bawat wallet na iyon lang ang mayroon; ang walang lamang listahan ay binabasa bilang ECDH-ES lang."
   },
   "oid4vp.statusListMaxCacheS|label": {
@@ -12036,7 +12036,7 @@
     "text": "Key ng X.509 authority"
   },
   "spiffe.x509KeyType|description": {
-    "en": "978e6d7161840de2",
+    "en": "30c9551ac6c8ae11",
     "text": "Ang key type ng bawat X509-SVID, at ng self-signed na X.509 authority na binabalikan ng realm na walang certificate hierarchy. Hindi na nito pinapasya ang key ng authority kung saan may hierarchy: iyon ay ang SPIFFE Issuing CA ng realm, sa ilalim ng Root. EC P-256 bilang default dahil iyon ang iniisyu ng SPIRE at ang inirerekomenda ng X509-SVID specification. Ilang segundo ang kailangan para gumawa ng RSA 4096 sa startup, na sulit malaman bago magtaka kung bakit hindi pa sumasagot ang bundle endpoint."
   },
   "spiffe.x509KeyType|restartReason": {
@@ -15340,8 +15340,8 @@
     "text": "Pinakamaraming magkakasunod na ahenteng maaaring payagan ng isang tao"
   },
   "agents.personDelegationDepth|description": {
-    "en": "a9bbded30fb49d2e",
-    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang gateway na dinaraanan ng tawag ng ahente ay isang application, hindi ahente, at hindi ito binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
+    "en": "df062ed009799c10",
+    "text": "Gaano kalalim ang delegasyong maibibigay ng isang tao sa user portal: ilang ahente ang maaaring kumilos nang magkakasunod batay rito, kasama ang una. Ang downstream delegation actor na nakarehistro bilang application, hindi bilang ahente, ay hindi binibilang. Kailangan ng 2 ang ahenteng humihiling sa ibang ahente. Tinatanggihan ng access-control policy ang mas malalim, na maibibigay pa rin ng isang administrator. Hindi binabago ng pagbabago rito ang delegasyong ibinigay bago nito."
   },
   "agents.approvalLifetimeS|label": {
     "en": "5f5a14fcd0b8e216",
@@ -15367,13 +15367,13 @@
     "en": "c9990b957c40f5a4",
     "text": "Ang pinakamatagal na bisa ng access token na inisyu para sa inaprubahang transaksyon. Walang refresh token na inisyu kasama nito."
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "Ang pag-apruba ay para rin sa agent ng gateway"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "Ang pag-apruba ay para rin sa downstream delegation actor"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa gateway na nakarehistro bilang agent nang direkta sa ilalim nito, kapag pinangalanan ng application ng agent ang gateway na iyon sa oauthAgentGateway, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng agent ng gateway ng sarili nitong pag-apruba."
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "Naka-on, ang default: ang pag-apruba ng isang tao sa isang transaksiyon para sa isang agent ay para rin sa downstream delegation actor na nakarehistro bilang agent nang direkta sa ilalim nito (ibang agent, o produktong nakarehistro bilang agent), kapag pinangalanan ng application ng agent ang actor na iyon sa oauthDownstreamDelegationActor, ang tawag ay para sa parehong transaksiyon at audience, at ang taong nag-apruba ay ang taong pinagsimulan ng delegasyon. Ginagamit pa rin nang isang beses lang ang pag-apruba, ng sinuman sa dalawa ang gumamit nito, at tumatanggi pa rin ang hold o suspensiyon saanman sa chain. Naka-off, kailangan ng downstream delegation actor ng sarili nitong pag-apruba."
   },
   "agents.transactionTokenLifetimeS|label": {
     "en": "fc69f5b66e37f490",
@@ -16184,7 +16184,7 @@
     "text": "Main port: mga TLS key-exchange group"
   },
   "listenerMain.groups|description": {
-    "en": "de757708d429e2f2",
+    "en": "cb0472667d864229",
     "text": "Para lang sa listener ng Main port: tls.groups. Ang walang laman, ang default, ay sumusunod sa tls.groups; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang isang OpenSSL groups list (ang ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, sunod ang X25519 at P-256, sunod ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa isang group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerMain.groups|restartReason": {
@@ -16260,7 +16260,7 @@
     "text": "LDAPS: mga TLS key-exchange group"
   },
   "listenerLdaps.groups|description": {
-    "en": "8db049e852f6906c",
+    "en": "ce78853d62871bdb",
     "text": "Para lang sa listener ng LDAPS: tls.groups. Ang walang laman, ang default, ay sumusunod sa tls.groups; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang isang OpenSSL groups list (ang ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, sunod ang X25519 at P-256, sunod ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa isang group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerLdaps.groups|restartReason": {
@@ -16336,7 +16336,7 @@
     "text": "Protocol debugger: mga TLS key-exchange group"
   },
   "listenerDebugger.groups|description": {
-    "en": "5030a6fb39f6cfaa",
+    "en": "72eea120b21b1c40",
     "text": "Para lang sa listener ng Protocol debugger: tls.groups. Ang walang laman, ang default, ay sumusunod sa tls.groups; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang isang OpenSSL groups list (ang ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, sunod ang X25519 at P-256, sunod ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa isang group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerDebugger.groups|restartReason": {
@@ -16412,7 +16412,7 @@
     "text": "SPIRE Server API: mga TLS key-exchange group"
   },
   "listenerSpiffeServer.groups|description": {
-    "en": "33633ac3177cf319",
+    "en": "4151e0623bab54de",
     "text": "Para lang sa listener ng SPIRE Server API: tls.groups. Ang walang laman, ang default, ay sumusunod sa tls.groups; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang isang OpenSSL groups list (ang ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, sunod ang X25519 at P-256, sunod ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa isang group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerSpiffeServer.groups|restartReason": {
@@ -16488,7 +16488,7 @@
     "text": "SPIFFE Broker API: mga TLS key-exchange group"
   },
   "listenerSpiffeBroker.groups|description": {
-    "en": "0f8bffec53501657",
+    "en": "baa7d3b0020ec881",
     "text": "Para lang sa listener ng SPIFFE Broker API: tls.groups. Ang walang laman, ang default, ay sumusunod sa tls.groups; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang isang OpenSSL groups list (ang ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, sunod ang X25519 at P-256, sunod ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa isang group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerSpiffeBroker.groups|restartReason": {
@@ -16564,7 +16564,7 @@
     "text": "Channel sa pagitan ng mga cell: mga TLS key-exchange group"
   },
   "listenerCell.groups|description": {
-    "en": "74446fd43e10e422",
+    "en": "6c49472ee378ad38",
     "text": "Para lang sa listener ng Channel sa pagitan ng mga cell: tls.groups. Ang walang laman, ang default, ay sumusunod sa tls.groups; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga (EC)DHE group na tinatanggap ng main port, LDAPS at ng listener ng debugger, bilang isang OpenSSL groups list (ang ecdhCurve ng node). Inilalagay ng default ang tatlong post-quantum hybrid group sa unang tuple, sunod ang X25519 at P-256, sunod ang X448, P-384 at P-521; pinaghihiwalay ng \"/\" ang mga tuple, at ang client na sumusuporta sa isang group sa mas naunang tuple kaysa sa key share na ipinadala nito ay hinihingan ng isa roon. Sadyang hindi isinama ang mga finite-field group (ffdhe2048 pataas). Ang walang laman ay nangangahulugang sariling default ng node, na X25519MLKEM768 lang ang iniaalok sa mga hybrid at kasama ang ffdhe2048 at ffdhe3072. Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerCell.groups|restartReason": {
@@ -16640,7 +16640,7 @@
     "text": "Main port: mga TLS signature algorithm"
   },
   "listenerMain.signatureAlgorithms|description": {
-    "en": "58b37beb1f17b7ee",
+    "en": "231a8a1c101208b2",
     "text": "Para lang sa listener ng Main port: tls.signatureAlgorithms. Ang walang laman, ang default, ay sumusunod sa tls.signatureAlgorithms; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga signature scheme na ginagamit ng main port, LDAPS at ng listener ng debugger sa pagpirma at tinatanggap mula sa isang client certificate, bilang isang OpenSSL list (ang sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at sadyang hindi isinama ang brainpool ayon sa patakaran: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin kung gayon pagkatapos ng handshake (STS-TLS-0035). Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerMain.signatureAlgorithms|restartReason": {
@@ -16652,7 +16652,7 @@
     "text": "LDAPS: mga TLS signature algorithm"
   },
   "listenerLdaps.signatureAlgorithms|description": {
-    "en": "381f625947ffa083",
+    "en": "170217d1aed3eb18",
     "text": "Para lang sa listener ng LDAPS: tls.signatureAlgorithms. Ang walang laman, ang default, ay sumusunod sa tls.signatureAlgorithms; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga signature scheme na ginagamit ng main port, LDAPS at ng listener ng debugger sa pagpirma at tinatanggap mula sa isang client certificate, bilang isang OpenSSL list (ang sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at sadyang hindi isinama ang brainpool ayon sa patakaran: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin kung gayon pagkatapos ng handshake (STS-TLS-0035). Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerLdaps.signatureAlgorithms|restartReason": {
@@ -16664,7 +16664,7 @@
     "text": "Protocol debugger: mga TLS signature algorithm"
   },
   "listenerDebugger.signatureAlgorithms|description": {
-    "en": "74f3755a88a4021d",
+    "en": "7e720171f0af4fad",
     "text": "Para lang sa listener ng Protocol debugger: tls.signatureAlgorithms. Ang walang laman, ang default, ay sumusunod sa tls.signatureAlgorithms; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga signature scheme na ginagamit ng main port, LDAPS at ng listener ng debugger sa pagpirma at tinatanggap mula sa isang client certificate, bilang isang OpenSSL list (ang sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at sadyang hindi isinama ang brainpool ayon sa patakaran: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin kung gayon pagkatapos ng handshake (STS-TLS-0035). Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerDebugger.signatureAlgorithms|restartReason": {
@@ -16676,7 +16676,7 @@
     "text": "SPIRE Server API: mga TLS signature algorithm"
   },
   "listenerSpiffeServer.signatureAlgorithms|description": {
-    "en": "4c5308f4cdc45590",
+    "en": "f76a4b913323cfcd",
     "text": "Para lang sa listener ng SPIRE Server API: tls.signatureAlgorithms. Ang walang laman, ang default, ay sumusunod sa tls.signatureAlgorithms; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga signature scheme na ginagamit ng main port, LDAPS at ng listener ng debugger sa pagpirma at tinatanggap mula sa isang client certificate, bilang isang OpenSSL list (ang sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at sadyang hindi isinama ang brainpool ayon sa patakaran: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin kung gayon pagkatapos ng handshake (STS-TLS-0035). Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerSpiffeServer.signatureAlgorithms|restartReason": {
@@ -16688,7 +16688,7 @@
     "text": "SPIFFE Broker API: mga TLS signature algorithm"
   },
   "listenerSpiffeBroker.signatureAlgorithms|description": {
-    "en": "62345f8e18505219",
+    "en": "83ca3976af80d9a1",
     "text": "Para lang sa listener ng SPIFFE Broker API: tls.signatureAlgorithms. Ang walang laman, ang default, ay sumusunod sa tls.signatureAlgorithms; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga signature scheme na ginagamit ng main port, LDAPS at ng listener ng debugger sa pagpirma at tinatanggap mula sa isang client certificate, bilang isang OpenSSL list (ang sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at sadyang hindi isinama ang brainpool ayon sa patakaran: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin kung gayon pagkatapos ng handshake (STS-TLS-0035). Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerSpiffeBroker.signatureAlgorithms|restartReason": {
@@ -16700,7 +16700,7 @@
     "text": "Channel sa pagitan ng mga cell: mga TLS signature algorithm"
   },
   "listenerCell.signatureAlgorithms|description": {
-    "en": "aeab9d3a65658b6b",
+    "en": "78c8ac40de60b11d",
     "text": "Para lang sa listener ng Channel sa pagitan ng mga cell: tls.signatureAlgorithms. Ang walang laman, ang default, ay sumusunod sa tls.signatureAlgorithms; ang anumang iba ay nagpapasya para sa listener na ito lang. Ang mga signature scheme na ginagamit ng main port, LDAPS at ng listener ng debugger sa pagpirma at tinatanggap mula sa isang client certificate, bilang isang OpenSSL list (ang sigalgs ng node) — ito rin ang ina-advertise ng isang CertificateRequest. Ang default ay ang sariling listahan ng OpenSSL nang walang DSA at SHA-224, at sadyang hindi isinama ang brainpool ayon sa patakaran: ML-DSA, ECDSA sa mga NIST curve, EdDSA, RSA-PSS, at RSA PKCS #1 v1.5 na may SHA-256 o mas mahaba. Ang walang laman ay nangangahulugang default ng OpenSSL, na nag-aalok ng DSA at SHA-224 sa TLS 1.2 at brainpool sa TLS 1.3 — ang client certificate na ang EC key ay nasa curve na hindi NIST ay isinasara pa rin kung gayon pagkatapos ng handshake (STS-TLS-0035). Ang listahang hindi makabuo ng anumang TLS context ay pumipigil sa serbisyo sa startup."
   },
   "listenerCell.signatureAlgorithms|restartReason": {

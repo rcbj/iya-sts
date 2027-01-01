@@ -309,7 +309,7 @@ JWK the `keyid` names and takes the algorithm from its `alg`.
 |---|---|---|---|---|
 | `oauth2.httpSignatures` | `STS_OAUTH2_HTTP_SIGNATURES` | `off` | yes | `off`, `sign-responses` (sign every response to a request whose token was accepted) or `require-requests` (that, and refuse an unsigned request with 401) |
 | `oauth2.httpSignatureMaxAgeS` | `STS_OAUTH2_HTTP_SIGNATURE_MAX_AGE_S` | `60` | yes | How far a signed request's `created` may be from the server's clock, either way |
-| `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES256` | yes | Which realm key signs a response: `ES256`, `ES384`, `EdDSA` (Ed25519 only under FAPI 2.0), `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, or one of the seven JOSE composites (#2685) |
+| `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES384` | yes | Which realm key signs a response: `ES384` (default), `ES256`, `EdDSA` (Ed25519 only under FAPI 2.0), `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, or one of the seven JOSE composites (#2685) |
 
 A response is signed when the setting is not `off`, when the client set
 `oauthHttpSignedRequests`, or when the request carried a valid signature.

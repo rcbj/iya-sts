@@ -940,7 +940,7 @@
   "stsDelegationUnattended": 1840,
   "stsDelegationOperationClass": 1808,
   "oauthResourceAuthorizationServer": 2019,
-  "oauthAgentGateway": 2110,
+  "oauthDownstreamDelegationActor": 2110,
   "stsAgentPlatformRule": 2120,
   "oauthWorkloadGrantAudience": 2121
  },

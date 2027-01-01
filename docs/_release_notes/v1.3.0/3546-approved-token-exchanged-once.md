@@ -14,8 +14,8 @@ issued it. One token is issued this way for each transaction. The same
 exchange again, by the same client presenting the same token for the same
 audience with the same DPoP key or client certificate, is answered that
 token again, with the same `jti`, `iat`, `exp`, `cnf` and status-list
-index, until it expires or is revoked, so a gateway that exchanges the
-token for each request it forwards gets the same token each time. While
+index, until it expires or is revoked, so a downstream delegation actor that
+exchanges the token for each request it forwards gets the same token each time. While
 the first exchange's response is still being written, the same exchange is
 answered `temporarily_unavailable` (`STS-AGENT-0982`), and the client tries
 again. Any other exchange for the transaction is refused with

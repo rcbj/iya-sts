@@ -90,6 +90,9 @@ const SETTING_PREFIXES: ReadonlyArray<string> = Object.freeze([
 const SETTINGS: ReadonlyArray<string> = Object.freeze([
   'global.mode', 'scim.protectAdministrators', 'oid4vci.agentCredentials',
   'oauth2.delegatedPermissionsEnforced', 'oauth2.clientAssertionSkewS',
+  // How far an agent's own actor token may be from this clock, and how
+  // long it may live (`common/agent_proof.ts`, #3597).
+  'oauth2.clockSkewS', 'oauth2.jwtBearerMaxLifetimeS',
   'authn.deviceBoundSessions']);
 
 /** What this service trusts, its keys, and where its secrets are kept. */

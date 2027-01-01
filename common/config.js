@@ -2665,13 +2665,14 @@ const SETTINGS = [
     type: 'enum',
     enumValues: ['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'slhdsa128-jcs-2024',
                  'Ed25519Signature2020'],
-    dflt: 'eddsa-jcs-2022', runtime: true,
+    dflt: 'mldsa44-jcs-2024', runtime: true,
     description: 'The Data Integrity proof a zcap token is signed with, and ' +
-                 'the only one this realm accepts back. eddsa-jcs-2022 (a ' +
-                 'W3C Recommendation) signs the JSON itself, so what is ' +
-                 'signed is what a resource server reads. mldsa44-jcs-2024 ' +
-                 'and slhdsa128-jcs-2024 are post-quantum, from a W3C First ' +
-                 'Public Working Draft. WARNING: Ed25519Signature2020 is for ' +
+                 'the only one this realm accepts back. mldsa44-jcs-2024 ' +
+                 'by default, post-quantum, from a W3C First Public Working ' +
+                 'Draft, as is slhdsa128-jcs-2024. eddsa-jcs-2022 (a W3C ' +
+                 'Recommendation) signs the JSON itself and stays ' +
+                 'selectable; what is signed is what a resource server ' +
+                 'reads. WARNING: Ed25519Signature2020 is for ' +
                  'compatibility with verifiers that know nothing newer — it ' +
                  'signs the RDF canonicalization of the capability rather ' +
                  'than the JSON, is safe here only because the @context is ' +
@@ -4380,19 +4381,24 @@ const SETTINGS = [
     // knowing certain browsers on Windows are incompatible with it. A
     // realm that saved its own list keeps it; an administrator who meets
     // those browsers unticks it.
-    dflt: 'ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256',
+    // FIVE SINCE 2026-12-31 (#3753): EdDSA and ES256 are no longer
+    // requested or accepted by default. Both stay on the page. An
+    // authenticator that can make only ES256 does not register until an
+    // administrator ticks it, and a credential already enrolled in ES256
+    // or EdDSA does not sign in until the list names it again.
+    dflt: 'ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,RS256',
     runtime: true,
     // Mirrors authn/webauthn_policy.ts's ALG_IDS, the verifier's COSE_ALGS
     // inverted.
-    // The default's seven first, in its order (#1150, #2438), then the
+    // The default's five first, in its order (#1150, #2438, #3753), then the
     // rest in the order they had.
     // THE HYBRID COMPOSITES LAST (#2630, #2686), unticked: offered on the
     // picker for an administrator to tick and order, never requested by
     // default, because their COSE identifiers are still a draft's request.
     // All five of draft-ietf-jose-pq-composite-sigs-07's since #2686, in
     // the registry's order, read from it so a sixth cannot be missed here.
-    csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
-                'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
+    csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'RS256',
+                'EdDSA', 'ES256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
                 'RS384', 'RS512', 'RS1'].concat(PROVISIONAL_COMPOSITES),
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
@@ -4462,9 +4468,9 @@ const SETTINGS = [
                  '7.1). A name outside that table is dropped with a warning ' +
                  'rather than sent, because offering an algorithm this ' +
                  'service cannot verify produces a credential that enrols ' +
-                 'and then never works. **The default requests seven, in ' +
+                 'and then never works. **The default requests five, in ' +
                  'this order: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, ' +
-                 '`ES384`, `EdDSA`, `ES256`, `RS256`**; an authenticator ' +
+                 '`ES384`, `RS256`**; an authenticator ' +
                  'takes the first it supports, so the order is a ' +
                  'preference, and every other algorithm may be ticked. ' +
                  'Certain browsers on Windows are incompatible with ' +
@@ -5638,7 +5644,8 @@ const SETTINGS = [
     description: 'The W3C Data Integrity cryptosuites this realm signs with, ' +
                  'in order: VC API issuance, the Bitstring status list, zcap ' +
                  'and bbs-2023. **Empty, the default, leaves what each use ' +
-                 'case does today.**' },
+                 'case does today.** A pairing-based suite (bbs-2023) is ' +
+                 'signed only where this list names it.' },
   { key: 'vc.acceptedCryptosuites', group: 'Signing algorithms',
     label: 'Data Integrity suites accepted',
     path: 'vc.acceptedCryptosuites', env: 'STS_VC_ACCEPTED_CRYPTOSUITES',
@@ -5648,7 +5655,8 @@ const SETTINGS = [
     description: 'The W3C Data Integrity cryptosuites this realm accepts: ' +
                  'holder proofs, VC API verification, zcap and bbs-2023 ' +
                  'derived proofs. **Empty, the default, accepts what each ' +
-                 'already does.**' },
+                 'already does**, except a pairing-based suite (bbs-2023), ' +
+                 'which is accepted only where this list names it.' },
   { key: 'pki.acceptedSignatureAlgorithms', group: 'Signing algorithms',
     label: 'Certificate signatures accepted',
     path: 'pki.acceptedSignatureAlgorithms', env: 'STS_PKI_ACCEPTED_SIGNATURE_ALGORITHMS',
@@ -7885,8 +7893,9 @@ const SETTINGS = [
     // It was a `string` row carrying an unread `choices` list until #86, so
     // a typo was saved and then matched no key at all.
     enumValues: ['Ed25519', 'Ed448'],
-    dflt: 'Ed25519', runtime: true,
-    description: 'Which Edwards curve an EdDSA signature is made on. RFC ' +
+    dflt: 'Ed448', runtime: true,
+    description: 'Which Edwards curve an EdDSA signature is made on. ' +
+                 'Ed448 by default. RFC ' +
                  '8037 registers ONE algorithm value for both curves and ' +
                  'puts the curve in the key itself, so a client that ' +
                  'registers id_token_signed_response_alg="EdDSA" has no way ' +
@@ -8467,16 +8476,18 @@ const SETTINGS = [
     // signature is hundreds of milliseconds where an ML-DSA one is well
     // under one. The composites (#2685) are an ML-DSA signature and a
     // curve one, so they cost what the two cost and are offered; the
-    // realm holds a key for each (`pq_jose.PQ_ALGS`). ES256 stays the
-    // default: a choice here changes what every client is SENT.
+    // realm holds a key for each (`pq_jose.PQ_ALGS`). ES384 is the
+    // default (#3753). ES256 stays selectable. A choice here changes what
+    // every client is SENT.
     enumValues: ['ES256', 'ES384', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
                  'ML-DSA-87']
       .concat(algorithmRegistry.compositeJoseNames()),
-    dflt: 'ES256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'Which of the realm\'s signing keys signs a resource ' +
                  'response, by its JWS algorithm (RFC 9421 section 3.3.7). ' +
                  'The signature names the key by its published kid, and ' +
-                 'the key is in /oauth2/jwks with this alg. ES256 is one of ' +
+                 'the key is in /oauth2/jwks with this alg. ES384 by ' +
+                 'default. ES256 stays selectable and is one of ' +
                  'the three FAPI 2.0 allows; EdDSA is its Ed25519 variant ' +
                  'only (oauth2.eddsaCurve must be Ed25519). The ML-DSA ' +
                  'choices are post-quantum, and a client must support RFC ' +
@@ -9269,13 +9280,11 @@ const SETTINGS = [
   { key: 'openpgp.algorithms', group: 'OpenPGP',
     label: 'Algorithms accepted',
     env: 'STS_OPENPGP_ALGORITHMS', type: 'csv',
-    dflt: 'ML-DSA-65+Ed25519,ML-DSA-87+Ed448,' +
+    dflt: 'ML-DSA-87+Ed448,' +
           'SLH-DSA-SHAKE-128s,SLH-DSA-SHAKE-128f,SLH-DSA-SHAKE-256s,' +
-          'ML-KEM-768+X25519,ML-KEM-1024+X448,' +
-          'ed25519,ed448,eddsaLegacy/ed25519Legacy,' +
-          'ecdsa/nistP256,ecdsa/nistP384,ecdsa/nistP521,' +
-          'rsaSign,rsaEncryptSign,x25519,x448,' +
-          'ecdh/curve25519Legacy,ecdh/nistP256,' +
+          'ML-KEM-1024+X448,' +
+          'ed448,ecdsa/nistP384,ecdsa/nistP521,' +
+          'rsaSign,rsaEncryptSign,x448,' +
           'ecdh/nistP384,ecdh/nistP521,rsaEncrypt',
     runtime: true, ordered: true,
     csvValues: ['ML-DSA-65+Ed25519', 'ML-DSA-87+Ed448',
@@ -9307,8 +9316,9 @@ const SETTINGS = [
                  'rsaEncryptSign, x25519, x448, ecdh on curve25519Legacy ' +
                  'and the same NIST curves, and rsaEncrypt. A name absent ' +
                  'from this list is refused at registration and at ' +
-                 'verification (STS-OPENPGP-0004). The default names ' +
-                 'every one of these.' },
+                 'verification (STS-OPENPGP-0004). The default leaves out ' +
+                 'Ed25519, P-256, X25519 and a hybrid whose classical half ' +
+                 'is one of those; those names stay selectable.' },
   // #3148: a YubiKey's attestation of an OpenPGP key.
   { key: 'openpgp.requireAttestation', group: 'OpenPGP',
     label: 'Require a device attestation for OpenPGP keys',
@@ -10264,8 +10274,8 @@ const SETTINGS = [
   { key: 'pki.sshUserCaAlgorithms', group: 'SSH user certificates',
     label: 'SSH user CA algorithms',
     env: 'STS_PKI_SSH_USER_CA_ALGORITHMS', type: 'csv',
-    dflt: 'ssh-mldsa-65,ssh-ed25519,ecdsa-sha2-nistp256,' +
-          'ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512',
+    dflt: 'ssh-mldsa-65,ecdsa-sha2-nistp384,' +
+          'ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512',
     runtime: true, ordered: true,
     csvValues: ['ssh-mldsa-65', 'ssh-ed25519', 'ecdsa-sha2-nistp256',
                 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521',
@@ -12557,10 +12567,11 @@ const SETTINGS = [
   { key: 'oauth2.requestObjectEncryptionCurve', group: 'OAuth 2.0 / OIDC',
     label: 'Request object encryption: EC curve',
     env: 'STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE', type: 'enum',
-    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-256', runtime: true,
+    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-384', runtime: true,
     description: 'The curve of the EC key each realm publishes in ' +
                  '/oauth2/jwks (use: enc) for ECDH-ES request object ' +
-                 'encryption. Like the key size, a change reaches keys made ' +
+                 'encryption. P-384 by default. Like the key size, a ' +
+                 'change reaches keys made ' +
                  'after it.' },
 
   // RFC 9126 — PUSHED AUTHORIZATION REQUESTS (2026-09-13). Six rows, all
@@ -13981,11 +13992,14 @@ const SETTINGS = [
     // post-quantum signature at all. The setting only narrows, and
     // `familyAlgorithms()` admits an AKP key's `alg` only while
     // `keys.postQuantumSigning` is on, so with that off the default is the
-    // classical list it was. Nothing this realm SENDS reads this setting.
-    // An install that wrote its own list keeps it.
-    dflt: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256',
-           'ES384', 'ES512'].concat(algorithmRegistry.postQuantumJoseNames())
-      .join(','),
+    // classical list it was, less ES256 (#3753) and less a composite whose
+    // classical half is P-256 or Ed25519. Nothing this realm SENDS reads
+    // this setting. An install that wrote its own list keeps it.
+    dflt: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES384',
+           'ES512'].concat(algorithmRegistry.postQuantumJoseNames())
+      .filter(function (name) {
+        return name.indexOf('ES256') < 0 && name.indexOf('Ed25519') < 0;
+      }).join(','),
     runtime: true,
     // Mirrors the three key families of federation/federation_sp.ts's
     // familyAlgorithms(): RSA, EC and, since #2685, AKP.
@@ -14002,6 +14016,8 @@ const SETTINGS = [
                  'HS256 being verified with a public key as its secret, and ' +
                  'no value here can reintroduce `none` or an HMAC. Remove ' +
                  'RS256 to require a partner to use something stronger. The ' +
+                 'default omits ES256 and a composite whose classical half ' +
+                 'is P-256 or Ed25519; add the name to accept one. The ' +
                  'post-quantum names (ML-DSA, SLH-DSA and the composite ' +
                  'ML-DSA algorithms, an AKP key\'s) are accepted only while ' +
                  'keys.postQuantumSigning is on.' },
@@ -15687,12 +15703,12 @@ const SETTINGS = [
   // TUPLE syntax, and the tuples are the point: within one, the client's key
   // share is taken as it comes; across them the server asks (HelloRetryRequest)
   // for a share in an earlier tuple the client said it supports — so a client
-  // that can do ML-KEM and guessed X25519 is moved to the hybrid. Empty is
-  // node's 'auto'. Restart-only for tls.ciphers's reason.
+  // that can do the P-384 hybrid and guessed another group is asked for
+  // it (#3753). X25519 and P-256 stay selectable. Empty is node's 'auto'.
+  // Restart-only for tls.ciphers's reason.
   { key: 'tls.groups', group: 'TLS', label: 'TLS key-exchange groups',
     env: 'STS_TLS_GROUPS', type: 'string',
-    dflt: 'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / ' +
-          'X25519:P-256 / X448:P-384:P-521',
+    dflt: 'SecP384r1MLKEM1024 / X448:P-384:P-521',
     // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, 2026-12-09), for
     // tls.ciphers's reasons and on its terms: every group OpenSSL 3.5 takes,
     // the default's order first, brainpool left out as the signature
@@ -15716,9 +15732,10 @@ const SETTINGS = [
     description: 'The (EC)DHE groups the main port, LDAPS and the ' +
                  'debugger\'s listener accept, as an OpenSSL groups list ' +
                  '(node\'s ' +
-                 'ecdhCurve). The default puts the three post-quantum hybrid ' +
-                 'groups in a first tuple, then X25519 and P-256, then X448, ' +
-                 'P-384 and P-521; a "/" separates tuples, and a client that ' +
+                 'ecdhCurve). The default puts SecP384r1MLKEM1024 in a first ' +
+                 'tuple, then X448, P-384 and P-521. X25519, P-256 and the ' +
+                 'hybrids that use them stay selectable. A "/" separates ' +
+                 'tuples, and a client that ' +
                  'supports a group in an earlier tuple than the key share it ' +
                  'sent is asked for one there. The finite-field groups ' +
                  '(ffdhe2048 and up) are left out on purpose. Empty means ' +
@@ -15747,8 +15764,8 @@ const SETTINGS = [
   { key: 'tls.signatureAlgorithms', group: 'TLS',
     label: 'TLS signature algorithms',
     env: 'STS_TLS_SIGALGS', type: 'string',
-    dflt: 'mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:' +
-          'ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:' +
+    dflt: 'mldsa65:mldsa87:mldsa44:' +
+          'ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed448:' +
           'rsa_pss_pss_sha256:' +
           'rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:' +
           'rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:' +
@@ -15771,8 +15788,8 @@ const SETTINGS = [
                  'certificate, as an OpenSSL list (node\'s sigalgs) — also ' +
                  'what a CertificateRequest advertises. The default is ' +
                  'OpenSSL\'s own list without DSA and SHA-224, and with ' +
-                 'brainpool omitted by policy: ML-DSA, ECDSA on the NIST ' +
-                 'curves, EdDSA, RSA-PSS, and RSA PKCS #1 v1.5 with ' +
+                 'brainpool omitted by policy: ML-DSA, ECDSA on P-384 and ' +
+                 'P-521, Ed448, RSA-PSS, and RSA PKCS #1 v1.5 with ' +
                  'SHA-256 or longer. Empty means OpenSSL\'s default, which ' +
                  'offers DSA and SHA-224 in TLS 1.2 and brainpool in TLS ' +
                  '1.3 — a client certificate whose EC key is on a curve ' +
@@ -16510,8 +16527,9 @@ const SETTINGS = [
   // off"). A REALM SETTING, BECAUSE THAT IS HOW AN mdoc IS CONFIGURED: a realm
   // has one `mso_mdoc` configuration (IdentityCredentialMdoc), and its
   // document type, namespace, validity, country and authority are each an
-  // `oid4vci.mdoc*` row of the realm, so the algorithm is one more. ES256 by
-  // default, which is what every ISO/IEC 18013-5 wallet verifies; ML-DSA
+  // `oid4vci.mdoc*` row of the realm, so the algorithm is one more. ML-DSA-87
+  // by default (#3753). ES256 is what every ISO/IEC 18013-5 wallet verifies
+  // and stays selectable; ML-DSA
   // (RFC 9964) and the five composites of draft-ietf-jose-pq-composite-sigs-07
   // are listed by none of 18013-5's tables, so naming one is an
   // administrator's choice and a stock wallet will not verify the result.
@@ -16525,11 +16543,13 @@ const SETTINGS = [
       algorithmRegistry.coseIdsByName('cose.mdoc')).filter(function (name) {
       return algorithmRegistry.byId(name).pqc !== null;
     })),
-    dflt: 'ES256', runtime: true,
+    dflt: 'ML-DSA-87', runtime: true,
     description: 'The COSE algorithm the Mobile Security Object of an ' +
                  'mso_mdoc this realm issues is signed with, and so the key ' +
-                 'its document signer holds. ES256 (-7) by default, the ' +
-                 'algorithm ISO/IEC 18013-5 wallets verify; an offer may ' +
+                 'its document signer holds. ML-DSA-87 (-50) by default. ' +
+                 'ES256 (-7) stays selectable and is what an ISO/IEC ' +
+                 '18013-5 wallet verifies; a stock wallet will not verify ' +
+                 'ML-DSA-87. An offer may ' +
                  'still choose ESP256 (-9) under the same key. ML-DSA-44, ' +
                  '-65 and -87 (RFC 9964, COSE -48 to -50) and the composites ' +
                  'ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ' +
@@ -16847,12 +16867,13 @@ const SETTINGS = [
     // certificate is issued over the realm's key for that algorithm.
     enumValues: ['ES256', 'ES384', 'ES512', 'PS256', 'RS256', 'EdDSA']
       .concat(VC_PQ_SIGNING_ALGS),
-    dflt: 'ES256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a Request Object with the x509_san_dns ' +
                  'or x509_hash Client Identifier is signed with, and so the ' +
                  'realm key the Verifier\'s certificate is issued over. ' +
-                 'ES256 by default, which OpenID4VC HAIP requires a wallet ' +
-                 'to accept. The post-quantum and composite algorithms are ' +
+                 'ES384 by default. ES256 stays selectable; OpenID4VC HAIP ' +
+                 'requires a wallet to accept it. The post-quantum and ' +
+                 'composite algorithms are ' +
                  'offered too, for a wallet that accepts them; ' +
                  'oid4vc.walletCompatibility refuses them, and so does ' +
                  'keys.postQuantumSigning off.' },
@@ -17491,27 +17512,28 @@ const SETTINGS = [
                  'the page\'s script carries a JWE — or dc_api, in the ' +
                  'clear, for a wallet that cannot encrypt.' },
 
-  // THE KEYS AN ENCRYPTED WALLET RESPONSE MAY BE ENCRYPTED TO (#82). The
-  // default is rcbj's decision on #82: the X-Wing hybrid first, the P-256
-  // ECDH-ES key HAIP requires second.
+  // THE KEYS AN ENCRYPTED WALLET RESPONSE MAY BE ENCRYPTED TO (#82).
+  // #3753: HPKE-12-KE (ML-KEM-1024 + P-384) first, then the P-256 ECDH-ES
+  // key HAIP requires. It was X-Wing (HPKE-10-KE) first, rcbj's decision
+  // on #82; X-Wing stays selectable.
   { key: 'oid4vp.responseEncryptionKeyAlgs', group: 'OID4VP',
     label: 'Encrypted response: key algorithms offered',
     env: 'OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS', type: 'csv',
-    dflt: 'HPKE-10-KE,ECDH-ES', runtime: true,
+    dflt: 'HPKE-12-KE,ECDH-ES', runtime: true,
     csvValues: OID4VP_RESPONSE_KEY_ALGS,
     ordered: true,
     description: 'The ephemeral keys a direct_post.jwt or dc_api.jwt ' +
                  'request offers in `client_metadata.jwks`, in order — one ' +
                  'key per algorithm, made for the one transaction and held ' +
                  'sealed on it. The wallet encrypts to one it supports. The ' +
-                 'default offers the X-Wing hybrid (HPKE-10-KE, ML-KEM-768 + ' +
-                 'X25519, draft-reddy-cose-jose-pqc-hybrid-hpke-11) first, ' +
-                 'so a wallet that can protect the response against a ' +
-                 'future quantum adversary does, and the P-256 ECDH-ES key ' +
+                 'default offers HPKE-12-KE (ML-KEM-1024 + P-384, ' +
+                 'draft-reddy-cose-jose-pqc-hybrid-hpke-11) first, so a ' +
+                 'wallet that can protect the response against a future ' +
+                 'quantum adversary does, and the P-256 ECDH-ES key ' +
                  'OpenID4VC HAIP requires second, so every HAIP wallet still ' +
-                 'can. Leaving ECDH-ES out refuses every wallet that has ' +
-                 'only ' +
-                 'it; an empty list is read as ECDH-ES alone.' },
+                 'can. X-Wing (HPKE-10-KE, ML-KEM-768 + X25519) stays ' +
+                 'selectable. Leaving ECDH-ES out refuses every wallet that ' +
+                 'has only it; an empty list is read as ECDH-ES alone.' },
 
   { key: 'oid4vp.statusListMaxCacheS', group: 'OID4VP',
     label: 'Longest a fetched status list is kept (s)',
@@ -23155,16 +23177,16 @@ const SETTINGS = [
     env: 'STS_SPIFFE_X509_KEY_TYPE', type: 'enum',
     enumValues: ['ec-p256', 'ec-p384', 'ec-p521', 'rsa-2048', 'rsa-4096',
                  'ed25519'],
-    dflt: 'ec-p256', runtime: false, realmRuntime: true,
+    dflt: 'ec-p384', runtime: false, realmRuntime: true,
     restartReason: 'the X.509 authority is generated with this key type at ' +
                    'startup',
     description: 'The key type of every X509-SVID, and of the self-signed ' +
                  'X.509 authority a realm with no certificate hierarchy ' +
                  'falls back to. It no longer decides the authority\'s key ' +
                  'where there is a hierarchy: that is the realm\'s SPIFFE ' +
-                 'Issuing CA, under the Root. EC P-256 by default because ' +
-                 'that is what SPIRE ' +
-                 'issues and what the X509-SVID specification recommends. ' +
+                 'Issuing CA, under the Root. EC P-384 by default. SPIRE ' +
+                 'and the X509-SVID specification recommend P-256, which ' +
+                 'stays selectable. ' +
                  'RSA 4096 takes several seconds to generate at startup, ' +
                  'which is worth knowing before wondering why the bundle ' +
                  'endpoint is not answering yet.' },
@@ -23172,7 +23194,7 @@ const SETTINGS = [
   { key: 'spiffe.jwtKeyType', group: 'SPIFFE', label: 'JWT authority key',
     env: 'STS_SPIFFE_JWT_KEY_TYPE', type: 'enum',
     enumValues: ['ec-p256', 'ec-p384', 'ec-p521', 'rsa-2048', 'rsa-4096'],
-    dflt: 'ec-p256', runtime: false, realmRuntime: true,
+    dflt: 'ec-p384', runtime: false, realmRuntime: true,
     restartReason: 'the JWT authority is generated with this key type at ' +
                    'startup. A REALM builds its own when its SPIFFE is ' +
                    'turned on, so it may carry this — see the block at the ' +
@@ -27526,12 +27548,12 @@ const SETTINGS = [
     dflt: 2, min: 1, max: 64, runtime: true,
     description: 'How deep a delegation a person may grant in the user ' +
                  'portal: how many agents may act one after another on ' +
-                 'it, the first one included. A gateway the agent calls ' +
-                 'through is an application, not an agent, and does not ' +
-                 'count. An agent that asks another agent needs 2. The ' +
-                 'access-control policy refuses a deeper one, which an ' +
-                 'administrator can still grant. A change does not alter ' +
-                 'a delegation that was granted before it.' },
+                 'it, the first one included. A downstream delegation ' +
+                 'actor registered as an application, not as an agent, ' +
+                 'does not count. An agent that asks another agent needs ' +
+                 '2. The access-control policy refuses a deeper one, ' +
+                 'which an administrator can still grant. A change does ' +
+                 'not alter a delegation that was granted before it.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',
@@ -27555,20 +27577,22 @@ const SETTINGS = [
                  'it.' },
   // #3585 (rcbj, 2026-12-29: "Make this configurable. Default to 'yes'.").
   // `common/agent_carry_over.ts` reads it and is the one place it decides.
-  { key: 'agents.approvalCarriesToGateway', group: 'Agents',
-    label: 'An approval carries over to the gateway\'s agent',
-    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_GATEWAY', type: 'bool',
+  { key: 'agents.approvalCarriesToDownstreamActor', group: 'Agents',
+    label: 'An approval carries over to the downstream delegation actor',
+    env: 'STS_AGENTS_APPROVAL_CARRIES_TO_DOWNSTREAM_ACTOR', type: 'bool',
     dflt: true, runtime: true,
     description: 'On, the default, a person\'s approval of a transaction ' +
-                 'for an agent also counts for a gateway registered as an ' +
-                 'agent directly below it, when the agent\'s application ' +
-                 'names that gateway in oauthAgentGateway, the call is for ' +
-                 'the same transaction and audience, and the person who ' +
+                 'for an agent also counts for a downstream delegation ' +
+                 'actor registered as an agent directly below it (another ' +
+                 'agent, or a product registered as one), when the ' +
+                 'agent\'s application names that actor in ' +
+                 'oauthDownstreamDelegationActor, the call is for the ' +
+                 'same transaction and audience, and the person who ' +
                  'approved is the one the delegation begins with. The ' +
                  'approval is still spent once, by whichever of the two ' +
                  'uses it, and a hold or a suspension anywhere in the ' +
-                 'chain still refuses. Off, the gateway\'s agent needs an ' +
-                 'approval of its own.' },
+                 'chain still refuses. Off, the downstream delegation ' +
+                 'actor needs an approval of its own.' },
   { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
     label: 'Transaction Token lifetime (seconds)',
     env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',

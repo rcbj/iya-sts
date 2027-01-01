@@ -2826,6 +2826,11 @@ manifest) and all three of which would have failed the day the defect was made.
    denied by a policy that was working perfectly**, which is the worst shape an
    authorization bug can take. It asserts both now.
 
+   **A credential attribute is none of them (2026-12-30)**:
+   `directoryAttributeFor()` answers null for whatever
+   `DirectorySecrets.isSecret()` names, so the PDP, the embedded PEPs and
+   `POST /xacml/pip` all see an empty bag. No shipped policy reads one.
+
 Neither would have been found by anything but running the container against the
 service.
 

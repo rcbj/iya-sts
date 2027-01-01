@@ -246,12 +246,12 @@ class SpiffeGrpc {
    * The TLS signature schemes the SPIFFE listeners sign with and accept from a
    * client's SVID (#212).
    */
+  // The same list as tls.signatureAlgorithms (#3753).
   static readonly POLICY_SIGALGS = 'mldsa65:mldsa87:mldsa44:' +
-    'ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:' +
-    'ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:' +
-    'rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:' +
-    'rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:' +
-    'rsa_pkcs1_sha512';
+    'ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed448:' +
+    'rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:' +
+    'rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:' +
+    'rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512';
 
   /**
    * Builds the plumbing over its dependencies.

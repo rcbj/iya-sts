@@ -69,7 +69,7 @@ const CALLER = { kind: 'application', name: 'a-pep', door: 'bearer',
                  roles: ['AUTHZEN_PEPS'] };
 
 // A gateway application, named by an identifier other than its client_id,
-// that the agent's application names in `oauthAgentGateway`.
+// that the agent's application names in `oauthDownstreamDelegationActor`.
 function gatewayFor(k, w, clientId) {
   log.debug('Entering gatewayFor().');
   const tag = nodeCrypto.randomBytes(3).toString('hex');
@@ -79,7 +79,7 @@ function gatewayFor(k, w, clientId) {
     kind: 'oauth2-client', name: app, fields: { oauthClientId: [client] } }),
   'the gateway');
   world.must(k.applications.updateApplication(w.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: client,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: client,
     actor: 'the-admin' }), 'the agent names the gateway');
   log.debug('Leaving gatewayFor().');
   return { client: client, app: app };
@@ -271,7 +271,7 @@ function live(t, k) {
   const front = 'work-front-' + tag;
   world.application(k, front);
   world.must(k.applications.updateApplication(entry, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: front,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: front,
     actor: 'the-admin' }), 'the entry names the gateway');
   refused(t, asked(k, { type: 'client', id: front }), UNIDENTIFIED,
     '9. the credential under the application\'s identifier: the listing ' +
@@ -486,7 +486,7 @@ async function spent(t, k) {
   const w = world.ready(k, { approval: 'ciba', resources: [BILL],
     audiences: [GATE, BEHIND, world.RESOURCE] });
   world.must(k.applications.updateApplication(w.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: gate,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: gate,
     actor: 'the-admin' }), 'the agent names the gateway');
   const id = 'work-spent-' + tag;
   const transaction = transactions.whole(id, 'read', BILL);
@@ -558,7 +558,7 @@ function forms(t, k) {
   const spiffe = 'spiffe://work.example/gw-' +
     nodeCrypto.randomBytes(3).toString('hex');
   world.must(k.applications.updateApplication(w.agent.client, {
-    attribute: 'oauthAgentGateway', mode: 'add', value: spiffe,
+    attribute: 'oauthDownstreamDelegationActor', mode: 'add', value: spiffe,
     actor: 'the-admin' }), 'the agent names the gateway by its SPIFFE ID');
   ['user', 'workload', 'client'].forEach(function (type) {
     decidedAsAgent(t, asked(k, { type: type, id: spiffe }, on), w,

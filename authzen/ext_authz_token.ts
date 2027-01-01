@@ -40,7 +40,8 @@
 // and the agent is `actor`. The gateway is still checked: the current actor
 // has to be the client the token was issued to (`client_id`), and
 // `agent_decision.ts` refuses a client that is neither the agent's own nor
-// one the agent's application names in `oauthAgentGateway`. A NESTED `act`
+// one the agent's application names in `oauthDownstreamDelegationActor`. A
+// NESTED `act`
 // IS NEVER READ: section 4.1 makes a prior actor informational only.
 // Without an `act`, it is the agent the token names, the person, or the
 // client.

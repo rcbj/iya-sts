@@ -1737,8 +1737,9 @@ const JOBS = [
   // key of the same algorithm, its MSO and its x5chain to the ML-DSA-87
   // IACA checked independently, presented by OpenID4VP with a DeviceAuth in
   // that algorithm and accepted; refused under the wallet compatibility mode
-  // and with keys.postQuantumSigning off; the ES256 default before and
-  // after. The wallet is mdoc_wallet_kit.js (LOCAL_HELPERS). `local: true`:
+  // and with keys.postQuantumSigning off; ES256 named first, and ML-DSA-87
+  // once the setting is unset (#3753). The wallet is mdoc_wallet_kit.js
+  // (LOCAL_HELPERS). `local: true`:
   // this repository's issuer and Verifier.
   { file: 'sts_oid4vp_mdoc_pq.js',       browser: false, local: true },
   // OPENID CONNECT NATIVE SSO AND THE DEVICE REGISTER (#130, 2026-09-23):
@@ -2186,10 +2187,11 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
-  // THE MCP GATEWAYS (#3028, section 19): three gateways nobody here wrote,
+  // THE MCP GATEWAYS (#3028, section 19): gateways nobody here wrote,
   // unmodified, in front of tools, with this service issuing every token and
-  // making every decision. `agentGateway` is the exclusion `samlPeer` is,
-  // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
+  // making every decision. LiteLLM's realm is three applications.
+  // `agentGateway` is the exclusion `samlPeer` is, for the modes
+  // STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
   { file: 'sts_agent_gateway_agentgateway.js', browser: false, local: true,
     agentGateway: 'agentgateway', timeoutMs: 600000 },
   // The same product as a protected MCP server: Model Context Protocol
@@ -2198,6 +2200,8 @@ const JOBS = [
     agentGateway: 'agentgateway', timeoutMs: 600000 },
   { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
     agentGateway: 'contextforge', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_litellm.js', browser: false, local: true,
+    agentGateway: 'litellm', timeoutMs: 900000 },
   { file: 'sts_agent_gateway_toolhive.js', browser: false, local: true,
     agentGateway: 'toolhive', timeoutMs: 600000 },
   // TWO GATEWAYS THAT ASK BY EXTERNAL AUTHORIZATION (#3257), each configured

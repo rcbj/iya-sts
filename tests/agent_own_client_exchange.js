@@ -430,7 +430,8 @@ function writtenBefore3586(applications, write) {
 
 // A GATEWAY IN FRONT OF THE AGENT IS AN APPLICATION (rcbj, 2026-12-28):
 // presenting the agent's own token, it stands in for the agent only when the
-// agent's application names it in `oauthAgentGateway` and the token is
+// agent's application names it in `oauthDownstreamDelegationActor` and the
+// token is
 // addressed to it, and then gets the agent's delegation and nothing wider.
 // A target the agent's application lists in `appAllowedToDelegateTo` is no
 // gateway because of it. A token from another delegation, one not issued to
@@ -473,7 +474,8 @@ function standsIn(t, ctx) {
   applications.updateApplication(CLIENT_GW, { attribute: 'oauthClientId',
     mode: 'add', value: CLIENT_GW, actor: ACTOR });
   const named = applications.updateApplication(CLIENT, { attribute:
-    'oauthAgentGateway', mode: 'add', value: CLIENT_GW, actor: ACTOR });
+    'oauthDownstreamDelegationActor', mode: 'add', value: CLIENT_GW,
+    actor: ACTOR });
   const after = ask();
   const got = after.result || {};
   t.check(named && named.ok === true && !after.thrown &&
@@ -533,14 +535,16 @@ function standsIn(t, ctx) {
   const gw2 = applications.createApplication({ identifier: CLIENT_GW2,
     fields: { oauthClientId: [CLIENT_GW2] } });
   const both = applications.updateApplication(CLIENT, { attribute:
-    'oauthAgentGateway', mode: 'add', value: CLIENT_GW2, actor: ACTOR });
+    'oauthDownstreamDelegationActor', mode: 'add', value: CLIENT_GW2,
+    actor: ACTOR });
   const crossed = ask({ clientId: CLIENT_GW2 });
   t.check(gw2 && gw2.ok === true && both && both.ok === true &&
     refusedAsChain(crossed),
     '11. of two gateways the agent\'s application names, one does not ' +
       'stand in on a token addressed to the other', detail(crossed));
   applications.updateApplication(CLIENT, { attribute:
-    'oauthAgentGateway', mode: 'remove', value: CLIENT_GW2, actor: ACTOR });
+    'oauthDownstreamDelegationActor', mode: 'remove', value: CLIENT_GW2,
+    actor: ACTOR });
   // An entry merely NAMED like the agent's client_id decides nothing: the
   // agent's application is the one registration that LISTS the client_id.
   // Here the entry named CLIENT names the gateway but no longer lists the
@@ -557,7 +561,7 @@ function standsIn(t, ctx) {
   t.check(unlisted && unlisted.ok === true && alias && alias.ok === true &&
     refusedAsChain(aliased),
     '11. an entry named like the agent\'s client_id and carrying ' +
-      'oauthAgentGateway gives no stand-in',
+      'oauthDownstreamDelegationActor gives no stand-in',
     detail({ unlisted: unlisted, alias: alias, aliased: aliased }));
   applications.deleteApplication(CLIENT_ALIAS);
   applications.updateApplication(CLIENT, { attribute:
@@ -565,7 +569,8 @@ function standsIn(t, ctx) {
   // Two registrations listing the agent's client_id leave it nobody's.
   const twin = writtenBefore3586(applications, function () {
     return applications.createApplication({ identifier: CLIENT_TWIN,
-      fields: { oauthClientId: [CLIENT], oauthAgentGateway: [CLIENT_GW] } });
+      fields: { oauthClientId: [CLIENT],
+        oauthDownstreamDelegationActor: [CLIENT_GW] } });
   });
   const twinned = ask();
   t.check(twin && twin.ok === true && refusedAsChain(twinned),
@@ -575,7 +580,8 @@ function standsIn(t, ctx) {
   applications.deleteApplication(CLIENT_ALIAS);
   applications.deleteApplication(CLIENT_GW2);
   applications.updateApplication(CLIENT, { attribute:
-    'oauthAgentGateway', mode: 'remove', value: CLIENT_GW, actor: ACTOR });
+    'oauthDownstreamDelegationActor', mode: 'remove', value: CLIENT_GW,
+    actor: ACTOR });
   log.debug('Leaving standsIn().');
 }
 
@@ -728,7 +734,8 @@ function agentStopped(t, ctx) {
   const hop = delegations.live(ctx.personDn, ctx.urn);
   const id = hop && hop.ok === true ? String(hop.relationship.id) : '';
   const named = applications.updateApplication(CLIENT, { attribute:
-    'oauthAgentGateway', mode: 'add', value: CLIENT_GW, actor: ACTOR });
+    'oauthDownstreamDelegationActor', mode: 'add', value: CLIENT_GW,
+    actor: ACTOR });
   const ask = function () {
     return project(ctx.server, { clientId: CLIENT_GW,
       personDn: ctx.personDn, actorClaims: null, sid: SID,
@@ -747,7 +754,8 @@ function agentStopped(t, ctx) {
     detail({ before: before, stopped: stopped,
       whileStopped: whileStopped }));
   applications.updateApplication(CLIENT, { attribute:
-    'oauthAgentGateway', mode: 'remove', value: CLIENT_GW, actor: ACTOR });
+    'oauthDownstreamDelegationActor', mode: 'remove', value: CLIENT_GW,
+    actor: ACTOR });
   log.debug('Leaving agentStopped().');
 }
 

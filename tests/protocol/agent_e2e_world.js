@@ -25,13 +25,17 @@
 // TWO FORMS OF AN EXCHANGING GATEWAY (rcbj, 2026-12-29: "let's do every use
 // case both ways"), chosen by `GW_FORM`. `application`, the default and the
 // form the documents and films show, is an application each agent's own
-// application names in `oauthAgentGateway`: no agent, no host and no
-// delegation of its own, its exchange decided on the agent's delegation.
+// application names in `oauthDownstreamDelegationActor`: no agent, no host and
+// no delegation of its own, its exchange decided on the agent's delegation.
 // `agent` is the older form the service still supports: the gateway is
 // registered as an agent, with a host, and each agent hands it a delegation
 // below its own, which its exchange is decided on (`onward`), and a bridge
 // hangs below the gateway's. A step states what its form expects through
 // `acting()`, `onward` and the gateway's `standsIn`.
+//
+// LITELLM sets `threeApplications`. When the scenario names no `signsInAs`,
+// the first agent that is not also a service is that client, so one agent
+// and one service are three applications. The other gateways are unchanged.
 //
 // THE REALM IS IN THE SERVICE'S OWN MODE, and one setup serves both. What
 // product mode asks for is set for every world as an administrator would set
@@ -143,7 +147,8 @@ function s256(value) {
  *   the one agent whose client IS the sign-in application (`w.web`): one
  *   client a person signs in to and the agent exchanges as, with no client
  *   of the agent's own
- * @param {object} gateway - the adapter (`agent_e2e_gateways.js`)
+ * @param {object} gateway - the adapter (`agent_e2e_gateways.js`).
+ *   `threeApplications` names that agent when the scenario does not
  * @param {object} state - its `w` is the world once there is a realm, for a
  *   caller that cleans up a world half made
  * @returns {Promise<object>} the world
@@ -184,7 +189,15 @@ async function make(root, spec, gateway, state) {
   // person signs in to the client that then exchanges her token, and every
   // token, page and record names that one client. Everywhere else an agent
   // keeps a client of its own, as an agent that is not an application does.
-  const signsInAs = spec.signsInAs || '';
+  // LiteLLM's `threeApplications` names the first agent that is not a
+  // service, when the scenario names none.
+  const three = !!gateway.threeApplications;
+  const signsInAs = spec.signsInAs || (three ? ((spec.agents || []).filter(
+    function (name) {
+      return (spec.services || []).every(function (one) {
+        return one.name !== name;
+      });
+    })[0] || '') : '');
   const clientOf = function (name) {
     log.debug('Entering clientOf(). ' + name);
     log.debug('Leaving clientOf().');
@@ -820,24 +833,18 @@ async function make(root, spec, gateway, state) {
         format: 'pem', passphrase: password }).export({ format: 'pem',
                                                         type: 'pkcs8' })) };
     } else if (gateway.asksWithCertificate) {
-      w.asker = await credentials.mint({
-        subject: 'CN=' + own + ',OU=agent scenarios,O=iya-sts tests' });
-      const trusted = await credentials.trustRecorded(root,
-        w.asker.anchorPem, w.anchors);
-      assert.ok(trusted.ok, 'the trust anchor was refused: ' +
-        trusted.status);
-      const through = function (method) {
-        log.debug('Entering through().');
-        log.debug('Leaving through().');
-        return async function (url, value) {
-          const r = await kit.call(method, url, value);
-          return { status: r.status, body: r.json, text: r.text };
-        };
-      };
-      await credentials.storeOnEntry({ get: through('GET'),
-        post: through('POST') }, root, '/realm/' + id, own,
-      w.asker.leaf.pem);
+      // LiteLLM. The realm issues the certificate on the gateway's one
+      // application, and that application is the only one it may ask about.
       await member(own);
+      const password = crypto.randomBytes(18).toString('base64url');
+      const made = await kit.admin(base,
+        '/applications/issue-tls-client-certificate', { application: own,
+          password: password, keyAlg: 'ec-p384', label: 'gateway' });
+      w.asker = { certPem: [made.certificate.certificatePem].concat(
+        made.certificate.chainPem || []).join('\n'),
+      keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+        format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                        type: 'pkcs8' })) };
       await kit.admin(base, '/xacml/authzen/set-scope',
                       { caller: own, applications: [own] });
     } else if (can.asksAuthzen) {
@@ -992,7 +999,8 @@ async function make(root, spec, gateway, state) {
   } else {
     // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host and
     // no delegation of its own. Each agent's application names it in
-    // `oauthAgentGateway` (below), and its exchange is decided on the agent's
+    // `oauthDownstreamDelegationActor` (below), and its exchange is decided on
+    // the agent's
     // delegation. Its exchange is an ordinary one, so a token's `act` names
     // it by its client id: `urn:sts:client:<id>` where the realm writes a
     // client's subject that way (RFC 9700 mode), which the kit reads as the
@@ -1010,7 +1018,7 @@ async function make(root, spec, gateway, state) {
   })) {
     await kit.admin(base, '/applications/add', {
       application: w.agents[name].client,
-      attribute: 'oauthAgentGateway', value: own });
+      attribute: 'oauthDownstreamDelegationActor', value: own });
     // In the agent form the agent may hand on to the gateway, and its
     // application says so: the portal offers a person the agents an agent's
     // client delegates to, so a grant made there is one the gateway can be

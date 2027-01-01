@@ -147,7 +147,7 @@ declare namespace IyaDomain {
     softwareStatementPublisher?: string;
     requiredRole?: string[];
     allowedToDelegateTo?: string[];
-    agentGateway?: string[];
+    downstreamDelegationActor?: string[];
     allowedToActOnBehalfOf?: string[];
     delegationSubjectGroup?: string[];
     delegationSemantics?: string[];

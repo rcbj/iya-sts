@@ -5,7 +5,8 @@ issue: 3028
 ---
 A restriction hold on the host of an agent stops every agent below it on its
 delegation chain, for the same person, whatever host that agent runs on: a
-gateway registered as an agent below the calling agent's delegation is
+downstream delegation actor registered as an agent below the calling agent's
+delegation is
 stopped with it. The token such an agent already holds is not active at
 introspection, is refused as a subject token at the token exchange and at
 renewal, and its AuthZEN and external authorization questions are denied.

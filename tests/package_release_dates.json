@@ -7,8 +7,8 @@
   ],
   "fork": {
     "path": "node-ldapjs",
-    "commit": "ba3ab95a9126367f62c96851f6697f5d3cdad490",
-    "committed": "2026-11-14",
+    "commit": "713cb8511fd334728efa08bf725e9f8301431585",
+    "committed": "2026-12-31",
     "version": "3.0.7"
   },
   "packages": {

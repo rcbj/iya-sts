@@ -297,6 +297,12 @@ async function sectionG(t) {
 
 async function run(t) {
   log.debug("Entering run().");
+  // bbs-2023 is signed only where the list names it (#3753). Name every
+  // suite this file signs, including that one.
+  const config = require('../common/config');
+  const named = di.ALL_CRYPTOSUITES.concat(['bbs-2023']).join(',');
+  config.setOverride('vc.cryptosuites', named);
+  config.setOverride('vc.acceptedCryptosuites', named);
   const sign = signer();
   await sectionsAB(t, sign);
   await sectionC(t);

@@ -10189,7 +10189,7 @@ function pkinitCertificateFacts(der) {
 //
 // **IT IS OVER A KEY THE REALM ALREADY HOLDS, NOT A NEW ONE.** The subject
 // key is the realm's own JOSE signing key for the algorithm the Verifier
-// signs with (`oid4vp.x509SigningAlgorithm`, ES256 by default) — the key
+// signs with (`oid4vp.x509SigningAlgorithm`, ES384 by default) — the key
 // `helpers.signJwt()` signs with and that its `jose:<alg>` slot already
 // certifies. A key of its own would be a second private key per realm to
 // seal, rotate and purge, which is what this module's placement argument

@@ -1486,7 +1486,7 @@ class VcStatus {
     const authority = require('./mdoc_authority');
     const mdocIssue = require('./vc_mdoc_issue');
     const configured = String(this.deps.config.value(
-      'oid4vci.mdocSigningAlgorithm') || 'ES256');
+      'oid4vci.mdocSigningAlgorithm') || 'ML-DSA-87');
     if (!authority.isPostQuantum(asked) ||
         (asked !== configured &&
          !authority.holds(helpers.stsKeysFor(), asked))) {

@@ -149,6 +149,7 @@ import clientAuth = require('./client_auth');
 // and never the reverse.
 import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
+import AgentProof = require('../common/agent_proof');
 import DpopAssertionGrant = require('./dpop_assertion_grant');
 import AgentPlatformGrant = require('./agent_platform_grant');
 import WorkloadGrantIssue = require('./workload_grant_issue');
@@ -9886,8 +9887,8 @@ class OAuth2Server {
    * may (rcbj, 2026-12-28): the token was issued by this realm to the
    * agent's own OAuth client, it is the agent's (its `act` names that
    * agent and no other above it), that client's application lists the
-   * presenting client, or its application, in `oauthAgentGateway`, and
-   * the token is addressed to the presenting client itself: its `aud`
+   * presenting client, or its application, in `oauthDownstreamDelegationActor`,
+   * and the token is addressed to the presenting client itself: its `aud`
    * names that client_id, `urn:sts:client:<id>`, or its application's
    * identifier or an `oauthAudience` value. Both applications are found
    * by client_id only, and each has to be the one registered entry that
@@ -9963,7 +9964,8 @@ class OAuth2Server {
       if (agentApp && front) {
         const names = [clientId, 'urn:sts:client:' + clientId,
           String(front.identifier || '')].filter(Boolean);
-        const listed = listOf((agentApp.fields || {}).oauthAgentGateway)
+        const listed = listOf((agentApp.fields || {})
+          .oauthDownstreamDelegationActor)
           .some(function (one: string): boolean {
             return names.indexOf(one) >= 0;
           });
@@ -10947,8 +10949,8 @@ class OAuth2Server {
     // A GATEWAY IN FRONT OF AN AGENT IS NO AGENT (rcbj, 2026-12-28). An
     // application that is no agent, presenting a token this realm issued to
     // an agent's own client, stands in that agent's place when that client's
-    // application names it in `oauthAgentGateway`: the exchange is then
-    // the agent's, decided on the delegation the token was issued on and
+    // application names it in `oauthDownstreamDelegationActor`: the exchange is
+    // then the agent's, decided on the delegation the token was issued on and
     // nothing wider, with the agent's host, and the gateway goes on top of
     // the chain the token already carries. No delegation to the gateway is
     // made or read. Any other client is the chain used as the grant
@@ -11525,8 +11527,8 @@ class OAuth2Server {
    * transaction for the audience asked for, which is not carried to the
    * agent exchanging it (#3585, STS-AGENT-1023): that agent is neither the
    * one it was approved for nor its gateway directly below, or
-   * `agents.approvalCarriesToGateway` is off. The exchange is decided as
-   * before, as if the token carried no transaction. An audit row and no log
+   * `agents.approvalCarriesToDownstreamActor` is off. The exchange is decided
+   * as before, as if the token carried no transaction. An audit row and no log
    * line, as one is written for each such exchange.
    *
    * @param input - `projectTokenExchange()`'s input
@@ -11554,14 +11556,15 @@ class OAuth2Server {
         errorCode: 'STS-AGENT-1023',
         summary: 'The approved transaction the subject token carries was ' +
           'not carried to ' + (agentId || 'the client') + ': it is not ' +
-          'the agent the transaction was approved for nor its gateway, or ' +
-          'the carry-over is off. The exchange was decided without it.',
+          'the agent the transaction was approved for nor its downstream ' +
+          'delegation actor, or the carry-over is off. The exchange was ' +
+          'decided without it.',
         detail: { relationshipId: String(relationship.id),
           approvedRelationshipId: String(subject.relationshipId || ''),
           transactionId: String(t.transaction_id),
           operation: String(t.actions[0]), resource: resource,
           carryOver: config.value(
-            'agents.approvalCarriesToGateway') === true } });
+            'agents.approvalCarriesToDownstreamActor') === true } });
     }
     log.debug("Leaving OAuth2Server.leftBehind(). " + forIt);
   }
@@ -11583,7 +11586,7 @@ class OAuth2Server {
       protocol: 'OAuth 2.0 Token Exchange', outcome: 'success',
       summary: 'A token for ' + String(carried.carried.to) + ' was issued ' +
         'on the approval given for ' + String(carried.carried.from) +
-        ', carried over to its gateway.',
+        ', carried over to its downstream delegation actor.',
       detail: { approvalId: String(carried.carried.approvalId),
         carriedFrom: String(carried.carried.from),
         carriedTo: String(carried.carried.to),
@@ -12314,7 +12317,9 @@ class OAuth2Server {
     // The token names the operation that was approved, and no other of the
     // delegation's.
     return Object.assign({}, finished, { approved: true, renewable: false,
-      operations: named.transaction.actions.slice() });
+      operations: named.transaction.actions.slice(),
+      // The token minted on it is noted on the row (#3730).
+      spentApprovalId: String(settled.approvalId || '') });
   }
 
   /**
@@ -12966,6 +12971,24 @@ class OAuth2Server {
   // It CANNOT THROW, for the reason the whole of `delegation.record()` is
   // wrapped: a token this endpoint has already issued must not be failed by a
   // console page.
+  /**
+   * When the access token of a response this endpoint is about to send
+   * expires, in milliseconds, from its `expires_in` (#3730), or 0 where it
+   * has none.
+   *
+   * @param response - the token response
+   * @returns the time, or 0
+   */
+  expiresAtMs(response: Json): number {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.expiresAtMs().");
+    const seconds = Number(response && response.expires_in);
+    const out = Number.isFinite(seconds) && seconds > 0
+      ? (this.deps.nowSec() + seconds) * 1000 : 0;
+    log.debug("Leaving OAuth2Server.expiresAtMs(). " + out);
+    return out;
+  }
+
   /**
    * Returns the jti of a token this endpoint issued, opening an encrypted
    * refresh token. Never throws.
@@ -21364,6 +21387,9 @@ class OAuth2Server {
       // which compares this key with the attested one: the proof is verified
       // ONCE, here, and its `jti` spent, so the verifier reads the answer.
       req.stsDpopJkt = dpopJkt;
+      // And for the agent proof below (#3597), which reads the answer and
+      // never verifies the proof again.
+      req.stsDpopProof = checked;
       dpopProof = checked;
       log.debug("This Token Request carries a valid DPoP proof. jkt=" +
                 dpopJkt);
@@ -21871,6 +21897,49 @@ class OAuth2Server {
                   "the limit.");
         return self.secretLockout(res, client.client_id, racedOut);
       }
+    }
+
+    // WHICH AGENT ON A HOST THIS IS (#3597). Several agents on one host share
+    // its application's client, and each proves itself with a credential of
+    // its own: its key as this request's DPoP key, its certificate on the
+    // connection, or, at a token exchange, an actor token it signed or its
+    // JWT-SVID (`common/agent_proof.ts`). What they prove is the client's
+    // agent for the rest of this request, at every door that asks
+    // `agentForOauthClient()` about it; two proofs of two agents are
+    // refused. A client none of them applies to goes on exactly as before,
+    // the one agent on a host included.
+    const agentActor = grant ===
+      'urn:ietf:params:oauth:grant-type:token-exchange' && !!body.actor_token &&
+      String(body.actor_token_type || '').trim() ===
+        exchangeAssertions.TYPES.jwt ? String(body.actor_token) : '';
+    const agentProofs: Json[] = [];
+    if (agentActor && AgentProof.isActorToken(agentActor)) {
+      agentProofs.push({ kind: 'actor-token', token: agentActor,
+        tokenType: exchangeAssertions.TYPES.jwt, request: req });
+    } else if (agentActor && require('./agent_workload_actor')
+      .claimed(agentActor) && self.exchangeClientAgent(
+      String(client.client_id || '')).ok !== true) {
+      // Where the client alone cannot say which agent this is, an SVID
+      // does; where it can, the SVID is checked against it below, as always.
+      agentProofs.push({ kind: 'jwt-svid', svid: agentActor });
+    }
+    const agentProved = await AgentProof.ofRequest({
+      client: String(client.client_id || ''), request: req,
+      proofs: agentProofs });
+    if (agentProved.ok !== true) {
+      errorCodes.mark(res, agentProved.code);
+      log.debug("Leaving OAuth2Server.tokenGrant(). The agent's proof.");
+      // error-code: none — marked above: the proof's own code.
+      return self.oauthError(res, 400, 'invalid_request',
+                             agentProved.sentence);
+    }
+    if (agentProved.agent && agentProofs.length &&
+        agentProofs[0].kind === 'actor-token') {
+      // The actor token said which agent the client is, and nothing else: it
+      // is not an actor of its own, so the exchange is decided as the
+      // client's, the way an SVID's is (`agent_workload_actor.ts`).
+      delete body.actor_token;
+      delete body.actor_token_type;
     }
 
     // FAPI (#138): a confidential client authenticates with mTLS,
@@ -24109,9 +24178,19 @@ class OAuth2Server {
           return self.oauthError(res, redeemed.status, redeemed.error,
                                  redeemed.sentence, redeemed.help);
         }
+        // THE ONE TOKEN AN APPROVAL WAS SPENT ON IS NOTED ON IT (#3730), as
+        // for a token exchange: the id is no option of the mint's.
+        const spentApprovalId = String(redeemed.grant.spentApprovalId || '');
+        const mintedGrant = Object.assign({}, redeemed.grant);
+        delete mintedGrant.spentApprovalId;
         const forAgent = await issue(Object.assign({
           jkt: dpopJkt, client_id: client.client_id,
-          grant: grant }, redeemed.grant));
+          grant: grant }, mintedGrant));
+        if (spentApprovalId && forAgent && forAgent.access_token) {
+          require('../common/agent_approvals').noteToken(spentApprovalId,
+            self.jtiOf(forAgent.access_token), self.expiresAtMs(forAgent),
+            dpop.athOf(forAgent.access_token));
+        }
         log.debug("Leaving OAuth2Server.tokenGrant(). A platform's agent.");
         return respond(forAgent);
       }
@@ -27019,6 +27098,19 @@ class OAuth2Server {
         // halves of a grant out of one exchange rather than a credential it has
         // to know not to present.
         exchanged.issued_token_type = ACCESS_TOKEN_TYPE;
+        // THE ONE TOKEN AN APPROVAL WAS SPENT ON IS NOTED ON IT (#3730), so an
+        // enforcement point that names this token's `jti` is answered on the
+        // approval while the token lives. In the operation that spent it: a
+        // rollback takes the note back with the spend. A note that is lost
+        // costs that token its answer, never anybody a second one: the
+        // answer also needs the spend's claim (`spendHeld()`).
+        if (projected.spentApprovalId) {
+          require('../common/agent_approvals').noteToken(
+            String(projected.spentApprovalId),
+            self.jtiOf(exchanged.access_token),
+            self.expiresAtMs(exchanged),
+            dpop.athOf(exchanged.access_token));
+        }
       }
 
       // -----------------------------------------------------------------------

@@ -687,7 +687,7 @@ generated on the YubiKey uses the algorithm
 public key the certificate request carries. A YubiKey 5 attests a
 classical key in the slot. A key generated here — EST `/serverkeygen`,
 including an escrowed `piv-key-management` key — uses the request's
-`keyAlg`. When `keyAlg` is omitted the key is `ec-p256`. The names are the
+`keyAlg`. When `keyAlg` is omitted the key is `ec-p384`, except a `key-encipherment` profile, which stays `rsa-2048`. The names are the
 ones this service generates: `rsa-2048`, `rsa-3072`, `rsa-4096`,
 `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, and the ML-DSA, SLH-DSA,
 composite ML-DSA and ML-KEM ids. An unknown name is refused

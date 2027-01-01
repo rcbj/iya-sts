@@ -1396,6 +1396,8 @@ COMPOSE_ENV=(
   "TOOLHIVE_SHELL_ADDRESS=${STS_NETWORK_PREFIX}.64"
   "ENVOY_ADDRESS=${STS_NETWORK_PREFIX}.65"
   "AGENTGATEWAYGRPC_ADDRESS=${STS_NETWORK_PREFIX}.66"
+  "LITELLM_ADDRESS=${STS_NETWORK_PREFIX}.67"
+  "LITELLM_DB_ADDRESS=${STS_NETWORK_PREFIX}.68"
   "CONFIG_FILE=${CONFIG_FILE}"
   "STS_TEST_ARGS=${STS_TEST_ARGS}"
   # The #444 switch (rcbj, 2026-11-15), `off` unless --with-444 or the host
@@ -1629,7 +1631,7 @@ captureContainerLogs()
   then
     local gateway
     for gateway in agentgateway contextforge toolhive envoy \
-                   agentgatewaygrpc;
+                   agentgatewaygrpc litellm litellm-db;
     do
       captureOneContainerLog "${mode}" "${gateway}" "00-${gateway}.log" \
         "${gateway} log"
@@ -2935,7 +2937,8 @@ do
     UP_NO_ATTACH+=(--no-attach agent-gateways-prepare
                    --no-attach agentgateway --no-attach contextforge
                    --no-attach toolhive-shell --no-attach toolhive
-                   --no-attach envoy --no-attach agentgatewaygrpc)
+                   --no-attach envoy --no-attach agentgatewaygrpc
+                   --no-attach litellm --no-attach litellm-db)
     STS_MODE_TIMEOUT=$(( STS_MODE_TIMEOUT + STS_AGENT_GATEWAYS_TIMEOUT ))
     echo " The MCP gateways run in this mode (#3028); its bound is" \
          "${STS_MODE_TIMEOUT}s."

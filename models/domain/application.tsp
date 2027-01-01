@@ -708,8 +708,8 @@ model Application {
   @fromAttr(#{attr: "appAllowedToDelegateTo"})
   `allowedToDelegateTo`?: string[];
 
-  @fromAttr(#{attr: "oauthAgentGateway"})
-  `agentGateway`?: string[];
+  @fromAttr(#{attr: "oauthDownstreamDelegationActor"})
+  `downstreamDelegationActor`?: string[];
 
   @fromAttr(#{attr: "appAllowedToActOnBehalfOf"})
   `allowedToActOnBehalfOf`?: string[];

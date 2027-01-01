@@ -196,7 +196,7 @@
     "text": "partial: tokens firmados con Ed25519 con hechos que transportan el modelo de token de RFC 9767, bloques de atenuación Datalog, y verificación con un autorizador ejecutado bajo límites. Los bloques de terceros no están implementados."
   },
   "stsmetadata.specs.zcap-ld.coverage": {
-    "en": "fb76f213907eabcc",
+    "en": "47794439e725dc06",
     "text": "partial: capacidades raíz y delegadas con una prueba de delegación Data Integrity — eddsa-jcs-2022 de forma predeterminada, mldsa44-jcs-2024 o slhdsa128-jcs-2024 (poscuánticos), o Ed25519Signature2020 por compatibilidad, por dominio (gnap.zcapCryptosuite) — verificadas contra un documento de controlador que publica este servicio, con un cargador de documentos sin conexión. La invocación de capacidades por HTTP no está implementada; en su lugar la capacidad se presenta como un token de acceso GNAP."
   },
   "stsmetadata.specs.rfc7642.coverage": {

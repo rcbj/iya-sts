@@ -687,9 +687,10 @@ To take a credential and sign in with it, a third-party wallet must:
    from `/oid4vci/nonce`. A batch of up to `oid4vci.batchSize` proofs gets a
    credential per proof.
 4. **Open a request signed under `x509_hash`** (the sign-in default) and
-   **encrypt its answer** for `direct_post.jwt`. The request offers an X-Wing
-   (`HPKE-10-KE`) key and an ECDH-ES P-256 key; a wallet with only ECDH-ES
-   uses the second. A wallet that cannot do either needs
+   **encrypt its answer** for `direct_post.jwt`. The request offers an
+   HPKE-12-KE (ML-KEM-1024 + P-384) key and an ECDH-ES P-256 key; a wallet
+   with only ECDH-ES uses the second. X-Wing stays selectable. A wallet
+   that cannot do either needs
    `oid4vp.signInClientIdPrefix=pre-registered` or
    `oid4vp.signInResponseMode=direct_post`.
 5. **Answer a DCQL query** that offers one credential query per format in
@@ -861,7 +862,7 @@ profile asks for.
   refused (`STS-VC-0096`).
 * The encrypted answer may use an ECDH-ES P-256 key, offered beside the X-Wing
   key (`oid4vp.responseEncryptionKeyAlgs`).
-* The x509 request certificate is ES256 (`oid4vp.x509SigningAlgorithm`).
+* The x509 request certificate is ES384 (`oid4vp.x509SigningAlgorithm`). ES256 stays selectable; OpenID4VC HAIP still requires a wallet to accept it.
 * A credential and its Status List Token carry their chain in `x5c`, without
   the Root (`oid4vci.credentialCertificateHeader`).
 * The leaf of that chain names the credential's `iss` as a
@@ -1016,7 +1017,7 @@ runs, per realm, except the two marked *restart*.
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | How a sign-in's request names the Verifier |
 | `oid4vp.signInResponseMode` | `OID4VP_SIGN_IN_RESPONSE_MODE` | `direct_post.jwt` | Encrypted answer, or `direct_post` |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | Encrypted Digital Credentials API answer, or `dc_api` |
-| `oid4vp.responseEncryptionKeyAlgs` | `OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS` | `HPKE-10-KE,ECDH-ES` | Keys an encrypted answer may use |
+| `oid4vp.responseEncryptionKeyAlgs` | `OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS` | `HPKE-12-KE,ECDH-ES` | Keys an encrypted answer may use |
 | `oid4vp.signInCrossDevice` | `OID4VP_SIGN_IN_CROSS_DEVICE` | `false` | Offer the relayable QR code |
 | `oid4vp.signInTtlS` | `OID4VP_SIGN_IN_TTL_S` | `300` | How long a sign-in waits |
 | `oid4vp.walletUrl` | `OID4VP_WALLET_URL` | `oid4vci.walletUrl` | A web wallet for presentations |
@@ -1163,7 +1164,7 @@ changes it, under
   ML-DSA-87-Ed448) have no COSE identifier, so where the credentials use
   one the list is published as a JWT only, and a request for the CWT is
   answered 406 (`STS-VC-0189`).
-* **mdoc**: issued ES256 by default. `oid4vci.mdocSigningAlgorithm` may
+* **mdoc**: issued ML-DSA-87 by default. A stock ISO/IEC 18013-5 wallet will not verify that, so set `oid4vci.mdocSigningAlgorithm` to ES256 for one that must. The setting may
   name ML-DSA-44/65/87 or one of the five COSE composites; the MSO is then
   signed by a document signer of that key under an ML-DSA-87 IACA, and the
   mdoc's status list in the same algorithm. Verified with all of them on

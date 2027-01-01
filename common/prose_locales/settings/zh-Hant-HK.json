@@ -520,7 +520,7 @@
     "text": "在每種模式下（#123），結束瀏覽器登入工作階段時，在該工作階段上簽發、且不含 offline_access 的每個重新整理權杖都會被撤銷——這是 OpenID Connect Back-Channel Logout 1.0 第 2.7 節的「應該」，以及 RFC 9700 第 2.2.2 節的「可以」。已授予 offline_access 的權杖會被保留：比工作階段活得更久正是該範圍的用途（OIDC Core 第 11 節）。這讓 /oauth2/logout 與 WS-Federation 的 wsignout1.0 對後端通道具有意義：沒有它，登出只會結束 Cookie，而在客戶端手中留下一個長期有效的認證。預設為「開啟」；關閉，或在某個客戶端的項目上設為 FALSE，可重現靠重新整理回到原狀的客戶端。權杖是依據其「簽發」時所在的工作階段找到的。"
   },
   "oauth2.eddsaCurve|description": {
-    "en": "50f1e06ce5bab91f",
+    "en": "0475bd389792062d",
     "text": "EdDSA 簽章在哪條 Edwards 曲線上產生。RFC 8037 為兩條曲線只註冊了「一個」演算法值，並將曲線放在金鑰本身中，因此註冊 id_token_signed_response_alg=「EdDSA」的客戶端無法表明它想要哪一條——此設定就是表明的方式。無論此值為何，兩把金鑰都會以不同的 kid 發佈在 JWKS 中，因此驗證者只需依循標頭中的 kid，完全不需知道此設定；否則變更它會讓每個持有快取 JWKS 的客戶端失效。"
   },
   "oauth2.jwtBearerGrant|description": {
@@ -620,7 +620,7 @@
     "text": "在每個接受 OAuth 存取權杖的資源伺服器上套用 FAPI 2.0 HTTP Signatures 設定檔（RFC 9421 搭配 RFC 9530）：UserInfo、RFC 9470 升級驗證資源、OpenID4VCI 端點、/scim/v2、Shared Signals 端點、Grant Management 以及 VC-API 測試端點。`off` 不簽署任何回應；`sign-responses` 會簽署每個存取權杖已被接受之請求的回應，標記為「fapi-2-response」，並使用 oauth2.httpSignatureResponseAlg 所指名之領域金鑰；`require-requests` 除此之外，還會以 401 拒絕未帶有由客戶端已註冊 jwks 或 jwks_uri 中金鑰所做之有效「fapi-2-request」簽章的請求。在任何設定下，客戶端送出的簽章都會被驗證。客戶端可在其項目上以 oauthHttpSignedRequests 僅針對自己要求已簽署的請求。"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "5e44b8590c6df0a9",
+    "en": "97010fe2045ed978",
     "text": "由本領域的哪個簽章金鑰對資源回應簽章，依其 JWS 演算法指定（RFC 9421 第 3.3.7 節）。簽章以已發布的 kid 指明金鑰，該金鑰以此 alg 出現在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允許的三種之一；EdDSA 僅限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項是後量子演算法，用戶端必須支援 RFC 9964 才能驗證。複合 ML-DSA 選項（draft-ietf-jose-pq-composite-sigs）是混合演算法，用戶端必須支援該草案。FAPI 2.0 不允許任何後量子選項，因此 FAPI 2.0 用戶端在此預期 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|description": {
@@ -1412,7 +1412,7 @@
     "text": "一個 PEM 檔案，內含在 node 自己的 CA 儲存區「之外」，夥伴證書可鏈結到的 CA 證書——這是在開啟驗證的情況下連到由私有 CA 認證之夥伴的方法。每個要求都會讀取；無法讀取或不含任何證書的檔案會使要求被拒絕（STS-CORE-0104）。若已設定 SPIFFE 證明器自己的 CA，則改用該 CA。"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "cf9695561a162089",
+    "en": "92c565e94d562dde",
     "text": "聯盟夥伴的 ID Token 或 JWT 存取權杖可以使用的 JWS 簽章演算法。它是收窄而非放寬：演算法家族仍由夥伴的金鑰決定（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*，AKP 金鑰只允許其指明的那一個 alg），這條規則防止宣稱 HS256 的權杖被以公開金鑰當作密鑰來驗證，此處任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求夥伴使用更強的演算法。後量子名稱（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法，即 AKP 金鑰的演算法）僅在 keys.postQuantumSigning 開啟時被接受。"
   },
   "federation.spNameIdFormat|label": {
@@ -1712,7 +1712,7 @@
     "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
   },
   "tls.groups|description": {
-    "en": "5f73d9a8c6503d0e",
+    "en": "3578ad5490b2af7c",
     "text": "主連接埠、LDAPS 與除錯工具接聽程式接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」分隔元組，若客戶端支援的群組位於比其所送金鑰共享更早的元組中，就會被要求改用該處的群組。有限域群組（ffdhe2048 以上）刻意排除。空白表示 node 自己的預設值，在混合群組中只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時停止服務。"
   },
   "tls.groups|csvValueNotes|MLKEM512": {
@@ -1728,7 +1728,7 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "tls.signatureAlgorithms|description": {
-    "en": "191d5a400637cac7",
+    "en": "384c380e4febefe3",
     "text": "主連接埠、LDAPS 與除錯工具接聽程式用來簽署以及接受客戶端證書所用的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值是 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長摘要的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 以外曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時停止服務。"
   },
   "tls.disableTls12|description": {
@@ -1924,7 +1924,7 @@
     "text": "驗證器證書在其 subjectAltName 中攜帶、且 x509_san_dns Client Identifier 所指名的 DNS 名稱（OpenID4VP 1.0 section 5.9.3）。它「必須」是 Response URI 的主機，未另行信任驗證器的錢包會檢查這一點，因此 Response URI 位於其他主機的要求會被拒絕。留空（預設值）：若已固定 global.publicBaseUrl 則使用其主機，否則——僅限開發模式——使用要求抵達的主機。產品模式絕不為 Host 標頭簽發證書：否則送出該標頭的人就能決定一個已簽署、受信任的要求將出示內容送往何處。"
   },
   "oid4vp.x509SigningAlgorithm|description": {
-    "en": "aa2c5eaf7760ef3f",
+    "en": "1a431bcfefa07410",
     "text": "使用 x509_san_dns 或 x509_hash Client Identifier 的 Request Object 以哪種 JWS 演算法簽署，從而決定驗證器證書是針對哪把領域金鑰簽發。預設為 ES256，OpenID4VC HAIP 要求錢包接受它。後量子與複合演算法也一併提供，供接受它們的錢包使用；oid4vc.walletCompatibility 會拒絕它們，關閉 keys.postQuantumSigning 時也會拒絕。"
   },
   "oidfed.signingAlg|description": {
@@ -2596,7 +2596,7 @@
     "text": "X.509 與 JWT 授權單位在啟動時產生，其持有的每張證書都指名此信任網域。即便如此，「領域」仍可設定它——領域建立時 SPIFFE 為關閉，並在開啟時才建立其授權單位，因此領域的信任網域沒有任何部分在啟動時被使用。一旦該領域「已」建立授權單位，名稱即固定，spiffe_ca.js 也會如此說明"
   },
   "spiffe.x509KeyType|description": {
-    "en": "978e6d7161840de2",
+    "en": "30c9551ac6c8ae11",
     "text": "每個 X509-SVID 的金鑰類型，以及沒有證書階層的領域所退而使用的自我簽署 X.509 授權單位的金鑰類型。在有階層的情況下，它不再決定授權單位的金鑰：那是該領域在 Root 之下的 SPIFFE Issuing CA。預設為 EC P-256，因為這是 SPIRE 所簽發、也是 X509-SVID 規格所建議的。RSA 4096 在啟動時需要數秒才能產生，在納悶為何 bundle 端點尚未回應之前，值得先知道這點。"
   },
   "spiffe.caTtl|description": {
@@ -3203,13 +3203,13 @@
     "en": "bd3ae7ff26663b42",
     "text": "當是「服務」而非人員將認證標記為遭入侵或停用帳戶時（風險評分），也寄信給該領域 Admin Write 名冊中每位有地址的成員。"
   },
-  "agents.approvalCarriesToGateway|label": {
-    "en": "3af642d5f8a24c0c",
-    "text": "批核亦適用於閘道的代理"
+  "agents.approvalCarriesToDownstreamActor|label": {
+    "en": "4fdfcd7437f60e4a",
+    "text": "批核亦適用於下游委派參與者"
   },
-  "agents.approvalCarriesToGateway|description": {
-    "en": "2a7e85c735173542",
-    "text": "開啟（預設）：某人對代理的一宗交易的批核，亦適用於直接在其下方登記為代理的閘道，前提是該代理的應用程式在 oauthAgentGateway 中列出該閘道、呼叫針對同一交易和對象，而且批核者是委派鏈起始的那個人。批核仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，閘道的代理需要自己的批核。"
+  "agents.approvalCarriesToDownstreamActor|description": {
+    "en": "266a05f6af5ab87a",
+    "text": "開啟（預設）：某人對代理的一宗交易的批核，亦適用於直接在其下方登記為代理的下游委派參與者（另一個代理，或登記為代理的產品），前提是該代理的應用程式在 oauthDownstreamDelegationActor 中列出該參與者、呼叫針對同一交易和對象，而且批核者是委派鏈起始的那個人。批核仍只會被使用一次，由兩者中使用它的一方使用；鏈上任何位置的凍結或暫停仍會拒絕。關閉時，下游委派參與者需要自己的批核。"
   },
   "listenerMain.minVersion|description": {
     "en": "325bb2a3c0cc0f3b",
@@ -3692,7 +3692,7 @@
     "text": "僅適用於單元間通道監聽器：tls.pqcOnly。預設值 inherit 依循 tls.pqcOnly；其他任何值只對此監聽器生效。每個 TLS 監聽器只接受今天錄下工作階段的量子攻擊者日後也無法解密的內容：只有 TLS 1.3（沒有任何 TLS 1.2 金鑰交換是後量子的）、只有 tls.tls13CipherSuites 中所選的 256 位元 TLS 1.3 加密套件，以及只有 tls.groups 中的 ML-KEM 金鑰交換群組（三個混合群組——X25519MLKEM768、SecP256r1MLKEM768、SecP384r1MLKEM1024——以及純 MLKEM512/768/1024）。未提供其中任何一項的客戶端會在交握時被拒絕。它不限制簽章演算法：今天錄下的交握日後無法被偽造，而且目前很少客戶端接受 ML-DSA 證書。在所選套件或群組不含任何後量子項目時開啟它，會被拒絕。預設為關閉。"
   },
   "listenerMain.groups|description": {
-    "en": "de757708d429e2f2",
+    "en": "cb0472667d864229",
     "text": "僅適用於主連接埠監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerMain.groups|csvValueNotes|MLKEM512": {
@@ -3708,7 +3708,7 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerLdaps.groups|description": {
-    "en": "8db049e852f6906c",
+    "en": "ce78853d62871bdb",
     "text": "僅適用於LDAPS監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerLdaps.groups|csvValueNotes|MLKEM512": {
@@ -3724,7 +3724,7 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerDebugger.groups|description": {
-    "en": "5030a6fb39f6cfaa",
+    "en": "72eea120b21b1c40",
     "text": "僅適用於協定偵錯工具監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerDebugger.groups|csvValueNotes|MLKEM512": {
@@ -3740,7 +3740,7 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerSpiffeServer.groups|description": {
-    "en": "33633ac3177cf319",
+    "en": "4151e0623bab54de",
     "text": "僅適用於SPIRE Server API監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
@@ -3756,7 +3756,7 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerSpiffeBroker.groups|description": {
-    "en": "0f8bffec53501657",
+    "en": "baa7d3b0020ec881",
     "text": "僅適用於SPIFFE Broker API監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
@@ -3772,7 +3772,7 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerCell.groups|description": {
-    "en": "74446fd43e10e422",
+    "en": "6c49472ee378ad38",
     "text": "僅適用於單元間通道監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerCell.groups|csvValueNotes|MLKEM512": {
@@ -3788,27 +3788,27 @@
     "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerMain.signatureAlgorithms|description": {
-    "en": "58b37beb1f17b7ee",
+    "en": "231a8a1c101208b2",
     "text": "僅適用於主連接埠監聽器：tls.signatureAlgorithms。預設值為空白時依循 tls.signatureAlgorithms；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器用來簽署、並從客戶端證書接受的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值為 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長雜湊的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，它在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 曲線以外之曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerLdaps.signatureAlgorithms|description": {
-    "en": "381f625947ffa083",
+    "en": "170217d1aed3eb18",
     "text": "僅適用於LDAPS監聽器：tls.signatureAlgorithms。預設值為空白時依循 tls.signatureAlgorithms；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器用來簽署、並從客戶端證書接受的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值為 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長雜湊的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，它在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 曲線以外之曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerDebugger.signatureAlgorithms|description": {
-    "en": "74f3755a88a4021d",
+    "en": "7e720171f0af4fad",
     "text": "僅適用於協定偵錯工具監聽器：tls.signatureAlgorithms。預設值為空白時依循 tls.signatureAlgorithms；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器用來簽署、並從客戶端證書接受的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值為 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長雜湊的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，它在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 曲線以外之曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerSpiffeServer.signatureAlgorithms|description": {
-    "en": "4c5308f4cdc45590",
+    "en": "f76a4b913323cfcd",
     "text": "僅適用於SPIRE Server API監聽器：tls.signatureAlgorithms。預設值為空白時依循 tls.signatureAlgorithms；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器用來簽署、並從客戶端證書接受的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值為 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長雜湊的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，它在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 曲線以外之曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerSpiffeBroker.signatureAlgorithms|description": {
-    "en": "62345f8e18505219",
+    "en": "83ca3976af80d9a1",
     "text": "僅適用於SPIFFE Broker API監聽器：tls.signatureAlgorithms。預設值為空白時依循 tls.signatureAlgorithms；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器用來簽署、並從客戶端證書接受的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值為 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長雜湊的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，它在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 曲線以外之曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerCell.signatureAlgorithms|description": {
-    "en": "aeab9d3a65658b6b",
+    "en": "78c8ac40de60b11d",
     "text": "僅適用於單元間通道監聽器：tls.signatureAlgorithms。預設值為空白時依循 tls.signatureAlgorithms；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器用來簽署、並從客戶端證書接受的簽章機制，以 OpenSSL 清單表示（node 的 sigalgs）——也是 CertificateRequest 所公告的內容。預設值為 OpenSSL 自己的清單，去除 DSA 與 SHA-224，並依原則省略 brainpool：ML-DSA、NIST 曲線上的 ECDSA、EdDSA、RSA-PSS，以及搭配 SHA-256 或更長雜湊的 RSA PKCS #1 v1.5。空白表示 OpenSSL 的預設值，它在 TLS 1.2 中提供 DSA 與 SHA-224，在 TLS 1.3 中提供 brainpool——此時 EC 金鑰位於 NIST 曲線以外之曲線上的客戶端證書，仍會在交握後被關閉（STS-TLS-0035）。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
   "listenerMain.trustAnchorsFile|label": {

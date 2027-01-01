@@ -9,8 +9,9 @@
 // WHICH KEY EXCHANGE A TLS CONNECTION NEGOTIATED, AND HOW MANY WERE
 // POST-QUANTUM (#2220, ASVS 5.0.0 11.1.4).
 //
-// `tls.groups` puts the three ML-KEM hybrids first, so a client that offers
-// one gets one. Until #2220 nothing said whether clients DID: the plan of
+// `tls.groups` puts SecP384r1MLKEM1024 first (#3753), so a client that
+// offers it gets it. X25519MLKEM768 and SecP256r1MLKEM768 stay selectable.
+// Until #2220 nothing said whether clients DID: the plan of
 // `docs/v1.3.x/post-quantum-migration.md` turns on `tls.pqcOnly` once
 // "every client offers an ML-KEM group", and there was no way to tell. So
 // each completed handshake on a listener of this process is recorded here

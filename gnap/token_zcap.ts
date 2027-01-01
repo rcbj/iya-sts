@@ -8,7 +8,8 @@
 // ===========================================================================
 // THE `zcap` GNAP TOKEN FORMAT (RFC 9767 SECTION 5.3.2): A ZCAP-LD DELEGATED
 // CAPABILITY SIGNED BY THE AUTHORIZATION SERVER (2026-09-12), WITH A DATA
-// INTEGRITY `eddsa-jcs-2022` PROOF BY DEFAULT SINCE 2026-09-22 (#43).
+// INTEGRITY `mldsa44-jcs-2024` PROOF BY DEFAULT SINCE #3753
+// (`eddsa-jcs-2022` WAS THE DEFAULT FROM 2026-09-22, #43).
 //
 // A route-free library: it registers nothing and requires `common/helpers.js`,
 // `common/error_codes.js`, `common/crypto.js`, `gnap/gnap_access.ts` and
@@ -39,10 +40,11 @@
 // a `DataIntegrityProof` with `eddsa-jcs-2022` over an `@context` of
 // [zcap/v1, data-integrity/v2, …]. `gnap.zcapCryptosuite` chooses, per realm:
 //
-//   eddsa-jcs-2022       DEFAULT. W3C Data Integrity EdDSA Cryptosuites v1.0
-//                        (Recommendation), section 3.3.
-//   mldsa44-jcs-2024     post-quantum: W3C Quantum-Resistant Cryptosuites v1.0
-//   slhdsa128-jcs-2024   (First Public Working Draft), sections 3.3 and 3.4.
+//   mldsa44-jcs-2024     DEFAULT (#3753). W3C Quantum-Resistant Cryptosuites
+//                        v1.0 (First Public Working Draft), section 3.3.
+//   slhdsa128-jcs-2024   the same draft, section 3.4.
+//   eddsa-jcs-2022       selectable. W3C Data Integrity EdDSA Cryptosuites
+//                        v1.0 (Recommendation), section 3.3. Ed25519.
 //   Ed25519Signature2020 COMPATIBILITY ONLY — the EdDSA Recommendation's own
 //                        Appendix A calls it "an earlier version" that "new
 //                        implementations should instead" replace.
@@ -251,7 +253,7 @@ const LEGACY_SUITE = 'Ed25519Signature2020';
 const JCS_SUITES = ['eddsa-jcs-2022', 'mldsa44-jcs-2024',
                     'slhdsa128-jcs-2024'];
 const CRYPTOSUITES = JCS_SUITES.concat([LEGACY_SUITE]);
-const DEFAULT_CRYPTOSUITE = 'eddsa-jcs-2022';
+const DEFAULT_CRYPTOSUITE = 'mldsa44-jcs-2024';
 const ID_PREFIX = 'urn:gnap:token:';
 const ROOT_PREFIX = 'urn:zcap:root:';
 const AS_TARGET_PREFIX = 'urn:gnap:as:';
@@ -317,8 +319,8 @@ const RS_TARGET_PREFIX = 'urn:gnap:rs:';
 
 /**
  * The `zcap` GNAP token format (RFC 9767 section 5.3.2): a ZCAP-LD delegated
- * capability signed by the authorization server, with an `eddsa-jcs-2022` Data
- * Integrity proof by default.
+ * capability signed by the authorization server, with an `mldsa44-jcs-2024`
+ * Data Integrity proof by default.
  *
  * A route-free library; the ZCAP libraries are `common/crypto.js`'s, loaded
  * lazily, once, by the first call that needs them.
@@ -342,7 +344,7 @@ class TokenZcap {
    */
   static readonly CRYPTOSUITES = CRYPTOSUITES;
   /**
-   * The suite used when none is set, `eddsa-jcs-2022`.
+   * The suite used when none is set, `mldsa44-jcs-2024`.
    */
   static readonly DEFAULT_CRYPTOSUITE = DEFAULT_CRYPTOSUITE;
   /**
@@ -1240,9 +1242,9 @@ class TokenZcap {
                     return access.libraryInfo(name);
                   }),
       algorithms: [
-        ['Proof suite', ['DataIntegrityProof eddsa-jcs-2022 (default)',
-                         'DataIntegrityProof mldsa44-jcs-2024',
+        ['Proof suite', ['DataIntegrityProof mldsa44-jcs-2024 (default)',
                          'DataIntegrityProof slhdsa128-jcs-2024',
+                         'DataIntegrityProof eddsa-jcs-2022',
                          'Ed25519Signature2020 (compatibility)']],
         ['Canonicalisation', ['JSON Canonicalization Scheme (RFC 8785)',
                               'RDF Dataset Canonicalization (URDNA2015), ' +

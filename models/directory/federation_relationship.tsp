@@ -803,7 +803,7 @@ model FederationRelationship {
     role: "service-provider",
     from: "this register",
     allowedFrom: #["classicalKeyTypes", "joseOnlyKeyTypes"],
-    what: "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation), ec-p256 (the default for OpenID Connect) or ec-p384 (#2660, ECDH on P-384 for a partner held to CNSA) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does."
+    what: "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation), ec-p384 (the default for OpenID Connect) or ec-p256 — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does."
   })
   fedEncryptionKeyType?: string;
   @attr(#{

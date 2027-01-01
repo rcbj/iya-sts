@@ -18776,7 +18776,8 @@ const CODES = [
     spec: 'LDAP constraintViolation (19)' },
   { code: 'STS-LDAP-0010',
     summary: 'An LDAP write would have left an entry holding more than one ' +
-      'userPassword value.',
+      'userPassword value, or named the attribute with an option, by its ' +
+      'OID or in the entry\'s own name.',
     spec: 'LDAP constraintViolation (19)' },
   { code: 'STS-LDAP-0011',
     summary: 'An LDAP write supplied a pre-hashed userPassword in product ' +
@@ -19106,8 +19107,9 @@ const CODES = [
       'write reached it.',
     spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-LDAP-0111',
-    summary: 'An LDAP add or modify named a credential attribute (a ' +
-      'security key, an authenticator app, recovery codes, an app ' +
+    summary: 'An LDAP add, modify or rename named a credential attribute (a ' +
+      'security key, an authenticator app, recovery codes, an activation, ' +
+      'password reset or address verification link, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
       'credential, a device secret or an OpenPGP key). Credentials are ' +
@@ -19815,6 +19817,17 @@ const CODES = [
       'member of every object. Nothing was stored. Use another name; one an ' +
       'entry already holds can be deleted.',
     spec: 'RFC 4511 resultCode undefinedAttributeType (17)' },
+  { code: 'STS-LDAP-0314',
+    summary: 'An entry was not written because its userPassword is not ' +
+      'hashed, where passwords are verified (product mode). Over LDAP, a ' +
+      'password was given to an entry that is not a person under ou=users, ' +
+      'or an entry holding one unhashed was moved there. At any other door ' +
+      'it is a fault in this service, which hashes every password first.',
+    spec: 'LDAP constraintViolation (19); the door\'s own refusal elsewhere' },
+  { code: 'STS-LDAP-0315',
+    summary: 'An LDAP modifyDN gave a new RDN that is not exactly one RDN ' +
+      '(RFC 4511 section 4.9). Nothing was renamed.',
+    spec: 'LDAP invalidDNSyntax (34)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -29039,9 +29052,10 @@ const CODES = [
     summary: 'An agent\'s token, or a token for one, was refused because a ' +
       'restriction hold is in force for the person at the host of an ' +
       'agent above it on its delegation chain, as the realm recorded the ' +
-      'chain (#3028). A gateway that is an agent below the calling ' +
-      'agent\'s delegation is stopped with that agent, whatever token it ' +
-      'already holds, and is good again once the hold is lifted.',
+      'chain (#3028). A downstream delegation actor that is an agent ' +
+      'below the calling agent\'s delegation is stopped with that agent, ' +
+      'whatever token it already holds, and is good again once the hold ' +
+      'is lifted.',
     spec: 'RFC 7662 section 2.2: active false; RFC 8693 section 2.2.2: ' +
       'invalid_grant' },
   { code: 'STS-AGENT-0987',
@@ -29170,13 +29184,15 @@ const CODES = [
     spec: 'HTTP 400 invalid_request (#3682)' },
   { code: 'STS-AGENT-1020',
     summary: 'A person\'s approval of an agent\'s transaction did not ' +
-      'carry over to the gateway registered as an agent directly below it, ' +
+      'carry over to the downstream delegation actor registered as an ' +
+      'agent directly below it, ' +
       'because the person who answered is not the one the delegation ' +
       'begins with (#3585).',
     spec: 'RFC 8693 section 2.2.2 invalid_grant; an AuthZEN decision of ' +
       'false (AuthZEN Authorization API 1.0 section 6.2)' },
   { code: 'STS-AGENT-1021',
-    summary: 'A gateway registered as an agent named the transaction ' +
+    summary: 'A downstream delegation actor registered as an agent named ' +
+      'the transaction ' +
       'approved for the agent above it, under its id, with another member ' +
       'or for an audience the approval was not given for, so the approval ' +
       'did not carry over (#3585).',
@@ -29184,7 +29200,8 @@ const CODES = [
       'false (AuthZEN Authorization API 1.0 section 6.2)' },
   { code: 'STS-AGENT-1022',
     summary: 'Whether a person\'s approval for an agent carries over to ' +
-      'its gateway registered as an agent could not be read: a register ' +
+      'its downstream delegation actor registered as an agent could not ' +
+      'be read: a register ' +
       'or the directory could not be asked, so nothing was carried and ' +
       'nothing was decided (#3585).',
     spec: 'RFC 8693 section 2.2.2 temporarily_unavailable; an AuthZEN ' +
@@ -29193,15 +29210,17 @@ const CODES = [
     summary: 'A token exchange\'s subject token carried a transaction a ' +
       'person approved, for the audience asked for, and it was not carried ' +
       'to the agent exchanging it: that agent is neither the one it was ' +
-      'approved for nor its gateway registered as an agent directly below, ' +
-      'or agents.approvalCarriesToGateway is off. It was decided ' +
+      'approved for nor its downstream delegation actor registered as an ' +
+      'agent directly below, or agents.approvalCarriesToDownstreamActor is ' +
+      'off. It was decided ' +
       'without it, and recorded on the audit row only (#3585).',
     spec: 'none — RFC 8693 section 2.2.1 answers the token issued, ' +
       'narrowed; RFC 9396 section 6 lets the server issue fewer ' +
       'authorization_details than asked' },
   { code: 'STS-AGENT-1024',
     summary: 'A token exchange by an application an agent\'s application ' +
-      'names in oauthAgentGateway was refused: there was no delegation to ' +
+      'names in oauthDownstreamDelegationActor was refused: there was no ' +
+      'delegation to ' +
       'stand in on. The delegation the subject token was issued on, or one ' +
       'above it, is not live; the agent is not its delegate; the token is ' +
       'about somebody the delegation\'s chain does not begin with, by its ' +
@@ -29284,11 +29303,12 @@ const CODES = [
       'active (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1042',
-    summary: 'An agent offered a proof of a kind this release does not ' +
-      'check yet (an actor_token signed with its own key, mutual TLS with ' +
-      'its own certificate, or its own key as the DPoP key); only a ' +
-      'JWT-SVID is checked so far (#3597).',
-    spec: 'refused at the door that asked' },
+    summary: 'An agent offered a proof of a kind that was not checked yet ' +
+      '(an actor_token signed with its own key, mutual TLS with its own ' +
+      'certificate, or its own key as the DPoP key). Retired: all four ' +
+      'proofs are checked since #3597\'s second round, and their refusals ' +
+      'are STS-AGENT-1080 to 1086.',
+    spec: 'refused at the door that asked', retired: true },
   { code: 'STS-AGENT-1043',
     summary: 'An agent\'s proof was asked about with no client named, or a ' +
       'proof that is not an object of a known kind (#3597).',
@@ -29299,10 +29319,10 @@ const CODES = [
       'answer, so nothing was decided (#3597).',
     spec: 'refused at the door that asked, as an unreadable register' },
   { code: 'STS-AGENT-1045',
-    summary: 'A JWT-SVID was presented to a realm that pins neither its ' +
-      'public base URL (global.publicBaseUrl or its advertised listener\'s) ' +
-      'nor its issuer (oauth2.issuer), so it has no audience an SVID can be ' +
-      'addressed to (#3597).',
+    summary: 'A JWT-SVID or an agent\'s actor_token was presented to a ' +
+      'realm that pins neither its public base URL (global.publicBaseUrl ' +
+      'or its advertised listener\'s) nor its issuer (oauth2.issuer), so ' +
+      'it has no audience either can be addressed to (#3597).',
     spec: 'refused at the door that asked' },
   { code: 'STS-AGENT-1046',
     summary: 'An agent\'s proof was asked about in a realm other than the ' +
@@ -29327,8 +29347,9 @@ const CODES = [
   { code: 'STS-AGENT-1054',
     summary: 'A question about an agent was refused because the token it ' +
       'was asked for came through a client that is neither one of the ' +
-      'agent\'s own OAuth clients nor a gateway the agent\'s application ' +
-      'names in oauthAgentGateway (#3683).',
+      'agent\'s own OAuth clients nor a downstream delegation actor the ' +
+      'agent\'s application ' +
+      'names in oauthDownstreamDelegationActor (#3683).',
     spec: 'AuthZEN decision false; ext_authz denied' },
   { code: 'STS-AGENT-1060',
     summary: 'An agent was to name an agent host this realm does not hold: ' +
@@ -29346,7 +29367,8 @@ const CODES = [
   { code: 'STS-AGENT-1075',
     summary: 'An AuthZEN question about an agent\'s work was refused ' +
       'because the delegation it is on could not be identified: its ' +
-      'subject is a gateway in front of an agent, or it names an agent\'s ' +
+      'subject is a downstream delegation actor acting for an agent, or ' +
+      'it names an agent\'s ' +
       'work, and it names no delegation of that agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-1076',
@@ -29355,6 +29377,51 @@ const CODES = [
       'would name was never verified here: the subject token carries ' +
       'sts_unverified_subject. Nothing was signed.',
     spec: 'RFC 8693 section 2.2.2 invalid_request' },
+  { code: 'STS-AGENT-1080',
+    summary: 'An agent\'s actor_token was refused: not a JWT, longer than ' +
+      '32768 characters, no public ' +
+      'key in its header, a typed JWT of another kind, a key named by ' +
+      'reference, an algorithm the key does not allow, a signature that ' +
+      'does not verify, an audience that is not the realm\'s configured ' +
+      'token endpoint or issuer, expired or not yet valid, no iat or one ' +
+      'ahead of the clock skew, a lifetime over ' +
+      'oauth2.jwtBearerMaxLifetimeS, or no jti (#3597, ' +
+      'common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1081',
+    summary: 'An agent\'s actor_token verified with an agent\'s key and ' +
+      'does not name that agent as both its iss and its sub, or carries an ' +
+      'act (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1082',
+    summary: 'An agent\'s actor_token was presented again: its jti is ' +
+      'already in the used-assertion history (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1083',
+    summary: 'An agent\'s actor_token was refused because its use could ' +
+      'not be recorded: the used-assertion history is full ' +
+      '(oauth2.assertionReplayCacheSize) or could not be asked (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1084',
+    summary: 'An agent\'s key or certificate names no active credential of ' +
+      'exactly one active agent: none holds it, it is not active, the ' +
+      'agent may not act, two agents are filed under it, or it changed ' +
+      'between the register\'s check and the read (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1085',
+    summary: 'An agent\'s mutual TLS proof was refused: the connection ' +
+      'presented no client certificate, or one outside its validity, or ' +
+      'one refused on revocation (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1086',
+    summary: 'An agent\'s DPoP proof was refused: what the door handed on ' +
+      'is not an accepted verification of a DPoP proof, or its key does ' +
+      'not thumbprint to its jkt (#3597).',
+    spec: 'refused at the door that asked' },
+  { code: 'STS-AGENT-1087',
+    summary: 'Two proofs on one client name different agents, so the ' +
+      'request is refused (#3597, common/agent_proof.ts).',
+    spec: 'refused at the door that asked' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -34030,7 +34097,8 @@ const CODES = [
   { code: 'STS-AUTHZEN-0201',
     summary: 'A question about a call that a person had approved was ' +
       'answered no, because the approval was already answered with a yes ' +
-      'once. The service received a token that a gateway exchanged for the ' +
+      'once. The service received a token that a downstream delegation ' +
+      'actor exchanged for the ' +
       'approved one.',
     spec: 'HTTP 200, decision false' },
   { code: 'STS-AUTHZEN-0202',

@@ -82,8 +82,8 @@ function anchors() {
  * @param root - the service's base URL
  * @param realm - the realm to make
  * @param [how] - `application: true`: the gateway is an application that
- *   each agent's own names in `oauthAgentGateway`, and no agent. It has no
- *   host and nobody delegates to it
+ *   each agent's own names in `oauthDownstreamDelegationActor`, and no agent.
+ *   It has no host and nobody delegates to it
  * @returns the lab: its agents, tools and the ways to use them
  */
 async function lab(root, realm, how) {
@@ -353,7 +353,7 @@ async function lab(root, realm, how) {
         appAllowedToDelegateTo: receivers.concat(door) });
       if (applied) {
         await kit.admin(base, '/applications/add', { application: client,
-          attribute: 'oauthAgentGateway', value: door });
+          attribute: 'oauthDownstreamDelegationActor', value: door });
       }
     }
     agents[name] = await kit.agent(base, username, client,

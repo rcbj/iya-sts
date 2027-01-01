@@ -1223,9 +1223,9 @@ function makeRequestObjectEncryptionKeys(madeRsa, madeEc) {
   log.debug("Entering makeRequestObjectEncryptionKeys().");
   const bits = rsaBitsFor('oauth2.requestObjectEncryptionKeyBits');
   const curveName = String(config.value(
-    'oauth2.requestObjectEncryptionCurve') || 'P-256');
+    'oauth2.requestObjectEncryptionCurve') || 'P-384');
   const curve = REFRESH_TOKEN_CURVES[curveName] ||
-                REFRESH_TOKEN_CURVES['P-256'];
+                REFRESH_TOKEN_CURVES['P-384'];
   const rsa = madeRsa ||
               stsCrypto.generateKeyPairSync('rsa', { modulusLength: bits });
   const ec = madeEc ||
@@ -3728,7 +3728,7 @@ function prepareKeySet(realmId, options) {
         REFRESH_TOKEN_CURVES['P-384'],
       requestObjectCurve: REFRESH_TOKEN_CURVES[String(config.value(
         'oauth2.requestObjectEncryptionCurve'))] ||
-        REFRESH_TOKEN_CURVES['P-256']
+        REFRESH_TOKEN_CURVES['P-384']
     };
   });
   const ecPair = function (curve) {
@@ -6223,7 +6223,7 @@ function joseSlotForAlg(alg) {
   }
   if (alg === 'EdDSA') {
     log.debug("Leaving joseSlotForAlg(). EdDSA.");
-    return 'EdDSA:' + String(config.value('oauth2.eddsaCurve') || 'Ed25519');
+    return 'EdDSA:' + String(config.value('oauth2.eddsaCurve') || 'Ed448');
   }
   log.debug("Leaving joseSlotForAlg(). None.");
   return '';
@@ -6632,10 +6632,10 @@ function ownPublicJwkForAsync(alg, useCaseId) {
 function classicalKeysFor(alg) {
   log.debug("Entering classicalKeysFor(). alg=" + alg);
   const keys = stsKeysFor();
-  const wanted = String(config.value('oauth2.eddsaCurve') || 'Ed25519');
+  const wanted = String(config.value('oauth2.eddsaCurve') || 'Ed448');
   const out = (keys.extraKeys || []).filter(function (one) {
     return one.alg === alg && (alg !== 'EdDSA' ||
-      (one.publicJwk.crv || 'Ed25519') === wanted);
+      (one.publicJwk.crv || 'Ed448') === wanted);
   });
   log.debug("Leaving classicalKeysFor(). " + out.length + ".");
   return out;
@@ -7426,6 +7426,10 @@ function curveSpecFor(unitRow) {
     if (spec.alg !== 'EdDSA') {
       return true;
     }
+    // The row that omits `curve` is the Ed25519 key. `oauth2.eddsaCurve`
+    // (Ed448 by default, #3753) chooses which of the two signs; it does
+    // not rename this recipe. Treating the omission as Ed448 matches no
+    // row for jose:EdDSA:Ed25519, and the next-key mint then mints none.
     return (spec.curve || 'Ed25519') === (unitRow.crv || 'Ed25519');
   })[0] || null;
 }
@@ -10705,17 +10709,16 @@ function signingKeyFromList(alg, list) {
   log.debug("Entering signingKeyFromList(). alg=" + alg);
   const found = list.filter(function (one) {
     // The two EdDSA entries share an `alg`, so the CURVE decides between them
-    // — `oauth2.eddsaCurve`, which defaults to Ed25519 and is the only way a
-    // client can end up with an Ed448 signature (RFC 8037 gives it no member
-    // to ask with).
+    // — `oauth2.eddsaCurve`, which defaults to Ed448 (#3753). Ed25519
+    // stays selectable. RFC 8037 gives a client no member to ask with.
     if (one.alg !== alg) {
       return false;
     }
     if (alg !== 'EdDSA') {
       return true;
     }
-    const wanted = String(config.value('oauth2.eddsaCurve') || 'Ed25519');
-    return (one.publicJwk.crv || 'Ed25519') === wanted;
+    const wanted = String(config.value('oauth2.eddsaCurve') || 'Ed448');
+    return (one.publicJwk.crv || 'Ed448') === wanted;
   })[0];
   if (!found) {
     // This is a defect here rather than anything the caller did: the algorithm
